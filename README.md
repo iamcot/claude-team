@@ -26,6 +26,7 @@ Trạng thái: **M2 xong, đã chạy được trên máy thật** (tiến độ
 8. Gửi ảnh chụp màn hình hoặc mô tả chỗ nào lỗi, chậm, khó dùng.
 
 - Kế hoạch: [`docs/PLAN.md`](docs/PLAN.md)
+- Cài cho đồng nghiệp: [`docs/INSTALL.md`](docs/INSTALL.md) · Phát hành (ký, notarize, DMG): [`docs/RELEASE.md`](docs/RELEASE.md), lệnh `scripts/release.sh`
 - Quyết định và bài học: [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Danh sách task: [`docs/TASKS.md`](docs/TASKS.md)
 

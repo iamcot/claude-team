@@ -8,3 +8,4 @@ __pycache__/
 spike-report-*.json
 spike-report-*.md
 Resources/Monaco/
+dist/

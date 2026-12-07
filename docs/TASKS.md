@@ -31,6 +31,7 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 **M5 đang làm** (người dùng chọn thứ tự T13 → T14 → T12, T16 để sau)
 - T13 (chờ test): menu ⋯ của thread có worktree → "Commit & Push…" (hỏi message, gợi ý từ title; không có gì để commit thì chỉ push) và "Remove Worktree…" (chỉ khi done; cảnh báo và liệt kê file chưa commit; giữ nhánh). Chi phí: bảng `usage` (migration v3) mỗi lượt một dòng cho orchestrator và thread; số tiền ở header project (tổng) và header thread, tab Context mục Usage, Settings → Usage theo project. Cảnh báo cam "Cache n%" khi từ lượt thứ 3 của process, lượt cuối đọc cache < 50% (bỏ qua khi nghỉ > 5 phút hoặc lượt < 2k token).
 - T14 (chờ test): Settings → Diagnostics: "Check System" (claude --version, một lượt `claude -p` ngắn tuỳ chọn, git, claudeteam-mcp, socket, DB, quyền `~/.claudeteam`, project trong iCloud/Dropbox/OneDrive, Monaco), mỗi bước có cách sửa; "Create Diagnostic Bundle…" zip ra Desktop (kết quả, log, settings đã che bí mật). Log `~/.claudeteam/logs/app.log` xoay vòng 2 MB, chỉ sự kiện (start/fail/status), không nội dung chat.
+- T12 (chờ chạy thử): `scripts/release.sh` riêng (không đụng `build-app.sh`): universal arm64+x86_64, ký Developer ID với hardened runtime (entitlement Apple Events cho "Open in Terminal"), DMG, notarize bằng keychain profile `claudeteam-notary`, staple → `dist/ClaudeTeam-<version>.dmg`. Hướng dẫn `docs/RELEASE.md`, `docs/INSTALL.md` cho đồng nghiệp; workflow `release.yml` khi push tag `v*` (cần secret).
 
 **Tiếp theo:** người dùng test M4 + M5, rồi T16 (LSP). Trước đó: (T12 ký/DMG, T13 commit/push + chi phí, T14 chẩn đoán, T16 LSP), rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
 
@@ -49,7 +50,7 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T09 | M3 | 1 | Sonnet | XONG (chờ test) · Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
 | T10 | M4 | 1 | Opus | XONG (chờ test) · Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
 | T11 | M4 | 1 | Sonnet | XONG (chờ test) · UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
-| T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
+| T12 | M5 | 1 | Sonnet | XONG (chờ chạy thử) · Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
 | T13 | M5 | 1 | Sonnet | XONG (chờ test) · Nút commit/push, xoá worktree, chi phí và tỉ lệ cache hit | T10 |
 | T14 | M5 | 1 | Sonnet | XONG (chờ test) · Kiểm tra hệ thống + gói chẩn đoán | T10 |
 | T15 | M3 | 2 | Opus | XONG (chờ test) · Monaco trong WKWebView: cây file, xem/sửa/lưu, diff worktree | T08 |
