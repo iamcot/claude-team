@@ -1,0 +1,84 @@
+import AppKit
+import SwiftUI
+
+/// Chữ chọn được để copy, dùng NSTextView chỉ đọc thay cho SwiftUI `.textSelection`
+/// (bài học deskbuddy: `.textSelection` trong ScrollView chat làm chữ nhấp nháy, có lúc mất chữ).
+struct SelectableText: NSViewRepresentable {
+    let text: String
+    var font: NSFont = .systemFont(ofSize: 13)
+    /// Markdown inline (đậm, nghiêng, `code`, link); giữ nguyên xuống dòng.
+    var markdown: Bool = false
+
+    final class WrappingTextView: NSTextView {
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            textContainer?.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
+        }
+    }
+
+    func makeNSView(context: Context) -> NSTextView {
+        let tv = WrappingTextView()
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.isRichText = true
+        tv.drawsBackground = false
+        tv.textContainerInset = .zero
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.lineBreakMode = .byWordWrapping
+        tv.isVerticallyResizable = false
+        tv.isHorizontallyResizable = false
+        tv.setContentHuggingPriority(.required, for: .vertical)
+        apply(tv)
+        context.coordinator.lastText = text
+        return tv
+    }
+
+    func updateNSView(_ tv: NSTextView, context: Context) {
+        if context.coordinator.lastText != text {
+            apply(tv)
+            context.coordinator.lastText = text
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var lastText: String? }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
+        guard let lm = tv.layoutManager, let tc = tv.textContainer else { return nil }
+        var maxW = proposal.width ?? 480
+        if !maxW.isFinite || maxW > 4000 { maxW = 480 }
+        maxW = max(maxW, 40)
+        tc.containerSize = NSSize(width: maxW, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        let used = lm.usedRect(for: tc)
+        let w = min(maxW, ceil(used.width) + 1)
+        tc.containerSize = NSSize(width: w, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        return CGSize(width: w, height: ceil(lm.usedRect(for: tc).height))
+    }
+
+    private func apply(_ tv: NSTextView) {
+        tv.textStorage?.setAttributedString(Self.attributed(text, font: font, markdown: markdown))
+    }
+
+    static func attributed(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
+        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
+        guard markdown,
+              let a = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        else { return NSAttributedString(string: text, attributes: base) }
+        let m = NSMutableAttributedString(attributedString: NSAttributedString(a))
+        let all = NSRange(location: 0, length: m.length)
+        m.addAttributes(base, range: all)
+        m.enumerateAttribute(.inlinePresentationIntent, in: all) { v, r, _ in
+            guard let raw = v as? Int else { return }
+            let intent = InlinePresentationIntent(rawValue: UInt(raw))
+            var f = font
+            if intent.contains(.code) { f = .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular) }
+            if intent.contains(.stronglyEmphasized) { f = NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask) }
+            if intent.contains(.emphasized) { f = NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask) }
+            m.addAttribute(.font, value: f, range: r)
+        }
+        return m
+    }
+}

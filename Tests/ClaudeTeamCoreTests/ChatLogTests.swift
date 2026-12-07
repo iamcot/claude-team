@@ -1,0 +1,83 @@
+import XCTest
+@testable import ClaudeTeamCore
+
+final class ChatLogTests: XCTestCase {
+    private func ev(_ json: String) -> StreamEvent {
+        guard let e = StreamEvent.parse(line: json) else { XCTFail("parse \(json)"); return .other(type: "", subtype: nil, raw: .null) }
+        return e
+    }
+
+    func testStreamingDeltasThenAssistantDoesNotDuplicate() {
+        var log = ChatLog()
+        log.appendUser("hi")
+        log.apply(.streamDelta(text: "Xin ", parentToolUseId: nil))
+        log.apply(.streamDelta(text: "chào", parentToolUseId: nil))
+        log.apply(ev(#"{"type":"assistant","message":{"content":[{"type":"text","text":"Xin chào"}]}}"#))
+        XCTAssertEqual(log.items.count, 2)
+        XCTAssertEqual(log.items[1].kind, .assistant)
+        XCTAssertEqual(log.items[1].text, "Xin chào")
+        XCTAssertTrue(log.items[1].streaming)
+        log.apply(ev(#"{"type":"result","subtype":"success","is_error":false,"result":"Xin chào"}"#))
+        XCTAssertFalse(log.items[1].streaming)
+        XCTAssertEqual(log.items.count, 2)
+    }
+
+    func testToolUseAndResultAndSecondMessage() {
+        var log = ChatLog()
+        log.appendUser("list")
+        log.apply(ev(#"{"type":"assistant","message":{"content":[{"type":"text","text":"Để xem."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls -la"}}]}}"#))
+        XCTAssertEqual(log.items[1].toolCalls, [ToolCallItem(id: "t1", name: "Bash", summary: "ls -la", status: .running)])
+        log.apply(ev(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x","is_error":true}]}}"#))
+        XCTAssertEqual(log.items[1].toolCalls.first?.status, .error)
+        // Message sau, không có delta: nối với dòng trống.
+        log.apply(ev(#"{"type":"assistant","message":{"content":[{"type":"text","text":"Xong."}]}}"#))
+        XCTAssertEqual(log.items[1].text, "Để xem.\n\nXong.")
+        // Subagent bị bỏ qua.
+        log.apply(.streamDelta(text: "sub", parentToolUseId: "t9"))
+        XCTAssertEqual(log.items[1].text, "Để xem.\n\nXong.")
+    }
+
+    func testErrorResultAddsErrorItem() {
+        var log = ChatLog()
+        log.appendUser("x")
+        log.apply(ev(#"{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key"}"#))
+        XCTAssertEqual(log.items.last?.kind, .error)
+        XCTAssertEqual(log.items.last?.text, "Invalid API key")
+    }
+
+    func testPermissionCardResolve() {
+        var log = ChatLog()
+        let ask = PermissionAsk(threadId: "orch:p", toolName: "Bash", summary: "rm x", rule: ToolRule(tool: "Bash", commandPrefix: "rm"))
+        log.addPermission(ask)
+        log.addPermission(ask)
+        XCTAssertEqual(log.items.count, 1)
+        log.resolvePermission(id: ask.id, outcome: .denied)
+        XCTAssertEqual(log.items[0].permissionOutcome, .denied)
+    }
+
+    func testHistoryStripsRoleAndNow() {
+        let raw = NowStamp.prefix(RoleBlock.wrap("Vai trò: orchestrator", text: "Câu hỏi đầu"))
+        let log = ChatLog(history: [
+            TranscriptEntry(role: .user, text: raw),
+            TranscriptEntry(role: .assistant, text: "Trả lời",
+                            toolUses: [TranscriptToolUse(id: "a", name: "Read", inputJSON: #"{"file_path":"/x"}"#)]),
+        ])
+        XCTAssertEqual(log.items.map(\.text), ["Câu hỏi đầu", "Trả lời"])
+        XCTAssertEqual(log.items[1].toolCalls.first?.summary, "/x")
+        XCTAssertEqual(RoleBlock.display("chỉ có chữ"), "chỉ có chữ")
+    }
+
+    func testMarkdownSegments() {
+        let segs = MarkdownSegment.split("Trước\n```swift\nlet x = 1\n```\nSau\n```\nđang stream")
+        XCTAssertEqual(segs.map(\.kind), [.text, .code, .text, .code])
+        XCTAssertEqual(segs[1].content, "let x = 1")
+        XCTAssertEqual(segs[1].language, "swift")
+        XCTAssertEqual(segs[3].content, "đang stream")
+    }
+
+    func testToolSummary() {
+        XCTAssertEqual(ToolSummary.displayName("mcp__claudeteam__spawn_thread"), "spawn_thread")
+        XCTAssertEqual(ToolSummary.displayName("Read"), "Read")
+        XCTAssertEqual(ToolSummary.summarize(name: "Bash", input: ["command": "a\nb"]), "a ⏎ b")
+    }
+}

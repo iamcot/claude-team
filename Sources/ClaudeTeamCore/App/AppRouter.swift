@@ -1,0 +1,44 @@
+import Foundation
+
+/// Xử lý lời gọi từ `claudeteam-mcp` qua socket. Kiểm vai trò theo `thread_id`.
+public final class AppRouter: @unchecked Sendable {
+    public let broker: PermissionBroker
+
+    public init(broker: PermissionBroker) {
+        self.broker = broker
+    }
+
+    public var dispatcher: AppDispatcher {
+        { [weak self] method, params, threadId in
+            guard let self else { return .failure(AppSocketError("app_unavailable")) }
+            return await self.handle(method: method, params: params, threadId: threadId)
+        }
+    }
+
+    /// Tool chỉ orchestrator được gọi.
+    public static let orchestratorOnly: Set<String> = [
+        "spawn_thread", "list_threads", "message_thread", "read_thread", "close_thread", "memory_write",
+    ]
+    /// Tool chỉ thread con được gọi.
+    public static let childOnly: Set<String> = ["report"]
+
+    public func handle(method: String, params: JSONValue, threadId: String) async -> Result<JSONValue, AppSocketError> {
+        let isOrch = ThreadIdentity.isOrchestrator(threadId)
+        if Self.orchestratorOnly.contains(method) && !isOrch { return .failure(AppSocketError("not_allowed_for_role")) }
+        if Self.childOnly.contains(method) && isOrch { return .failure(AppSocketError("not_allowed_for_role")) }
+
+        switch method {
+        case "ping_app":
+            return .success(.string("pong from app: \(params["note"]?.stringValue ?? "")"))
+        case "permission_prompt":
+            let tool = params["tool_name"]?.stringValue ?? "?"
+            let result = await broker.ask(threadId: threadId, toolName: tool, input: params["input"] ?? .object([:]))
+            return .success(result)
+        default:
+            if ClaudeTeamTools.names.contains(method) {
+                return .failure(AppSocketError("\(method) chưa có ở bản này (M1). Nói người dùng biết việc cần làm."))
+            }
+            return .failure(AppSocketError("unknown_method: \(method)"))
+        }
+    }
+}

@@ -11,7 +11,7 @@ if args == ["--version"]:
 def opt(name):
     return args[args.index(name) + 1] if name in args else None
 
-sid = opt("--resume") or str(uuid.uuid4())
+sid = opt("--resume") or opt("--session-id") or str(uuid.uuid4())
 store = os.path.expanduser(f"~/.claude/projects/-fake/{sid}.jsonl")
 os.makedirs(os.path.dirname(store), exist_ok=True)
 if opt("--resume") and not os.path.exists(store):

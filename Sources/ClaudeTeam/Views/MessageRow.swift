@@ -1,0 +1,201 @@
+import AppKit
+import SwiftUI
+import ClaudeTeamCore
+
+struct MessageRow: View {
+    let item: ChatItem
+    let onDecide: (String, PermissionChoice) -> Void
+
+    var body: some View {
+        switch item.kind {
+        case .user:
+            HStack {
+                Spacer(minLength: 60)
+                SelectableText(text: item.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.16)))
+                    .layoutPriority(1)
+            }
+        case .assistant:
+            AssistantMessage(item: item)
+        case .permission:
+            if let ask = item.permission {
+                PermissionCard(ask: ask, outcome: item.permissionOutcome, onDecide: onDecide)
+            }
+        case .threadReport:
+            NoticeBox(icon: "doc.text", title: "Báo cáo từ thread \(item.attributes["title"] ?? "")",
+                      text: item.text, tint: .blue)
+        case .handoff:
+            NoticeBox(icon: "arrow.triangle.2.circlepath", title: "Chuyển phiên", text: item.text, tint: .purple)
+        case .info:
+            Text(item.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+        case .error:
+            NoticeBox(icon: "exclamationmark.triangle.fill", title: "Lỗi", text: item.text, tint: .orange)
+        }
+    }
+}
+
+struct AssistantMessage: View {
+    let item: ChatItem
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !item.toolCalls.isEmpty {
+                ToolCallsView(calls: item.toolCalls)
+            }
+            ForEach(MarkdownSegment.split(item.text)) { seg in
+                switch seg.kind {
+                case .text:
+                    SelectableText(text: seg.content, markdown: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .code:
+                    SelectableText(text: seg.content, font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
+                }
+            }
+            if item.streaming && item.text.isEmpty && item.toolCalls.isEmpty {
+                ProgressView().controlSize(.small)
+            }
+            if !item.text.isEmpty && !item.streaming {
+                CopyButton(text: item.text).opacity(hovering ? 1 : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onHover { hovering = $0 }
+    }
+}
+
+struct ToolCallsView: View {
+    let calls: [ToolCallItem]
+    @State private var expanded = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    Text("\(calls.count) tool")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                ForEach(calls) { c in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        statusIcon(c.status)
+                        Text(ToolSummary.displayName(c.name))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        Text(c.summary)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.06)))
+    }
+
+    @ViewBuilder
+    private func statusIcon(_ s: ToolCallItem.Status) -> some View {
+        switch s {
+        case .running: ProgressView().controlSize(.mini)
+        case .done: Image(systemName: "checkmark.circle").foregroundStyle(.green).font(.caption)
+        case .error: Image(systemName: "xmark.circle").foregroundStyle(.red).font(.caption)
+        }
+    }
+}
+
+struct PermissionCard: View {
+    let ask: PermissionAsk
+    let outcome: PermissionOutcome?
+    let onDecide: (String, PermissionChoice) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.shield")
+                Text("Claude xin quyền dùng \(ask.toolName)")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer()
+            }
+            if !ask.summary.isEmpty {
+                SelectableText(text: ask.summary, font: .monospacedSystemFont(ofSize: 11, weight: .regular))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let outcome {
+                Text(outcome.label).font(.caption).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 8) {
+                    Button("Cho phép") { onDecide(ask.id, .allowOnce) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                    Button("Luôn cho phép \(ask.rule.label)") { onDecide(ask.id, .allowAlways) }
+                        .buttonStyle(.bordered)
+                    Button("Từ chối") { onDecide(ask.id, .deny) }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.yellow.opacity(outcome == nil ? 0.2 : 0.08)))
+    }
+}
+
+struct NoticeBox: View {
+    let icon: String
+    let title: String
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+            if !text.isEmpty {
+                SelectableText(text: text, markdown: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.1)))
+    }
+}
+
+struct CopyButton: View {
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 11))
+                .foregroundStyle(copied ? Color.green : Color.secondary)
+        }
+        .buttonStyle(.plain)
+        .help("Copy cả tin")
+    }
+}

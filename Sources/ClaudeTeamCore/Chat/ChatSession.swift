@@ -1,0 +1,209 @@
+import Foundation
+import Combine
+
+/// Một cuộc chat (orchestrator hoặc thread con) gắn với một `SessionHost`. Chạy trên main actor, UI quan sát trực tiếp.
+/// - Phiên mới: tin đầu tiên kèm khối vai trò (`RoleBlock`), mọi tin có dòng `[now …]`.
+/// - `session_id` được báo qua `onSessionId` khi lượt đầu xong (để lưu DB và resume).
+/// - Resume không còn phiên → tự mở phiên mới (một lần), gửi lại tin vừa rồi và báo trong chat.
+/// - Đổi model: dừng process, lượt kế tiếp chạy lại với `--resume` và model mới.
+@MainActor
+public final class ChatSession: ObservableObject {
+    @Published public private(set) var items: [ChatItem] = []
+    @Published public private(set) var state: SessionState = .notStarted
+    /// Model người dùng chọn (alias hoặc tên đầy đủ); nil = mặc định của claude.
+    @Published public private(set) var model: String?
+    /// Model thật đang chạy, lấy từ `system/init`.
+    @Published public private(set) var runningModel: String?
+    @Published public private(set) var usage = TokenUsage()
+    @Published public private(set) var lastUsage: TokenUsage?
+    @Published public private(set) var lastCostUSD: Double?
+    @Published public private(set) var totalCostUSD: Double = 0
+    /// Dòng trạng thái tạm (API đang thử lại…).
+    @Published public private(set) var statusNote: String?
+    @Published public private(set) var sessionId: String?
+
+    public let threadId: String
+    public var onSessionId: ((String?) -> Void)?
+    public var onModelChange: ((String?) -> Void)?
+    /// Lượt bị ngắt, đổi model hoặc process chết: app huỷ thẻ quyền đang chờ của thread.
+    public var onTurnAborted: (() -> Void)?
+
+    private var log: ChatLog
+    private var host: SessionHost?
+    private let rolePrompt: String?
+    private var needsRole: Bool
+    private var triedFreshAfterResumeFailure = false
+    /// Tin cuối đã gửi xuống process mà chưa có `result`, để gửi lại nếu phải mở phiên mới vì resume hỏng.
+    private var lastDelivered: String?
+    private let makeConfig: (_ model: String?) -> SessionConfig
+
+    public init(threadId: String, sessionId: String?, model: String?, rolePrompt: String?,
+                history: [TranscriptEntry] = [], makeConfig: @escaping (_ model: String?) -> SessionConfig) {
+        self.threadId = threadId
+        self.sessionId = sessionId
+        self.model = model
+        self.rolePrompt = rolePrompt
+        self.needsRole = sessionId == nil && rolePrompt != nil
+        self.makeConfig = makeConfig
+        self.log = ChatLog(history: history)
+        self.items = log.items
+    }
+
+    public var isBusy: Bool { state == .busy || state == .starting }
+
+    // MARK: - Điều khiển
+
+    /// Chạy process (resume nếu đã có session). Đang chạy thì không làm gì.
+    public func start() {
+        if let h = host, h.state.isRunning { return }
+        var cfg = makeConfig(model)
+        if let sid = sessionId {
+            cfg.resume = sid
+            cfg.sessionId = nil
+        } else {
+            cfg.resume = nil
+            cfg.sessionId = UUID().uuidString.lowercased()
+        }
+        let h = SessionHost(config: cfg)
+        let hid = ObjectIdentifier(h)
+        h.onEvent = { [weak self] ev in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(ev, host: hid) } }
+        }
+        h.onStateChange = { [weak self] s in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handleState(s, host: hid) } }
+        }
+        host = h
+        do {
+            try h.start()
+        } catch {
+            host = nil
+            note(.error, "Không chạy được claude (\(cfg.executable)): \(error.localizedDescription)")
+        }
+    }
+
+    public func send(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        log.appendUser(trimmed)
+        items = log.items
+        deliver(trimmed)
+    }
+
+    /// Bấm Dừng: ngắt lượt, bỏ tin đang xếp hàng, huỷ thẻ quyền đang chờ.
+    public func interrupt() {
+        guard let h = host, h.state.isRunning else { return }
+        _ = try? h.interrupt()
+        onTurnAborted?()
+    }
+
+    public func stop() {
+        host?.stop(grace: 3)
+    }
+
+    /// Đổi model. Đang chạy thì dừng process; tin kế tiếp chạy lại `--resume` với model mới.
+    public func changeModel(_ newModel: String?) {
+        let m = newModel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (m?.isEmpty ?? true) ? nil : m
+        guard normalized != model else { return }
+        model = normalized
+        onModelChange?(normalized)
+        if let h = host {
+            host = nil
+            h.stop(grace: 2)
+            log.finishTurn()
+            state = .stopped
+            onTurnAborted?()
+        }
+        note(.info, "Đã đổi model sang \(normalized ?? "mặc định"). Lượt kế tiếp đọc lại lịch sử, không dùng cache.")
+    }
+
+    public func addPermission(_ ask: PermissionAsk) {
+        log.addPermission(ask)
+        items = log.items
+    }
+
+    public func resolvePermission(id: String, outcome: PermissionOutcome) {
+        log.resolvePermission(id: id, outcome: outcome)
+        items = log.items
+    }
+
+    // MARK: - Nội bộ
+
+    /// Gửi xuống process (tự chạy/resume nếu chưa chạy). Thêm khối vai trò cho tin đầu của phiên mới và dòng `[now …]`.
+    private func deliver(_ text: String) {
+        if host?.state.isRunning != true { start() }
+        guard let h = host else { return }
+        var payload = text
+        let usedRole = needsRole
+        if needsRole, let role = rolePrompt {
+            payload = RoleBlock.wrap(role, text: payload)
+            needsRole = false
+        }
+        lastDelivered = text
+        do {
+            try h.send(NowStamp.prefix(payload))
+        } catch {
+            if usedRole { needsRole = true }
+            note(.error, "Không gửi được tin: \(error)")
+        }
+    }
+
+    private func handle(_ ev: StreamEvent, host hid: ObjectIdentifier) {
+        guard let h = host, ObjectIdentifier(h) == hid else { return }
+        switch ev {
+        case .systemInit(let info):
+            runningModel = info.model
+        case .apiRetry(let r):
+            var s = "API lỗi, đang thử lại lần \(r.attempt)/\(r.maxRetries)"
+            if let code = r.errorStatus { s += " (HTTP \(code))" }
+            statusNote = s + "…"
+        case .result(let r):
+            statusNote = nil
+            lastDelivered = nil
+            lastCostUSD = r.totalCostUSD
+            totalCostUSD += r.totalCostUSD ?? 0
+            lastUsage = r.tokens
+            usage = usage + r.tokens
+            if let sid = r.sessionId ?? h.sessionId, sid != sessionId {
+                sessionId = sid
+                onSessionId?(sid)
+            }
+        default:
+            break
+        }
+        log.apply(ev)
+        items = log.items
+    }
+
+    private func handleState(_ s: SessionState, host hid: ObjectIdentifier) {
+        guard let h = host, ObjectIdentifier(h) == hid else { return }
+        state = s
+        guard case .failed(let f) = s else { return }
+        log.finishTurn()
+        onTurnAborted?()
+        host = nil
+        switch f {
+        case .resumeNotFound(let sid):
+            sessionId = nil
+            onSessionId?(nil)
+            needsRole = rolePrompt != nil
+            if triedFreshAfterResumeFailure {
+                note(.error, "Không mở được phiên \(sid).")
+            } else {
+                triedFreshAfterResumeFailure = true
+                note(.info, "Không tìm thấy phiên cũ (\(sid.prefix(8))…), đã mở phiên mới.")
+                if let again = lastDelivered { deliver(again) } else { start() }
+            }
+        case .exited(let code, let tail):
+            let detail = tail.isEmpty ? "" : "\n\(tail)"
+            note(.error, "claude đã thoát (mã \(code)). Gửi tin tiếp để chạy lại.\(detail)")
+        case .launch(let msg):
+            note(.error, "Không chạy được claude: \(msg)")
+        }
+    }
+
+    private func note(_ kind: ChatItem.Kind, _ text: String) {
+        log.appendNotice(kind, text)
+        items = log.items
+    }
+}

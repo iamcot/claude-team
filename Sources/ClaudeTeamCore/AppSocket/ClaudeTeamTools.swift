@@ -17,6 +17,9 @@ public enum ClaudeTeamTools {
         ["type": "string", "enum": .array(v.map { .string($0) })]
     }
 
+    /// Tên các tool, đúng thứ tự trong `all`.
+    public static var names: [String] { all.compactMap { $0["name"]?.stringValue } }
+
     public static let all: [JSONValue] = [
         tool("ping_app", "Kiểm tra kết nối tới app ClaudeTeam. Gọi khi được yêu cầu ping app.",
              ["note": str]),

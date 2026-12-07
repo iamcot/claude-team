@@ -4,6 +4,8 @@ import ClaudeTeamCore
 
 @main
 struct ClaudeTeamApp: App {
+    @StateObject private var app = AppModel()
+
     init() {
         // Cho phép chạy từ `swift run` / terminal như một app thường.
         NSApplication.shared.setActivationPolicy(.regular)
@@ -11,12 +13,18 @@ struct ClaudeTeamApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            VStack(spacing: 8) {
-                Text("ClaudeTeam").font(.largeTitle)
-                Text("Phiên bản \(ClaudeTeamCore.version)").foregroundStyle(.secondary)
+        WindowGroup("ClaudeTeam") {
+            RootView(app: app)
+                .frame(minWidth: 760, minHeight: 480)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    app.shutdown()
+                }
+        }
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Chọn folder project…") { app.chooseFolder() }
+                    .keyboardShortcut("o", modifiers: [.command])
             }
-            .frame(minWidth: 320, minHeight: 200)
         }
     }
 }
