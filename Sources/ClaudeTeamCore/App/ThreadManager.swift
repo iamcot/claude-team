@@ -21,6 +21,8 @@ public final class ThreadManager: ObservableObject {
     public var onReport: ((_ raw: String, _ attributes: [String: String], _ body: String) -> Void)?
     /// A session was created for a thread (app wires permission cancelling).
     public var onSessionCreated: ((ChatSession) -> Void)?
+    /// A thread was spawned (app: open it when the user is not looking at another thread).
+    public var onSpawn: ((ChatThread) -> Void)?
     /// Last stored running cost of a claude session (continues its cost meter after an app restart).
     public var costBaseline: (String) -> Double = { _ in 0 }
 
@@ -148,6 +150,7 @@ public final class ThreadManager: ObservableObject {
         pendingPrompts[id] = prompt
         schedule()
         let now = thread(id) ?? t
+        onSpawn?(now)
         return .success(summary(now))
     }
 

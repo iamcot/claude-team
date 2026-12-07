@@ -368,6 +368,12 @@ final class AppModel: ObservableObject {
             if let m { self?.needsYouByProject[pid] = m.needsYouCount }
         }
         needsYouByProject[pid] = m.needsYouCount
+        m.onSpawn = { [weak self] t in
+            // Open the new thread when its project is shown and the panel is on the thread list (no thread open).
+            guard let self, self.project?.id == pid, self.selectedThreadId == nil,
+                  self.inspectorTab == .threads || !self.showInspector else { return }
+            self.openThread(t.id)
+        }
 
         let handoff = OrchestratorHandoff(session: s, memory: memory, role: role) { [weak m] in
             (m?.threads ?? []).filter { $0.status != .done }.map { t in
