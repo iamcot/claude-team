@@ -37,7 +37,7 @@ public enum ClaudeTeamTools {
              ["thread_id": str, "last_n": int], required: ["thread_id"]),
         tool("close_thread", "Orchestrator only. Mark a child thread as done.",
              ["thread_id": str, "note": str], required: ["thread_id"]),
-        tool("report", "Child threads only. Proactively report to the orchestrator (blocked, needs a decision).",
+        tool("report", "Child threads only. Report to the orchestrator in the middle of the work (blocked, needs a decision, important progress). Do not use it for the final result: your final message is sent to the orchestrator automatically.",
              ["summary": str, "status": enumStr(["blocked", "needs_decision", "progress", "done"])],
              required: ["summary", "status"]),
         tool("memory_read", "Read the project's long-term notes. Without a path, list the files.",

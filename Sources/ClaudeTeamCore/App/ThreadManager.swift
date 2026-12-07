@@ -33,6 +33,9 @@ public final class ThreadManager: ObservableObject {
     /// Threads already nudged once after an announcement-only first turn.
     private var nudged: Set<String> = []
     private var idleTasks: [String: Task<Void, Never>] = [:]
+    /// Status of the last `report` call of each thread during its current turn: the turn's final message is then
+    /// not reported again (it is usually just "Reported to the orchestrator."), and a blocked thread stays needs_you.
+    private var reportedThisTurn: [String: String] = [:]
 
     /// Sent by Retry (failed thread, or one interrupted when the app quit).
     public static let retryMessage = """
@@ -194,6 +197,8 @@ public final class ThreadManager: ObservableObject {
         case "done": setStatus(caller, .reviewReady)
         default: break
         }
+        reportedThisTurn[caller] = status
+        if !text.isEmpty { setSummary(caller, Self.truncate(text.replacingOccurrences(of: "\n", with: " "), 200)) }
         sendReport(t, status: status, body: text)
         return .success(["delivered": true])
     }
@@ -316,6 +321,14 @@ public final class ThreadManager: ObservableObject {
         if t.status == .done { return }
         let ok = r.isSuccess
         let firstTurn = awaitingFirstTurn.remove(id) != nil
+        if ok, let reported = reportedThisTurn.removeValue(forKey: id) {
+            // Already reported during this turn: do not send the closing message as a second report.
+            if !["blocked", "needs_decision"].contains(reported) { setStatus(id, .reviewReady) }
+            armIdleStop(id)
+            schedule()
+            return
+        }
+        reportedThisTurn[id] = nil
         if ok, firstTurn, shouldNudge(t, text: text) {
             nudged.insert(id)
             sessions[id]?.send(Self.continueNudge)

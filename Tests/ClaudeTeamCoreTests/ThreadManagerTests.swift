@@ -174,6 +174,23 @@ final class ThreadManagerTests: XCTestCase {
         XCTAssertEqual(ExternalTools.vsCodeURL(path: "/My Docs/x")?.absoluteString, "vscode://file/My%20Docs/x")
     }
 
+    /// A thread that calls `report` during its turn is not reported a second time when the turn ends.
+    func testReportDuringTurnIsNotDuplicated() async throws {
+        let m = try makeManager()
+        var reports: [String] = []
+        m.onReport = { _, attrs, _ in reports.append(attrs["status"] ?? "") }
+        let r = m.spawn(["title": "Joke", "prompt": "SLOW then reply", "mode": "research"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        _ = m.report(from: id, ["summary": "Here is the joke", "status": "done"])
+        let ok = await waitUntil { m.existingSession(for: id)?.isBusy == false && m.thread(id)?.status == .reviewReady
+            && m.existingSession(for: id)?.lastAssistantText.isEmpty == false }
+        XCTAssertTrue(ok)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(reports, ["done"])
+        XCTAssertEqual(m.thread(id)?.lastSummary, "Here is the joke")
+        m.stopAll()
+    }
+
     func testQueueLimit() async throws {
         let m = try makeManager()
         m.maxRunning = 1
