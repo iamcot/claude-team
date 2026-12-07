@@ -36,6 +36,28 @@ final class ChatLogTests: XCTestCase {
         XCTAssertFalse(log.items[1].streaming)
     }
 
+    func testAttachmentsComposeSplitAndLog() throws {
+        let msg = Attachments.compose("look at these", paths: ["/tmp/a b.png", "/tmp/c.pdf"])
+        let (text, paths) = Attachments.split(msg)
+        XCTAssertEqual(text, "look at these")
+        XCTAssertEqual(paths, ["/tmp/a b.png", "/tmp/c.pdf"])
+        XCTAssertEqual(Attachments.split("plain").paths, [])
+        var log = ChatLog()
+        log.appendUser(msg)
+        XCTAssertEqual(log.items[0].text, "look at these")
+        XCTAssertEqual(log.items[0].attachments.count, 2)
+        XCTAssertTrue(Attachments.isImage("/x/Y.PNG"))
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("att-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("note.txt")
+        try "hi".write(to: src, atomically: true, encoding: .utf8)
+        let stashed = Attachments.stash([src, src], store: dir.appendingPathComponent("store"))
+        XCTAssertEqual(stashed.map { ($0 as NSString).lastPathComponent }, ["note.txt", "note 2.txt"])
+        XCTAssertEqual(try String(contentsOfFile: stashed[1], encoding: .utf8), "hi")
+    }
+
     func testToolUseAndResultAndSecondMessage() {
         var log = ChatLog()
         log.appendUser("list")

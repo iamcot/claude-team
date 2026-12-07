@@ -21,8 +21,10 @@ public struct ChatLog: Sendable {
         for e in history {
             switch e.role {
             case .user:
-                let text = RoleBlock.display(e.text)
-                if !text.isEmpty { items.append(ChatItem(kind: .user, text: text, time: e.timestamp ?? Date())) }
+                let (text, files) = Attachments.split(RoleBlock.display(e.text))
+                if !text.isEmpty || !files.isEmpty {
+                    items.append(ChatItem(kind: .user, text: text, time: e.timestamp ?? Date(), attachments: files))
+                }
             case .assistant:
                 let calls = e.toolUses.enumerated().map { i, t in
                     ToolCallItem(id: t.id ?? "h\(items.count)-\(i)", name: t.name,
@@ -40,7 +42,8 @@ public struct ChatLog: Sendable {
 
     public mutating func appendUser(_ text: String, time: Date = Date()) {
         finishTurn()
-        items.append(ChatItem(kind: .user, text: text, time: time))
+        let (body, files) = Attachments.split(text)
+        items.append(ChatItem(kind: .user, text: body, time: time, attachments: files))
     }
 
     /// A thread report card. It does not end the assistant turn in progress: the report reaches claude only after

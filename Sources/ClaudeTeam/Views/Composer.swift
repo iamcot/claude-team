@@ -1,19 +1,32 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 
 /// Input box: Enter sends, Shift+Enter inserts a new line. NSTextView so input methods (marked text) are not cut off.
 /// Grows with the text from 1 to 8 lines, then scrolls.
 struct Composer: View {
     @Binding var text: String
+    /// Files to send with the message (chips above the text; drop files on the box to add).
+    @Binding var attachments: [URL]
     let placeholder: String
     let busy: Bool
     let onSend: () -> Void
     let onStop: () -> Void
     @State private var height: CGFloat = ComposerTextView.minHeight
 
-    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+        if !attachments.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(attachments, id: \.self) { url in
+                        PendingAttachmentChip(url: url) { attachments.removeAll { $0 == url } }
+                    }
+                }
+            }
+        }
         HStack(alignment: .bottom, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 ComposerTextView(text: $text, height: $height, onSubmit: onSend)
@@ -53,12 +66,22 @@ struct Composer: View {
                 .help(busy ? "Send now; Claude reads it during the current turn" : "Send (Enter)")
             }
         }
+        }
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .textBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.3)))
         .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url, url.isFileURL else { return }
+                    DispatchQueue.main.async { if !attachments.contains(url) { attachments.append(url) } }
+                }
+            }
+            return true
+        }
     }
 }
 

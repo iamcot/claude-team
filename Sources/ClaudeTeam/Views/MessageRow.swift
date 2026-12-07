@@ -12,12 +12,17 @@ struct MessageRow: View {
         case .user:
             HStack {
                 Spacer(minLength: 60)
-                SelectableText(text: item.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.16)))
-                    .layoutPriority(1)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if !item.attachments.isEmpty { SentAttachments(paths: item.attachments) }
+                    if !item.text.isEmpty {
+                        SelectableText(text: item.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.16)))
+                    }
+                }
+                .layoutPriority(1)
             }
         case .assistant:
             AssistantMessage(item: item)

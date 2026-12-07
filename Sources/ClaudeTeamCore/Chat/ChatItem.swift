@@ -40,11 +40,14 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
     /// Kết quả của thẻ quyền; nil = đang chờ người dùng.
     public var permissionOutcome: PermissionOutcome?
     public var attributes: [String: String]
+    /// Files attached to a user message (absolute paths).
+    public var attachments: [String]
 
     public init(kind: Kind, text: String = "", toolCalls: [ToolCallItem] = [], streaming: Bool = false,
                 time: Date = Date(), permission: PermissionAsk? = nil,
                 permissionOutcome: PermissionOutcome? = nil, attributes: [String: String] = [:],
-                id: String = UUID().uuidString) {
+                attachments: [String] = [], id: String = UUID().uuidString) {
+        self.attachments = attachments
         self.id = id; self.kind = kind; self.text = text; self.toolCalls = toolCalls
         self.streaming = streaming; self.time = time; self.permission = permission
         self.permissionOutcome = permissionOutcome; self.attributes = attributes

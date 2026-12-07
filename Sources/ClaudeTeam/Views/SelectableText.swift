@@ -65,6 +65,26 @@ struct SelectableText: NSViewRepresentable {
     }
 
     static func attributed(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: styled(text, font: font, markdown: markdown))
+        linkify(m)
+        return m
+    }
+
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Bare URLs (https://…, www.…) become clickable links; markdown links already are. A click opens the browser
+    /// (NSTextView's default for `.link`).
+    static func linkify(_ m: NSMutableAttributedString) {
+        guard let detector else { return }
+        let all = NSRange(location: 0, length: m.length)
+        for match in detector.matches(in: m.string, range: all) {
+            guard let url = match.url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? ""),
+                  m.attribute(.link, at: match.range.location, effectiveRange: nil) == nil else { continue }
+            m.addAttribute(.link, value: url, range: match.range)
+        }
+    }
+
+    private static func styled(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
         guard markdown,
               let a = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))

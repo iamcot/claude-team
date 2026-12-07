@@ -7,6 +7,7 @@ struct ChatView: View {
     let onDecide: (String, PermissionChoice) -> Void
     var onOpenThread: ((String) -> Void)? = nil
     @State private var draft = ""
+    @State private var attachments: [URL] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,9 +37,11 @@ struct ChatView: View {
                 .onAppear { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
             }
             VStack(spacing: 6) {
-                Composer(text: $draft, placeholder: placeholder, busy: session.isBusy, onSend: send,
-                         onStop: { session.interrupt() })
-                ComposerFooter(session: session)
+                Composer(text: $draft, attachments: $attachments, placeholder: placeholder, busy: session.isBusy,
+                         onSend: send, onStop: { session.interrupt() })
+                ComposerFooter(session: session) {
+                    for url in chooseAttachments() where !attachments.contains(url) { attachments.append(url) }
+                }
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
@@ -52,18 +55,29 @@ struct ChatView: View {
 
     private func send() {
         let t = draft
-        guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return }
+        let paths = Attachments.stash(attachments, store: attachmentStore)
         draft = ""
-        session.send(t)
+        attachments = []
+        session.send(Attachments.compose(t, paths: paths))
     }
 }
 
 /// Under the input: retry note, cost, cache, model picker, activity spinner.
 struct ComposerFooter: View {
     @ObservedObject var session: ChatSession
+    var onAttach: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 12) {
+            if let onAttach {
+                Button(action: onAttach) {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .help("Attach files (or drop them on the input box)")
+            }
             if let note = session.statusNote {
                 Text(note).foregroundStyle(.orange).lineLimit(1)
             } else if case .failed = session.state {
