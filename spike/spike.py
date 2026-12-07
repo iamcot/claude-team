@@ -242,7 +242,10 @@ def t_mcp(claude, workdir, policy="allow", **_):
     args = app.mcp_args() + [
         "--permission-prompt-tool", "mcp__claudeteam__permission_prompt",
         "--allowedTools", "mcp__claudeteam__ping_app",
-        "--permission-mode", "default"]
+        "--permission-mode", "default",
+        # Rule "ask" thắng "allow" trong settings của người dùng, nên lệnh này luôn phải hỏi quyền
+        # (lần chạy đầu trên máy công ty: settings đã cho phép Bash nên không hề gọi permission_prompt).
+        "--settings", json.dumps({"permissions": {"ask": ["Bash(echo ct-spike:*)", "Bash(echo ct-spike*)"]}})]
     s = Session(claude, workdir, extra_args=args, env=env)
     r1 = summarize_result(*s.send("Call the ping_app tool with note 'spike', then reply with the tool result only."))
     r2 = summarize_result(*s.send("Run this exact shell command with the Bash tool: echo ct-spike-$((40+2)) ; then reply with its output only."))
@@ -258,7 +261,7 @@ def t_mcp(claude, workdir, policy="allow", **_):
     if "ping_app" not in methods:
         missing.append("không gọi ping_app (MCP có kết nối? xem mcp_servers)")
     if "permission_prompt" not in methods:
-        missing.append("không gọi permission_prompt (Bash có thể đã được cho phép sẵn trong settings)")
+        missing.append("không gọi permission_prompt (rule ask trong --settings không có tác dụng?)")
     if policy == "allow" and "ct-spike-42" not in (r2.get("text") or ""):
         missing.append("lượt Bash không trả ct-spike-42: " + str(r2.get("text") or r2.get("error"))[:120])
     return {"ok": ok, "hint": "; ".join(missing) or None, "mcp_servers": servers,
