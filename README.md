@@ -4,7 +4,7 @@
 
 App macOS điều phối nhiều phiên Claude Code local, giống "project" của Claude Code trên cloud: một thread orchestrator cho mỗi project, tự tạo thread con cho từng việc, thread con xong thì tự báo về, mở thread con bên cạnh để bàn thêm hoặc đánh dấu xong.
 
-Trạng thái: **M2 xong, chờ test trên máy thật**: orchestrator tạo thread con thật (mỗi thread một `claude` trong git worktree), thread báo về, mở và chỉ đạo thread ở cột phải.
+Trạng thái: **M2 xong, đã chạy được trên máy thật** (tiến độ chi tiết và lỗi còn mở: `docs/TASKS.md` mục Tiến độ): orchestrator tạo thread con thật (mỗi thread một `claude` trong git worktree), thread báo về, mở và chỉ đạo thread ở cột phải.
 
 ## Test M2
 

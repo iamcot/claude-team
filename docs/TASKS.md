@@ -8,15 +8,31 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 
 > Repo `iamcot/claude-team` (nhánh `main`, push thẳng lên main, người dùng đã đồng ý). Đọc `CLAUDE.md`, `docs/PLAN.md`, `docs/DECISIONS.md` trước khi làm. Repo `iamcot/deskbuddy` chỉ để tham khảo cách làm (file cụ thể được nêu trong task), không sửa repo đó. Môi trường cloud không có Swift/macOS: build và test chạy trên GitHub Actions (`.github/workflows/ci.yml`, runner `macos-15`). CI macOS vẫn chạy sau mỗi push nhưng không cần chờ (người dùng quyết định 2026-12-07): push xong là báo; chỉ đọc log CI (`gh api repos/iamcot/claude-team/commits/<sha>/check-runs`) khi người dùng báo lỗi build. Trước khi push: `git fetch origin main && git rebase origin/main` vì có thể có thread khác vừa push. Mọi chữ hiển thị trong app và prompt bằng tiếng Anh; docs và commit tiếng Việt. Có quyết định hoặc bài học mới thì ghi vào `docs/DECISIONS.md`. Xong thì báo: đã làm gì, commit nào, CI xanh chưa, người dùng cần test gì.
 
+## Tiến độ (cập nhật 2026-12-07)
+
+**Đã xong**
+- M0: spike giao thức trên Mac công ty, proxy giữ prompt cache (TTL 1h), khoảng 27k token dùng chung giữa các phiên.
+- M1 (T01–T05): cửa sổ orchestrator, thẻ duyệt quyền, chọn model, cây Files + mở file thành tab ở cột phải, `scripts/build-app.sh` cài `~/Applications/ClaudeTeam.app`. Người dùng đã test.
+- M2 (T06–T07): `spawn_thread` tạo thread con thật (một `claude` mỗi thread, worktree riêng nếu là git repo, tối đa 3 chạy cùng lúc); báo cáo về orchestrator thành thẻ có nút "Open thread"; tab Threads nhóm theo trạng thái, mở thread để chỉ đạo. Người dùng đã thấy thread chạy thật trên máy.
+- Sau test M2: thread không chỉ cho code (mode `work`/`research`, chạy được trong thư mục không phải git); Agent/Task bị tắt; gửi lại vai trò khi resume; các phiên nói với nhau bằng tiếng Anh; orchestrator gọi thread bằng tên; nền chat trắng, header thẳng hàng; mở thread thì chia đôi màn hình (kéo được).
+
+**Lỗi còn mở (làm trước M3)**
+- Thread kết thúc lượt đầu chỉ với câu "Được rồi, để tôi sáng tác ngay!" và câu đó bị gửi về làm báo cáo. Có thể cần chỉ báo cáo khi thread thật sự xong (tool `report` hoặc lượt có nội dung), hoặc nhắc thread làm hết việc trong một lượt.
+- Chữ của orchestrator bị cắt ngang khi báo cáo tới giữa lượt. Nghi `deliverReport` / `sendWhileBusy` chen vào lượt đang chạy; cần kiểm chứng.
+
+**Chưa test trên máy:** chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` trong thư mục không phải git, test `ThreadManagerTests` trên CI.
+
+**Tiếp theo:** M3 (T08 vòng đời thread, T09 thông báo + Settings, T15 Monaco), rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
+
 ## Bảng tóm tắt
 
 | ID | Mốc | Đợt | Model | Việc | Phụ thuộc |
 | --- | --- | --- | --- | --- | --- |
-| T01 | M1 | 1 | Sonnet | Khung Swift package + CI macOS | không (chạy song song với M0) |
-| T02 | M1 | 2 | Opus | `StreamEvent` parser + `SessionHost` | T01 |
-| T03 | M1 | 2 | Sonnet | Socket server + `claudeteam-mcp` bằng Swift | T01 |
-| T04 | M1 | 2 | Sonnet | SQLite store + `TranscriptLoader` | T01 |
-| T05 | M1 | 3 | Opus | Cửa sổ chat orchestrator + thẻ quyền, nối mọi phần M1 | T02, T03, T04 + báo cáo spike M0 |
+| T01 | M1 | 1 | Sonnet | XONG · Khung Swift package + CI macOS | không (chạy song song với M0) |
+| T02 | M1 | 2 | Opus | XONG · `StreamEvent` parser + `SessionHost` | T01 |
+| T03 | M1 | 2 | Sonnet | XONG · Socket server + `claudeteam-mcp` bằng Swift | T01 |
+| T04 | M1 | 2 | Sonnet | XONG · SQLite store + `TranscriptLoader` | T01 |
+| T05 | M1 | 3 | Opus | XONG · Cửa sổ chat orchestrator + thẻ quyền, nối mọi phần M1 | T02, T03, T04 + báo cáo spike M0 |
 | T06 | M2 | 1 | Opus | XONG · `ThreadManager`: spawn_thread, worktree, báo cáo về orchestrator | T05 + người dùng test M1 |
 | T07 | M2 | 2 | Sonnet | XONG · Navigator thread theo trạng thái + thẻ báo cáo | T06 |
 | T08 | M3 | 1 | Opus | Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
