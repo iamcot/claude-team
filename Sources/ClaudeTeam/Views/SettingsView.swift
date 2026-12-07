@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(AppModel.idleMinutesKey) private var idleMinutes = 30
     @AppStorage(AppModel.autoResumeKey) private var autoResume = false
     @AppStorage(AppModel.notificationsKey) private var notifications = true
+    @AppStorage(AppModel.handoffTokensKey) private var handoffTokens = 150_000
 
     var body: some View {
         Form {
@@ -47,10 +48,22 @@ struct SettingsView: View {
                 Toggle("Resume interrupted threads when the app opens", isOn: $autoResume)
                 Toggle("Notify when a thread needs me, is ready or failed", isOn: $notifications)
             }
+            Section("Orchestrator") {
+                Picker("Start a fresh session above", selection: $handoffTokens) {
+                    Text("100k tokens").tag(100_000)
+                    Text("150k tokens").tag(150_000)
+                    Text("300k tokens").tag(300_000)
+                    Text("600k tokens").tag(600_000)
+                }
+                Text("Also on the first message of a new day. The old session writes a summary (kept in the project's daily notes) and the new one starts from it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 480)
         .onChange(of: maxThreads) { _, _ in app.applyThreadSettings() }
         .onChange(of: idleMinutes) { _, _ in app.applyThreadSettings() }
+        .onChange(of: handoffTokens) { _, _ in app.applyThreadSettings() }
     }
 }

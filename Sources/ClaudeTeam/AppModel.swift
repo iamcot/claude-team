@@ -73,6 +73,10 @@ final class AppModel: ObservableObject {
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// Child threads of the current project.
     @Published private(set) var threadManager: ThreadManager?
+    /// Running projects: each keeps its orchestrator and threads while another project is shown.
+    private var runtimes: [String: ProjectRuntime] = [:]
+    /// Threads waiting for the user, per project (sidebar badge).
+    @Published private(set) var needsYouByProject: [String: Int] = [:]
     /// Thread opened in the right column (nil = thread list).
     @Published var selectedThreadId: String?
     /// The right panel takes the whole detail area (orchestrator chat hidden).
@@ -101,6 +105,7 @@ final class AppModel: ObservableObject {
     static let idleMinutesKey = "claudeteam.idleMinutes"
     static let autoResumeKey = "claudeteam.autoResume"
     static let notificationsKey = "claudeteam.notifications"
+    static let handoffTokensKey = "claudeteam.handoffTokens"
 
     private static func intSetting(_ key: String, _ fallback: Int) -> Int {
         UserDefaults.standard.object(forKey: key) as? Int ?? fallback
@@ -220,10 +225,9 @@ final class AppModel: ObservableObject {
 
     func open(_ p: Project) {
         if session != nil && project?.id == p.id { return }
-        session?.stop()
-        threadManager?.stopAll()
-        threadManager = nil
+        // Other projects keep running (their orchestrator and threads); only the view switches.
         selectedThreadId = nil
+        threadExpanded = false
         project = p
         openFiles = []
         openCode = []
@@ -233,21 +237,41 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
         loadRules(projectId: p.id)
 
+        if let rt = runtimes[p.id] {
+            session = rt.session
+            threadManager = rt.threads
+            return
+        }
         guard let claude = claudePath else {
             session = nil
+            threadManager = nil
             return
         }
         guard let mcp = mcpBinaryPath, let srv = server else {
             setupError = "claudeteam-mcp was not found next to the app executable. Run scripts/run.sh to build both."
             return
         }
-        let ctx = LaunchContext(claudePath: claude, mcpBinaryPath: mcp, socketPath: srv.socketPath, token: srv.token)
-        let history = p.orchestratorSessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []
+        guard let rt = makeRuntime(p, LaunchContext(claudePath: claude, mcpBinaryPath: mcp,
+                                                    socketPath: srv.socketPath, token: srv.token)) else { return }
+        runtimes[p.id] = rt
+        session = rt.session
+        threadManager = rt.threads
+        applyThreadSettings()
+        if UserDefaults.standard.bool(forKey: Self.autoResumeKey) { rt.threads.resumeInterrupted() }
+    }
+
+    /// Orchestrator session, threads, memory and handoff of one project.
+    private func makeRuntime(_ p: Project, _ ctx: LaunchContext) -> ProjectRuntime? {
+        guard let store = threadStore else { return nil }
         let pid = p.id
+        let memory = ProjectMemory(projectId: pid)
+        let role = { Prompts.orchestratorRole + "\n\n" + memory.roleAddendum() }
+        let history = p.orchestratorSessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []
         let s = ChatSession(threadId: ThreadIdentity.orchestrator(projectId: pid),
                             sessionId: p.orchestratorSessionId, model: p.model,
-                            rolePrompt: Prompts.orchestratorRole, history: history) { model in
-            SessionFactory.orchestrator(ctx, project: p, model: model)
+                            rolePrompt: role(), history: history) { [weak self] model in
+            let current = self?.projectList.first(where: { $0.id == pid }) ?? p
+            return SessionFactory.orchestrator(ctx, project: current, model: model)
         }
         s.onSessionId = { [weak self] sid in
             try? self?.projects?.setOrchestratorSession(id: pid, sessionId: sid)
@@ -255,29 +279,37 @@ final class AppModel: ObservableObject {
         s.onModelChange = { [weak self] m in
             try? self?.projects?.setModel(id: pid, model: m)
             if var cur = self?.project, cur.id == pid { cur.model = m; self?.project = cur }
+            self?.reloadProjects()
         }
         let broker = self.broker
         let tid = s.threadId
         s.onTurnAborted = { broker.cancelAll(threadId: tid) }
-        session = s
 
-        if let store = threadStore {
-            let m = ThreadManager(project: p, store: store, directory: directory) { thread, model in
-                SessionFactory.child(ctx, project: p, thread: thread, model: model)
-            }
-            m.onReport = { [weak s] raw, attributes, body in
-                s?.deliverReport(raw: raw, attributes: attributes, body: body)
-            }
-            m.onSessionCreated = { child in
-                let cid = child.threadId
-                child.onTurnAborted = { broker.cancelAll(threadId: cid) }
-            }
-            let notifier = self.notifier
-            m.onStatusChange = { t in notifier.threadChanged(t, projectName: p.name) }
-            threadManager = m
-            applyThreadSettings()
-            if UserDefaults.standard.bool(forKey: Self.autoResumeKey) { m.resumeInterrupted() }
+        let m = ThreadManager(project: p, store: store, directory: directory) { thread, model in
+            SessionFactory.child(ctx, project: p, thread: thread, model: model)
         }
+        m.onReport = { [weak s] raw, attributes, body in
+            s?.deliverReport(raw: raw, attributes: attributes, body: body)
+        }
+        m.onSessionCreated = { child in
+            let cid = child.threadId
+            child.onTurnAborted = { broker.cancelAll(threadId: cid) }
+        }
+        let notifier = self.notifier
+        m.onStatusChange = { [weak self, weak m] t in
+            notifier.threadChanged(t, projectName: p.name)
+            if let m { self?.needsYouByProject[pid] = m.needsYouCount }
+        }
+        needsYouByProject[pid] = m.needsYouCount
+
+        let handoff = OrchestratorHandoff(session: s, memory: memory, role: role) { [weak m] in
+            (m?.threads ?? []).filter { $0.status != .done }.map { t in
+                "- \(t.title) (thread_id \(t.id), \(t.status.rawValue))" + (t.lastSummary.map { ": \($0)" } ?? "")
+            }.joined(separator: "\n")
+        }
+        handoff.threshold = max(20_000, Self.intSetting(Self.handoffTokensKey, 150_000))
+        handoff.attach()
+        return ProjectRuntime(session: s, threads: m, memory: memory, handoff: handoff)
     }
 
     private func loadRules(projectId: String) {
@@ -285,7 +317,7 @@ final class AppModel: ObservableObject {
             .filter { $0.decision == .allow }
             .compactMap { ToolRule(pattern: $0.toolPattern) }
         ruleBook.set(projectId: projectId, rules: list)
-        rules = list
+        if project?.id == projectId { rules = list }
     }
 
     func removeRule(_ rule: ToolRule) {
@@ -447,10 +479,12 @@ final class AppModel: ObservableObject {
 
     /// Settings → thread limits and idle stop, applied to the open project.
     func applyThreadSettings() {
-        guard let m = threadManager else { return }
-        m.maxRunning = max(1, Self.intSetting(Self.maxThreadsKey, 3))
         let minutes = Self.intSetting(Self.idleMinutesKey, 30)
-        m.setIdleTimeout(minutes > 0 ? TimeInterval(minutes * 60) : nil)
+        for rt in runtimes.values {
+            rt.threads.maxRunning = max(1, Self.intSetting(Self.maxThreadsKey, 3))
+            rt.threads.setIdleTimeout(minutes > 0 ? TimeInterval(minutes * 60) : nil)
+            rt.handoff.threshold = max(20_000, Self.intSetting(Self.handoffTokensKey, 150_000))
+        }
     }
 
     func setClaudePath(_ path: String) {
@@ -462,7 +496,10 @@ final class AppModel: ObservableObject {
     /// Re-create the session of the current project (after the claude path changes).
     func reopen() {
         guard let p = project else { return }
-        session?.stop()
+        if let rt = runtimes.removeValue(forKey: p.id) {
+            rt.session.stop()
+            rt.threads.stopAll()
+        }
         session = nil
         open(p)
     }
@@ -478,8 +515,10 @@ final class AppModel: ObservableObject {
     }
 
     func shutdown() {
-        session?.stop()
-        threadManager?.stopAll()
+        for rt in runtimes.values {
+            rt.session.stop()
+            rt.threads.stopAll()
+        }
         server?.stop()
     }
 
@@ -489,33 +528,41 @@ final class AppModel: ObservableObject {
         broker.decide(id, choice)
     }
 
+    private func runtime(for threadId: String) -> ProjectRuntime? {
+        directory.projectId(of: threadId).flatMap { runtimes[$0] }
+    }
+
     private func show(_ ask: PermissionAsk) {
-        if let s = session, s.threadId == ask.threadId {
+        guard let rt = runtime(for: ask.threadId) else { return }
+        if rt.session.threadId == ask.threadId {
+            rt.session.addPermission(ask)
+        } else if let s = rt.threads.existingSession(for: ask.threadId) {
             s.addPermission(ask)
-        } else if let m = threadManager, let s = m.existingSession(for: ask.threadId) {
-            s.addPermission(ask)
-            m.permissionAsked(ask.threadId)
+            rt.threads.permissionAsked(ask.threadId)
         }
     }
 
     private func resolve(_ ask: PermissionAsk, _ outcome: PermissionOutcome) {
-        if let s = session, s.threadId == ask.threadId {
+        guard let rt = runtime(for: ask.threadId) else { return }
+        if rt.session.threadId == ask.threadId {
+            rt.session.resolvePermission(id: ask.id, outcome: outcome)
+        } else if let s = rt.threads.existingSession(for: ask.threadId) {
             s.resolvePermission(id: ask.id, outcome: outcome)
-        } else if let m = threadManager, let s = m.existingSession(for: ask.threadId) {
-            s.resolvePermission(id: ask.id, outcome: outcome)
-            m.permissionAnswered(ask.threadId)
+            rt.threads.permissionAnswered(ask.threadId)
         }
     }
 
     // MARK: - Threads
 
     fileprivate func handleThreadTool(_ method: String, _ params: JSONValue, _ threadId: String) -> Result<JSONValue, AppSocketError>? {
-        guard let m = threadManager, directory.projectId(of: threadId) == m.project.id else {
+        guard let rt = runtime(for: threadId) else {
             return [
                 "spawn_thread", "list_threads", "read_thread", "message_thread", "close_thread", "report",
+                "memory_read", "memory_write",
             ].contains(method) ? .failure(AppSocketError("This project is not open in the app.")) : nil
         }
-        return m.handle(method: method, params: params, caller: threadId)
+        if let r = rt.memory.handle(method: method, params: params) { return r }
+        return rt.threads.handle(method: method, params: params, caller: threadId)
     }
 
     func openThread(_ id: String) {
@@ -527,5 +574,21 @@ final class AppModel: ObservableObject {
     private func persistRule(projectId: String, rule: ToolRule) {
         try? permissions?.set(projectId: projectId, toolPattern: rule.pattern, decision: .allow)
         if project?.id == projectId { loadRules(projectId: projectId) }
+    }
+}
+
+/// One running project.
+@MainActor
+final class ProjectRuntime {
+    let session: ChatSession
+    let threads: ThreadManager
+    let memory: ProjectMemory
+    let handoff: OrchestratorHandoff
+
+    init(session: ChatSession, threads: ThreadManager, memory: ProjectMemory, handoff: OrchestratorHandoff) {
+        self.session = session
+        self.threads = threads
+        self.memory = memory
+        self.handoff = handoff
     }
 }

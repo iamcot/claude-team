@@ -1,0 +1,94 @@
+import Foundation
+
+/// Hands the orchestrator over to a fresh claude session when its context gets large (last turn's input above
+/// `threshold` tokens) or when the user writes on a new day. Steps, on the user's message:
+/// 1. hold the message, ask the old session for a summary ending with `[SUMMARY_DONE]`;
+/// 2. save the summary to `daily/YYYY-MM-DD.md`, start a new session;
+/// 3. send `[handoff]` (summary + open threads) to it, then the user's message.
+@MainActor
+public final class OrchestratorHandoff {
+    public static let marker = "[SUMMARY_DONE]"
+    public static let summaryRequest = """
+    [from app] This orchestrator session is being handed over to a fresh session (the conversation is long or a new day \
+    started). Before that, write a summary for your successor, in English: the user's goals and preferences you learned, \
+    decisions made, work in progress and what each open thread is doing, and what the user asked last. \
+    Save durable facts with memory_write first if they are not saved yet. Do not start new work. \
+    End your reply with \(marker) on its own line.
+    """
+
+    public var threshold = 150_000
+    public var now: () -> Date = Date.init
+    public var timeZone: TimeZone = .current
+
+    private let session: ChatSession
+    private let memory: ProjectMemory
+    private let role: () -> String
+    private let openThreads: () -> String
+    /// The user's message held while the old session writes its summary.
+    private var held: String?
+
+    public var isHandingOff: Bool { held != nil }
+
+    public init(session: ChatSession, memory: ProjectMemory, role: @escaping () -> String, openThreads: @escaping () -> String) {
+        self.session = session
+        self.memory = memory
+        self.role = role
+        self.openThreads = openThreads
+    }
+
+    /// Wire into the session (`interceptSend`, `onResult`).
+    public func attach() {
+        session.interceptSend = { [weak self] text in self?.intercept(text) ?? false }
+        let previous = session.onResult
+        session.onResult = { [weak self] r, text in
+            previous?(r, text)
+            self?.turnFinished(r, text)
+        }
+    }
+
+    /// Whether the next user message should first hand the session over.
+    public func isDue() -> Bool {
+        guard session.sessionId != nil else { return false }
+        if let input = session.lastUsage?.totalInput, input > threshold { return true }
+        if let last = session.lastActivity {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            if !cal.isDate(last, inSameDayAs: now()) { return true }
+        }
+        return false
+    }
+
+    private func intercept(_ text: String) -> Bool {
+        if held != nil {
+            // Already handing over: the newer message goes after the first one.
+            held = held! + "\n\n" + text
+            return true
+        }
+        guard !session.isBusy, isDue() else { return false }
+        held = text
+        session.sendQuiet(Self.summaryRequest, notice: "Starting a fresh orchestrator session: asking for a summary first…")
+        return true
+    }
+
+    private func turnFinished(_ r: ResultEvent, _ text: String) {
+        guard let message = held else { return }
+        held = nil
+        guard r.isSuccess else {
+            // Could not summarise: keep the old session and send the user's message to it.
+            session.sendAfterTurn(message)
+            return
+        }
+        var summary = text
+        if let range = summary.range(of: Self.marker, options: .backwards) { summary = String(summary[..<range.lowerBound]) }
+        summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? memory.appendDaily(summary, at: now(), timeZone: timeZone)
+
+        session.rolePrompt = role()
+        session.startFresh()
+        let threads = openThreads()
+        let body = "Summary of the previous orchestrator session (\(ProjectMemory.day(now(), timeZone: timeZone))):\n"
+            + summary + "\n\nOpen threads:\n" + (threads.isEmpty ? "none" : threads)
+        session.deliverHandoff("[handoff]\n" + body + "\n[/handoff]", display: body)
+        session.sendAfterTurn(message)
+    }
+}

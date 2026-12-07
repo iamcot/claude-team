@@ -22,12 +22,13 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 
 **Chưa test trên máy:** hai lỗi vừa sửa ở trên, chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` trong thư mục không phải git, test `ThreadManagerTests` trên CI.
 
-**M3 đang làm**
-- T08 (phần còn thiếu, vì chat thread ở cột phải, Done/Reopen đã có từ M2): nút Retry khi `failed`; tự dừng process thread khi idle (mặc định 30 phút, giữ session, tin mới thì `--resume`); mở lại app: thread có session bị ngắt thì Retry được, hoặc tự resume nếu bật setting; thread đang `queued` lúc tắt app thì báo phải nhờ orchestrator tạo lại (task chỉ có trong bộ nhớ); nút phóng to thread chiếm cả vùng chat.
-- T09: thông báo macOS (needs you / ready / failed, chỉ khi app không ở trước, bấm mở đúng thread); menu thread "Open in Terminal" (`claude --resume`, hỏi dừng process trong app trước), "Open in VS Code" (CLI `code` hoặc `vscode://`); cửa sổ Settings (⌘,): đường dẫn claude, model mặc định cho project mới, số thread tối đa, phút idle, tự resume, bật/tắt thông báo.
-- T15: Monaco 0.52.2 (bản AMD) tải bằng `scripts/fetch_monaco.sh` vào `Resources/Monaco/` (không commit; `build-app.sh`/`run.sh` tự tải và chép vào `.app`). Tab "Code" ở cột phải (menu tên project → Open Code Editor; menu thread → Review Changes in Editor): cây file, tab, ⌘S lưu có kiểm hash (file đổi trên đĩa thì hỏi ghi đè), mục Changes = `git diff --name-status` từ merge-base với HEAD của project + file chưa track, mở thành diff sửa được, kiểm file đổi mỗi 2 giây (chưa sửa thì tự tải lại, đang sửa thì hiện thanh cảnh báo).
+- M3 (T08, T09, T15) và các sửa giao diện sau test: người dùng đã test 2026-12-07.
 
-**Tiếp theo:** người dùng test M3 trên máy, rồi M4, rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
+**M4 đang làm**
+- T10 (chờ test): mỗi project một runtime (orchestrator + threads + memory + handoff) chạy song song, chuyển project không dừng project khác; badge số thread "needs you" ở sidebar; memory `~/.claudeteam/projects/<id>/memory/*.md` qua `memory_read`/`memory_write`; `instructions.md` + danh sách note nối vào vai trò orchestrator; handoff khi lượt cuối > 150k token đầu vào (Settings) hoặc tin đầu của ngày mới: xin tóm tắt `[SUMMARY_DONE]`, ghi `daily/YYYY-MM-DD.md`, mở phiên mới với `[handoff]` (tóm tắt + thread chưa done) rồi gửi tin của người dùng. Tab Context có mục Project memory và nút sửa instructions.
+- Còn: T11 (UI quản lý project, Settings theo project).
+
+**Tiếp theo:** T11, rồi người dùng test M4, rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
 
 ## Bảng tóm tắt
 
@@ -42,7 +43,7 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T07 | M2 | 2 | Sonnet | XONG · Navigator thread theo trạng thái + thẻ báo cáo | T06 |
 | T08 | M3 | 1 | Opus | XONG (chờ test) · Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
 | T09 | M3 | 1 | Sonnet | XONG (chờ test) · Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
-| T10 | M4 | 1 | Opus | Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
+| T10 | M4 | 1 | Opus | XONG (chờ test) · Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
 | T11 | M4 | 1 | Sonnet | UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
 | T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
 | T13 | M5 | 1 | Sonnet | Nút commit/push, xoá worktree, chi phí và tỉ lệ cache hit | T10 |

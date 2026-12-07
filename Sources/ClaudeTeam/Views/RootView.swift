@@ -161,6 +161,15 @@ struct ProjectSidebar: View {
                             Image(systemName: "square.stack")
                             Text(p.name).lineLimit(1)
                             Spacer()
+                            if let n = app.needsYouByProject[p.id], n > 0 {
+                                Text("\(n)")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.orange))
+                                    .help("\(n) thread(s) need you")
+                            }
                         }
                         .padding(.vertical, 3)
                         .padding(.horizontal, 6)

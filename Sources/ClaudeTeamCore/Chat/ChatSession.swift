@@ -34,7 +34,11 @@ public final class ChatSession: ObservableObject {
 
     private var log: ChatLog
     private var host: SessionHost?
-    private let rolePrompt: String?
+    /// Role block sent with the first message of each process (settable: the orchestrator's role includes project
+    /// notes and instructions, refreshed at a handoff).
+    public var rolePrompt: String?
+    /// The user's message, before it is shown or sent. Return true when handled (shown, not sent): the handoff uses it.
+    public var interceptSend: ((String) -> Bool)?
     private var needsRole: Bool
     private var triedFreshAfterResumeFailure = false
     /// Tin cuối đã gửi xuống process mà chưa có `result`, để gửi lại nếu phải mở phiên mới vì resume hỏng.
@@ -94,7 +98,46 @@ public final class ChatSession: ObservableObject {
         guard !trimmed.isEmpty else { return }
         log.appendUser(trimmed)
         items = log.items
+        if interceptSend?(trimmed) == true { return }
         deliver(trimmed)
+    }
+
+    /// Sends text to claude without a user bubble, showing `notice` instead (app requests such as the handoff summary).
+    public func sendQuiet(_ text: String, notice: String? = nil) {
+        if let notice { note(.info, notice) }
+        deliver(text)
+    }
+
+    /// Sends text after the current turn ends (or now when idle), without a bubble.
+    public func sendAfterTurn(_ text: String) {
+        if isBusy || host?.state == .busy { pendingReports.append(text) } else { deliver(text) }
+    }
+
+    /// Time of the last user or assistant message (history included).
+    public var lastActivity: Date? {
+        items.last(where: { $0.kind == .user || $0.kind == .assistant })?.time
+    }
+
+    /// Leaves the current claude session: the next message opens a new one (with the role block again).
+    public func startFresh() {
+        if let h = host {
+            host = nil
+            h.stop(grace: 2)
+        }
+        log.finishTurn()
+        state = .stopped
+        sessionId = nil
+        onSessionId?(nil)
+        needsRole = rolePrompt != nil
+        lastUsage = nil
+        triedFreshAfterResumeFailure = false
+    }
+
+    /// Shows a handoff card and sends the `[handoff]…[/handoff]` message to the (new) session.
+    public func deliverHandoff(_ raw: String, display: String) {
+        log.appendHandoff(display)
+        items = log.items
+        deliver(raw)
     }
 
     /// Sends a `[thread-report …]` (shown as a report card, not a user bubble). Busy → batched until the turn ends.

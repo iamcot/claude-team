@@ -49,6 +49,11 @@ public struct ChatLog: Sendable {
         items.append(ChatItem(kind: .threadReport, text: body, time: time, attributes: attributes))
     }
 
+    public mutating func appendHandoff(_ text: String, time: Date = Date()) {
+        finishTurn()
+        items.append(ChatItem(kind: .handoff, text: text, time: time))
+    }
+
     public mutating func appendNotice(_ kind: ChatItem.Kind, _ text: String) {
         items.append(ChatItem(kind: kind, text: text))
     }

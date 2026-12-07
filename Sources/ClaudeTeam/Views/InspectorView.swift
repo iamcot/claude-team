@@ -294,6 +294,9 @@ struct ContextTab: View {
                 if let s = app.session {
                     SessionFacts(session: s)
                 }
+                if let p = app.project {
+                    MemoryFacts(memory: ProjectMemory(projectId: p.id)) { app.openFile($0) }
+                }
                 factSection("Always allowed") {
                     if app.rules.isEmpty {
                         Text("Nothing yet. Choose “Always allow” on a permission card to add a rule.")
@@ -355,4 +358,39 @@ func factRow(_ label: String, _ value: String) -> some View {
             .textSelection(.enabled)
     }
     .font(.system(size: 12))
+}
+
+/// Context tab: the project's notes (written by the orchestrator) and the user's instructions file.
+struct MemoryFacts: View {
+    let memory: ProjectMemory
+    let open: (URL) -> Void
+    @State private var notes: [String] = []
+
+    var body: some View {
+        factSection("Project memory") {
+            if notes.isEmpty {
+                Text("No notes yet. The orchestrator keeps durable facts here (memory_write).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(notes, id: \.self) { n in
+                Button { open(memory.memoryDir.appendingPathComponent(n)) } label: {
+                    Label(n, systemImage: "note.text").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+            }
+            Button {
+                if !FileManager.default.fileExists(atPath: memory.instructionsURL.path) {
+                    try? memory.setInstructions("# Instructions for the orchestrator of this project\n\n")
+                }
+                NSWorkspace.shared.open(memory.instructionsURL)
+            } label: {
+                Label("Edit project instructions…", systemImage: "square.and.pencil").font(.system(size: 12))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+            .help("Standing instructions added to the orchestrator's role (applies from its next start or handoff)")
+        }
+        .onAppear { notes = memory.list() }
+    }
 }
