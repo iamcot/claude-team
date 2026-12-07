@@ -52,3 +52,63 @@ public enum FileTree {
         }
     }
 }
+
+/// Create / rename / delete in the file explorer. Names are single path components; nothing is overwritten.
+public enum FileOps {
+    public enum Failure: Error, Equatable, CustomStringConvertible {
+        case badName(String)
+        case exists(String)
+        case io(String)
+        public var description: String {
+            switch self {
+            case .badName(let n): return "“\(n)” is not a valid name."
+            case .exists(let n): return "“\(n)” already exists here."
+            case .io(let m): return m
+            }
+        }
+    }
+
+    /// A valid single file/folder name (trimmed), or a failure.
+    public static func validName(_ raw: String) throws -> String {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains(":") else {
+            throw Failure.badName(raw)
+        }
+        return name
+    }
+
+    /// Creates an empty file named `name` in `dir`.
+    @discardableResult
+    public static func createFile(named name: String, in dir: URL, fileManager: FileManager = .default) throws -> URL {
+        let url = dir.appendingPathComponent(try validName(name))
+        guard !fileManager.fileExists(atPath: url.path) else { throw Failure.exists(url.lastPathComponent) }
+        guard fileManager.createFile(atPath: url.path, contents: Data()) else { throw Failure.io("Could not create \(url.path)") }
+        return url
+    }
+
+    @discardableResult
+    public static func createFolder(named name: String, in dir: URL, fileManager: FileManager = .default) throws -> URL {
+        let url = dir.appendingPathComponent(try validName(name), isDirectory: true)
+        guard !fileManager.fileExists(atPath: url.path) else { throw Failure.exists(url.lastPathComponent) }
+        do { try fileManager.createDirectory(at: url, withIntermediateDirectories: false) } catch {
+            throw Failure.io(error.localizedDescription)
+        }
+        return url
+    }
+
+    @discardableResult
+    public static func rename(_ url: URL, to name: String, fileManager: FileManager = .default) throws -> URL {
+        let dest = url.deletingLastPathComponent().appendingPathComponent(try validName(name))
+        if dest.path == url.path { return url }
+        // Case-only rename on a case-insensitive disk: the destination "exists" but is the same file.
+        let caseOnly = dest.path.lowercased() == url.path.lowercased()
+        guard caseOnly || !fileManager.fileExists(atPath: dest.path) else { throw Failure.exists(dest.lastPathComponent) }
+        do { try fileManager.moveItem(at: url, to: dest) } catch { throw Failure.io(error.localizedDescription) }
+        return dest
+    }
+
+    /// Moves to the Trash (recoverable), not a permanent delete.
+    public static func trash(_ url: URL, fileManager: FileManager = .default) throws {
+        do { try fileManager.trashItem(at: url, resultingItemURL: nil) } catch { throw Failure.io(error.localizedDescription) }
+    }
+}

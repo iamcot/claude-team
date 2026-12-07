@@ -2,25 +2,119 @@ import AppKit
 import SwiftUI
 import ClaudeTeamCore
 
+/// Explorer actions shared by every row: open, create/rename/trash (right-click menu), and a version that
+/// makes every loaded folder re-read its children after a change.
+@MainActor
+final class FileTreeActions: ObservableObject {
+    @Published private(set) var version = 0
+    /// Folder of the last create (FolderRow expands it).
+    private(set) var lastTargetDir: URL?
+    var onOpen: (URL) -> Void = { _ in }
+
+    func reload() { version += 1 }
+
+    func newFile(in dir: URL) {
+        guard let name = Self.ask("New file", info: "In \(dir.lastPathComponent)/", value: "") else { return }
+        lastTargetDir = dir
+        perform { let url = try FileOps.createFile(named: name, in: dir); self.reload(); self.onOpen(url) }
+    }
+
+    func newFolder(in dir: URL) {
+        guard let name = Self.ask("New folder", info: "In \(dir.lastPathComponent)/", value: "") else { return }
+        lastTargetDir = dir
+        perform { try FileOps.createFolder(named: name, in: dir); self.reload() }
+    }
+
+    func rename(_ url: URL) {
+        guard let name = Self.ask("Rename", info: url.lastPathComponent, value: url.lastPathComponent) else { return }
+        lastTargetDir = nil
+        perform { try FileOps.rename(url, to: name); self.reload() }
+    }
+
+    func trash(_ url: URL, isDirectory: Bool) {
+        let alert = NSAlert()
+        alert.messageText = "Move “\(url.lastPathComponent)” to the Trash?"
+        alert.informativeText = isDirectory ? "The folder and everything in it can be restored from the Trash."
+                                            : "It can be restored from the Trash."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        lastTargetDir = nil
+        perform { try FileOps.trash(url); self.reload() }
+    }
+
+    private func perform(_ work: () throws -> Void) {
+        do { try work() } catch {
+            let alert = NSAlert()
+            alert.messageText = "\(error)"
+            alert.runModal()
+        }
+    }
+
+    /// Name prompt; nil when cancelled. For a rename the name without its extension is selected.
+    static func ask(_ title: String, info: String, value: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        alert.addButton(withTitle: title == "Rename" ? "Rename" : "Create")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: value)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        DispatchQueue.main.async {
+            let base = (value as NSString).deletingPathExtension
+            field.currentEditor()?.selectedRange = NSRange(location: 0, length: (base.isEmpty ? value : base).utf16.count)
+        }
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return field.stringValue
+    }
+}
+
 /// Lazy file explorer of the project folder (children are read when a folder is expanded).
+/// Right-click a folder to create inside it, a file to create next to it; the empty area creates at the top level.
 struct FileTreeView: View {
     let root: URL
     let onOpen: (URL) -> Void
-    @State private var reloadToken = 0
+    @StateObject private var actions = FileTreeActions()
 
     var body: some View {
-        FolderChildren(dir: root, depth: 0, onOpen: onOpen)
-            .id(reloadToken)
-            .contextMenu {
-                Button("Refresh") { reloadToken += 1 }
+        FolderChildren(dir: root, depth: 0, actions: actions)
+            .contextMenu { RowMenu(dir: root, item: nil, isDirectory: true, actions: actions) }
+            .onAppear { actions.onOpen = onOpen }
+    }
+}
+
+/// Right-click menu. `dir` is where new items go; `item` is the clicked file/folder (nil for the root).
+private struct RowMenu: View {
+    let dir: URL
+    let item: URL?
+    let isDirectory: Bool
+    @ObservedObject var actions: FileTreeActions
+
+    var body: some View {
+        Button("New File…") { actions.newFile(in: dir) }
+        Button("New Folder…") { actions.newFolder(in: dir) }
+        if let item {
+            Divider()
+            Button("Rename…") { actions.rename(item) }
+            Button("Move to Trash") { actions.trash(item, isDirectory: isDirectory) }
+            Divider()
+            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item]) }
+            Button("Copy Path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.path, forType: .string)
             }
+        }
+        Divider()
+        Button("Refresh") { actions.reload() }
     }
 }
 
 private struct FolderChildren: View {
     let dir: URL
     let depth: Int
-    let onOpen: (URL) -> Void
+    @ObservedObject var actions: FileTreeActions
     @State private var entries: [FileEntry]?
 
     var body: some View {
@@ -31,9 +125,9 @@ private struct FolderChildren: View {
                 }
                 ForEach(entries) { e in
                     if e.isDirectory {
-                        FolderRow(entry: e, depth: depth, onOpen: onOpen)
+                        FolderRow(entry: e, depth: depth, actions: actions)
                     } else {
-                        FileRow(entry: e, depth: depth, onOpen: onOpen)
+                        FileRow(entry: e, depth: depth, actions: actions)
                     }
                 }
             } else {
@@ -43,13 +137,14 @@ private struct FolderChildren: View {
         .onAppear {
             if entries == nil { entries = FileTree.children(of: dir) }
         }
+        .onChange(of: actions.version) { _, _ in entries = FileTree.children(of: dir) }
     }
 }
 
 private struct FolderRow: View {
     let entry: FileEntry
     let depth: Int
-    let onOpen: (URL) -> Void
+    @ObservedObject var actions: FileTreeActions
     @State private var expanded = false
 
     var body: some View {
@@ -71,8 +166,11 @@ private struct FolderRow: View {
         }
         .buttonStyle(.plain)
         .font(.system(size: 12))
+        .contextMenu { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
+        // Creating inside a folder opens it so the new item is visible.
+        .onChange(of: actions.version) { _, _ in expanded = expanded || actions.lastTargetDir == entry.url }
         if expanded {
-            FolderChildren(dir: entry.url, depth: depth + 1, onOpen: onOpen)
+            FolderChildren(dir: entry.url, depth: depth + 1, actions: actions)
         }
     }
 }
@@ -80,11 +178,11 @@ private struct FolderRow: View {
 private struct FileRow: View {
     let entry: FileEntry
     let depth: Int
-    let onOpen: (URL) -> Void
+    @ObservedObject var actions: FileTreeActions
 
     var body: some View {
         Button {
-            onOpen(entry.url)
+            actions.onOpen(entry.url)
         } label: {
             HStack(spacing: 4) {
                 Spacer().frame(width: 10)
@@ -99,6 +197,9 @@ private struct FileRow: View {
         .buttonStyle(.plain)
         .font(.system(size: 12))
         .help(entry.url.path)
+        .contextMenu {
+            RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
+        }
     }
 }
 

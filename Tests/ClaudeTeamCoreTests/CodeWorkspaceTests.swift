@@ -66,3 +66,21 @@ final class CodeWorkspaceTests: XCTestCase {
         guard case .failure = bridge.handle(op: "open", args: ["path": "../etc/passwd"]) else { return XCTFail() }
     }
 }
+
+final class FileOpsTests: XCTestCase {
+    func testCreateRenameValidate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fo-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let folder = try FileOps.createFolder(named: "src", in: dir)
+        let file = try FileOps.createFile(named: " a.txt ", in: folder)
+        XCTAssertEqual(file.lastPathComponent, "a.txt")
+        XCTAssertThrowsError(try FileOps.createFile(named: "a.txt", in: folder)) { XCTAssertEqual($0 as? FileOps.Failure, .exists("a.txt")) }
+        XCTAssertThrowsError(try FileOps.createFile(named: "../x", in: folder))
+        XCTAssertThrowsError(try FileOps.createFolder(named: "", in: folder))
+        let renamed = try FileOps.rename(file, to: "b.txt")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: renamed.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(FileTree.children(of: folder).map(\.name), ["b.txt"])
+    }
+}
