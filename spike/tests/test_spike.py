@@ -62,6 +62,12 @@ class SpikeWithFakeClaude(unittest.TestCase):
         finally:
             app.close()
 
+    def test_cache(self):
+        r = spike.t_cache(FAKE, self.wd)
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(r["one_hour_ttl_honored"])
+        self.assertIn("d_fork_of_a", r)
+
     def test_worktree(self):
         repo = tempfile.mkdtemp()
         subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)

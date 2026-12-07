@@ -20,14 +20,18 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T06 | M2 | 1 | Opus | `ThreadManager`: spawn_thread, worktree, báo cáo về orchestrator | T05 + người dùng test M1 |
 | T07 | M2 | 2 | Sonnet | Navigator thread theo trạng thái + thẻ báo cáo | T06 |
 | T08 | M3 | 1 | Opus | Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
-| T09 | M3 | 1 | Sonnet | Thông báo macOS, Mở trong Terminal, cửa sổ Settings | T07 + người dùng test M2 |
+| T09 | M3 | 1 | Sonnet | Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
 | T10 | M4 | 1 | Opus | Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
 | T11 | M4 | 1 | Sonnet | UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
 | T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
-| T13 | M5 | 1 | Sonnet | Xem diff worktree, nút commit/push, chi phí theo thread | T10 |
+| T13 | M5 | 1 | Sonnet | Nút commit/push, xoá worktree, chi phí và tỉ lệ cache hit | T10 |
 | T14 | M5 | 1 | Sonnet | Kiểm tra hệ thống + gói chẩn đoán | T10 |
+| T15 | M3 | 2 | Opus | Monaco trong WKWebView: cây file, xem/sửa/lưu, diff worktree | T08 |
+| T16 | M5 | 1 | Opus | LSP cho Monaco: language server local (TS/Node, Java…) nối qua app | T15 + người dùng test M3 |
 
-Opus: T02, T05, T06, T08, T10 (5 task). Sonnet: 9 task.
+Opus: T02, T05, T06, T08, T10, T15, T16 (7 task). Sonnet: 9 task.
+
+**Prompt caching áp dụng cho mọi task** (xem `docs/PLAN.md` mục Prompt caching, `docs/DECISIONS.md`): mọi phiên `claude` dùng cùng `--append-system-prompt`, cùng danh sách tool tĩnh, cùng model/effort, có `--exclude-dynamic-system-prompt-sections` và TTL 1h; vai trò và task ở tin người dùng đầu tiên.
 
 ---
 
@@ -61,7 +65,7 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/BrainSession.swift`, `BrainEvent.swift
 
 Port `spike/claudeteam_mcp.py` và `FakeApp` trong `spike/spike.py` sang Swift, giữ đúng giao thức:
 - `ClaudeTeamCore/AppSocket/`: `SocketProtocol` (Codable `Request{id, token, method, params: JSON, thread_id}`, `Response{id, ok, result?, error?}`, kiểu `JSONValue`), `AppSocketServer` (Unix socket bằng POSIX `socket/bind/listen/accept`, tạo `~/.claudeteam/run/` 0700, socket 0600, token ngẫu nhiên ghi `~/.claudeteam/run/token` 0600, xoá socket cũ khi khởi động, mỗi kết nối đọc một dòng → `dispatcher(method, params, threadId) async -> Result` → ghi một dòng; sai token trả `bad_token`), `AppSocketClient` (dùng trong MCP).
-- `Sources/ClaudeTeamMCP/main.swift`: MCP stdio (JSON-RPC 2.0 từng dòng): `initialize` (trả protocolVersion client gửi, `capabilities.tools`), `tools/list`, `tools/call` → chuyển sang app qua `AppSocketClient`, `ping`; bỏ qua notification. Danh sách tool lấy từ app qua method `tools.list` khi `initialize` (app quyết định thread nào có tool nào theo `CLAUDETEAM_THREAD_ID`); app không trả lời được thì dùng danh sách rỗng. `permission_prompt` trả text là JSON `{"behavior":"allow","updatedInput":…}` hoặc `{"behavior":"deny","message":…}`. Lỗi app → `isError: true`, không làm chết server.
+- `Sources/ClaudeTeamMCP/main.swift`: MCP stdio (JSON-RPC 2.0 từng dòng): `initialize` (trả protocolVersion client gửi, `capabilities.tools`), `tools/list`, `tools/call` → chuyển sang app qua `AppSocketClient`, `ping`; bỏ qua notification. Danh sách tool **tĩnh, giống hệt cho mọi phiên** (để dùng chung cache); app kiểm tra quyền theo `thread_id` khi gọi và trả `not_allowed_for_role` nếu không được phép. `permission_prompt` trả text là JSON `{"behavior":"allow","updatedInput":…}` hoặc `{"behavior":"deny","message":…}`. Lỗi app → `isError: true`, không làm chết server.
 - Test: server + client khứ hồi, sai token, quyền file socket; chạy binary `claudeteam-mcp` với stdin giả lập initialize/tools/list/tools/call qua một server test.
 
 Tham khảo: `deskbuddy/Sources/DeskBuddy/AppSocketServer.swift`, `deskbuddy/Sources/DeskBuddyMCP/main.swift`.
@@ -84,11 +88,11 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/MeetingStore.swift` (migrate), `Transc
 
 Nối T02–T04 thành app chạy được cho **một** project:
 - Lần đầu: chọn folder project (NSOpenPanel), lưu vào `projects`.
-- Khởi động `AppSocketServer` và orchestrator `SessionHost`: cwd = folder project; `--append-system-prompt` vai trò orchestrator (viết ngắn trong `Resources/orchestrator_prompt.md`: điều phối, việc sửa code giao cho thread con, câu hỏi nhanh thì tự trả lời, trả lời tiếng Việt); tool chỉ đọc + `mcp__claudeteam__*`; `--permission-prompt-tool mcp__claudeteam__permission_prompt`; resume `orchestrator_session_id`.
+- Khởi động `AppSocketServer` và orchestrator `SessionHost`: cwd = folder project; `--append-system-prompt` = prompt CHUNG `Resources/team_prompt.md` (giống hệt cho mọi phiên, nói rằng vai trò và task nằm ở tin đầu tiên); vai trò orchestrator (`Resources/orchestrator_role.md`: điều phối, việc sửa code giao cho thread con, câu hỏi nhanh thì tự trả lời, trả lời tiếng Việt) gửi ở **tin người dùng đầu tiên** của phiên mới; orchestrator không được sửa file: app tự từ chối Edit/Write/NotebookEdit của orchestrator trong `permission_prompt` thay vì bỏ tool khỏi danh sách; `--permission-prompt-tool mcp__claudeteam__permission_prompt`; resume `orchestrator_session_id`.
 - Cửa sổ: sidebar trái (tên project, chỗ trống cho thread), chat ở giữa. Bong bóng người dùng/assistant, Markdown, streaming từ `streamDelta`, hiện tool call gọn (tên + tóm tắt tham số), ô nhập (Enter gửi, Shift+Enter xuống dòng), nút Dừng (interrupt). Chữ chọn được bằng NSTextView chỉ đọc, không dùng `.textSelection` (xem DECISIONS). ⌘C/V/A qua responder chain.
 - Mở lại app: hiện lịch sử từ `TranscriptLoader`, tiếp tục đúng session.
 - `PermissionBroker`: method socket `permission_prompt` → thẻ trong chat "Cho phép / Luôn cho phép / Từ chối" với tên tool + tham số; "Luôn cho phép" lưu bảng `permissions` theo project và áp dụng ngay lần sau (Bash khớp theo từ đầu, không tự khớp lệnh ghép `;` `&&` `|` `$(`).
-- Thanh trạng thái: model, trạng thái phiên, chi phí lượt cuối. Lỗi khởi động (không thấy claude, lỗi đăng nhập/proxy từ `result.is_error` hay `api_retry`) hiện rõ kèm gợi ý sửa.
+- Thanh trạng thái: model, trạng thái phiên, chi phí lượt cuối, tỉ lệ cache hit (từ `SessionHost.usage`). Lỗi khởi động (không thấy claude, lỗi đăng nhập/proxy từ `result.is_error` hay `api_retry`) hiện rõ kèm gợi ý sửa.
 - Tool tạm `ping_app` để kiểm tra. Các tool thread (`spawn_thread`…) chưa có ở M1.
 
 Xong khi: CI xanh; ghi trong báo cáo các bước người dùng test M1 (chat nhiều lượt, duyệt quyền Bash, tắt mở lại app vẫn tiếp tục).
@@ -99,6 +103,7 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swif
 
 - Tool cho orchestrator qua socket: `spawn_thread`, `list_threads`, `message_thread`, `read_thread`, `close_thread` đúng đặc tả `docs/PLAN.md`. Thread con có `report`, `memory_read`, `permission_prompt`. Danh sách tool theo `CLAUDETEAM_THREAD_ID` (`tools.list`).
 - `spawn_thread(mode: code)`: `git worktree add <project>/.claude-team/worktrees/<slug> -b claude-team/<slug> <base_branch|HEAD>`; thêm `.claude-team/` vào `.git/info/exclude` của repo. `research`: cwd = folder project, tool chỉ đọc. Thread `code`: `--permission-mode acceptEdits`, Bash qua thẻ duyệt, được commit và push branch của nó, không push main/master, không force push (ghi vào system prompt của thread con, `Resources/thread_prompt.md`).
+- Thread con dùng đúng `SessionConfig` chung với orchestrator (cùng model, effort, `--append-system-prompt`, MCP config, cờ cache); chỉ khác cwd, permission mode, env `CLAUDETEAM_THREAD_ID`. Vai trò + task (`Resources/thread_role.md` + prompt từ `spawn_thread`) gửi ở tin đầu tiên. `research` có tuỳ chọn `fork_context: true` → `--resume <orchestrator> --fork-session` trong folder project.
 - Giới hạn 3 thread chạy cùng lúc (setting), dư thì `queued`.
 - Khi thread con có `result` và idle: status `review_ready` (hoặc `failed` nếu `is_error`), lưu `last_summary`, gửi vào orchestrator `[thread-report id=… title=… status=…]` + kết quả cuối ≤1500 ký tự. Orchestrator đang busy thì gom các báo cáo, gửi một tin khi idle. `report()` từ con gửi ngay theo cùng cách. Báo cáo là dữ liệu, không bao giờ là sự đồng ý của người dùng.
 - Quyền của thread con hiện trong thread con, status `needs_you`.
@@ -124,6 +129,7 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swif
 
 - `UNUserNotificationCenter`: thông báo khi thread sang `needs_you`, `review_ready`, `failed` (chỉ khi app không ở trước). Bấm thông báo mở đúng thread.
 - Nút "Mở trong Terminal": mở Terminal.app chạy `cd <worktree> && claude --resume <session_id>` (AppleScript qua `NSAppleScript`, escape đường dẫn). Cảnh báo nếu thread đang chạy trong app (hai process cùng session).
+- Nút "Mở trong VS Code": chạy `code <worktree>` nếu có CLI `code` (dò `/usr/local/bin/code`, `/opt/homebrew/bin/code`, `/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code`), không thì mở URL `vscode://file/<worktree>`.
 - Cửa sổ Settings: đường dẫn claude (nút Dò lại), model mặc định, số thread tối đa, phút idle, tự resume khi mở app.
 
 ## T10 · Opus · Nhiều project, memory, handoff (M4 lõi)
@@ -145,11 +151,11 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swif
 - Workflow GitHub tuỳ chọn chạy khi có tag, dùng secret.
 - `docs/INSTALL.md` cho đồng nghiệp: yêu cầu, cài, cấu hình proxy trong `~/.claude/settings.json`, xử lý lỗi thường gặp.
 
-## T13 · Sonnet · Diff, commit/push, chi phí (M5)
+## T13 · Sonnet · Commit/push, chi phí, cache (M5)
 
-- Nút "Xem diff" ở header thread `code`: `git diff` của worktree so với base branch, hiển thị theo file, tô màu.
+- (Diff đã có ở T15.)
 - Nút "Commit & push" (hỏi message, mặc định gợi ý từ title thread) và "Xoá worktree" (khi done, cảnh báo nếu còn thay đổi chưa commit).
-- Chi phí: cộng `total_cost_usd` và token từ event `result` theo thread và theo project, hiện trên header và trong Settings.
+- Chi phí: cộng `total_cost_usd` và `TokenUsage` từ event `result` theo thread và theo project (lưu vào `thread_events` kind `usage`), hiện trên header và trong Settings, kèm tỉ lệ cache hit (đọc cache / tổng đầu vào) và cảnh báo khi một thread có cache hit < 50% sau lượt thứ 3 (gợi ý nguyên nhân: đổi model, proxy bỏ cache_control).
 
 ## T14 · Sonnet · Chẩn đoán (M5)
 
@@ -157,3 +163,21 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swif
 - "Tạo gói chẩn đoán": zip ra Desktop gồm phiên bản, kết quả kiểm tra, log (`~/.claudeteam/logs/`, xoay vòng 2 MB, không ghi nội dung chat), cấu hình đã che bí mật.
 
 Tham khảo: `deskbuddy/Sources/DeskBuddy/Diagnostics.swift`, `DiagLog.swift`.
+
+## T15 · Opus · Xem và sửa code bằng Monaco (M3)
+
+- Đóng gói Monaco Editor (bản ESM/min từ npm `monaco-editor`, ghim phiên bản) vào `Resources/Monaco/` bằng script `scripts/fetch_monaco.sh` (tải một lần khi build, commit kết quả hoặc tải trong CI); app nạp từ file local qua `WKWebView` + `WKURLSchemeHandler` (`ctmonaco://`), không CDN.
+- Panel "Code" cho mỗi thread (và cho folder project): cây file bên trái (bỏ `.git`, `node_modules`, `.claude-team`, theo `.gitignore` khi có thể), editor có tab, chọn ngôn ngữ theo đuôi file, theme sáng/tối theo hệ thống.
+- Cầu nối Swift ↔ JS qua `WKScriptMessageHandler` (JSON): `openFile(path)` → nội dung, `saveFile(path, content, baseHash)` → ghi đĩa (từ chối nếu file đã đổi kể từ lúc mở, hỏi ghi đè hoặc tải lại), `listDir`. Chỉ cho đường dẫn nằm trong worktree/project (chống `..` và symlink ra ngoài).
+- Theo dõi file đổi trên đĩa (FSEvents/DispatchSource) để báo "thread vừa sửa file này" và tải lại khi chưa có thay đổi chưa lưu.
+- Diff: Monaco diff editor giữa `git show <base>:<path>` và file trong worktree, danh sách file đổi từ `git diff --name-status <base>`; cột phải sửa được và lưu như trên.
+- Ngôn ngữ MVP: dùng sẵn của Monaco (tô màu ~80 ngôn ngữ; gợi ý và kiểm lỗi JS/TS/HTML/CSS/JSON).
+- Test lõi (Swift): kiểm đường dẫn an toàn, lưu có kiểm baseHash, danh sách file diff. Giao diện để người dùng test.
+
+## T16 · Opus · LSP cho Monaco (M5)
+
+- `monaco-languageclient` + `vscode-ws-jsonrpc` đóng gói trong `Resources/Monaco/`.
+- App chạy language server local theo ngôn ngữ, cấu hình trong Settings (đường dẫn, bật/tắt): `typescript-language-server --stdio` (Node/TS/JS), `jdtls` (Java, cần JDK), tuỳ chọn `pyright-langserver --stdio`, `gopls`. Mỗi (worktree, ngôn ngữ) một process, dừng khi đóng panel lâu.
+- Nối stdio của server với WebView qua cầu nối message (không mở cổng mạng); `rootUri` = worktree.
+- Không có server thì quay về chế độ của T15, không báo lỗi khó hiểu. Settings có nút "Kiểm tra" cho từng server.
+- Tài liệu `docs/LSP.md`: cài server cho Java/Node trên máy công ty.

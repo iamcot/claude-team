@@ -15,6 +15,7 @@ Mất khoảng 2–5 phút và tốn vài lượt chat ngắn. Xong sẽ có `sp
 | `multiturn` | Một process `claude -p` stream-json giữ sống, 3 lượt, nhớ được lượt trước |
 | `parallel` | 3 process chạy song song qua proxy, mỗi process 3 lượt; số lần retry |
 | `mcp_permission` | MCP server (`claudeteam_mcp.py`) chuyển lời gọi tool qua Unix socket có token tới "app"; `--permission-prompt-tool` hỏi quyền Bash qua socket; `ENABLE_TOOL_SEARCH=false` |
+| `cache` | Cache có được dùng lại: lượt 2 cùng phiên, phiên khác ở thư mục khác (như thread con trong worktree) với cùng cấu hình, có và không có `--exclude-dynamic-system-prompt-sections`, và fork phiên. Ghi `cache_read`, `cache_write`, TTL 1h có được proxy giữ không |
 | `resume` | Kill process giữa chừng, `--resume <session_id>` vẫn nhớ; transcript nằm trong `~/.claude/projects` |
 | `clean_env` | Chạy với env tối thiểu như app mở từ Finder (không có biến của `.zshrc`). Lỗi ở đây nghĩa là phải chuyển biến proxy vào khối `env` của `~/.claude/settings.json` |
 | `worktree` | `git worktree add` trên repo thật (`--repo`), ghi nhận hook, submodule, LFS; tự dọn sau khi xong |

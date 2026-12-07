@@ -72,4 +72,7 @@ for line in sys.stdin:
     with open(store, "a") as f:
         f.write(json.dumps({"u": text, "a": a}) + "\n")
     emit({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": a}]}})
-    emit({"type": "result", "subtype": "success", "is_error": False, "result": a, "total_cost_usd": 0.0})
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": a, "total_cost_usd": 0.0,
+          "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 900,
+                    "cache_creation_input_tokens": 90,
+                    "cache_creation": {"ephemeral_1h_input_tokens": 90, "ephemeral_5m_input_tokens": 0}}})

@@ -14,6 +14,19 @@
 - **Phát cho team**: cần ký Developer ID + notarize (M5).
 - **Proxy không giới hạn kết nối/quota theo người** (người dùng xác nhận 2026-12-07); vẫn giữ giới hạn thread song song để tiết kiệm.
 
+## Prompt caching (2026-12-07, người dùng yêu cầu orchestrator và thread con dùng chung cache)
+
+- Cache khớp theo tiền tố request, không theo session. Mọi phiên phải giống hệt nhau ở: binary `claude`, model, effort, danh sách tool (MCP tĩnh, cùng thứ tự; built-in giống nhau), `--append-system-prompt`, và luôn có `--exclude-dynamic-system-prompt-sections`.
+- Vai trò và nội dung task đặt ở tin người dùng đầu tiên, không đặt vào system prompt.
+- Không dùng `--disallowedTools` tên trần khác nhau giữa các phiên; giới hạn theo vai trò ở app (`not_allowed_for_role`) và bằng permission rule có phạm vi.
+- `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` cho mọi phiên (orchestrator và thread chờ review thường im quá 5 phút).
+- Thread con mặc định cùng model với orchestrator của project.
+- App đo và hiện tỉ lệ cache hit từ `usage` của event `result`. Spike test `cache` kiểm tra proxy có giữ `cache_control` / `anthropic-beta` không.
+
+## Xem/sửa code (2026-12-07, người dùng đồng ý)
+
+- Monaco Editor trong `WKWebView`, đóng gói trong app, có diff cạnh nhau và lưu xuống đĩa. Ngôn ngữ: sẵn của Monaco trước, LSP (`monaco-languageclient` + server local như `typescript-language-server`, `jdtls`) sau. Có nút Mở trong VS Code. Không dùng code-server.
+
 ## Bài học mang từ deskbuddy
 
 - `ENABLE_TOOL_SEARCH=false` cho phiên có tool MCP của app, nếu không tool bị deferred và model trả lời từ trí nhớ. Đã kiểm lại 2026-12-07 trên Claude Code 2.1.337: không đặt thì `system/init.tools` không có `mcp__claudeteam__*`; đặt `false` thì có.

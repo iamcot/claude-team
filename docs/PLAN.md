@@ -37,8 +37,9 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   --permission-prompt-tool mcp__claudeteam__permission_prompt
   --permission-mode <default|acceptEdits>
   --allowedTools <...> --disallowedTools <...>
-  --append-system-prompt <vai trò>
-env: ENABLE_TOOL_SEARCH=false, CLAUDETEAM_* ; không dùng --bare (xem DECISIONS)
+  --append-system-prompt <prompt CHUNG, giống hệt ở mọi phiên>
+  --exclude-dynamic-system-prompt-sections
+env: ENABLE_TOOL_SEARCH=false, CLAUDE_CODE_PROMPT_CACHE_TTL=1h, CLAUDETEAM_* ; không dùng --bare (xem DECISIONS)
 ```
 
 ### Tool MCP
@@ -54,7 +55,7 @@ env: ENABLE_TOOL_SEARCH=false, CLAUDETEAM_* ; không dùng --bare (xem DECISIONS
 | `memory_read` / `memory_write` | cả hai (con chỉ đọc) | Ghi chú dài hạn của project |
 | `permission_prompt` | cả hai | Đích của `--permission-prompt-tool` |
 
-Thread con không tạo thread con khác.
+Mọi phiên thấy **cùng một danh sách tool, cùng thứ tự** (xem mục Prompt caching). App kiểm tra quyền theo `thread_id` khi tool được gọi: thread con gọi tool của orchestrator thì nhận lỗi `not_allowed_for_role`. Thread con không tạo thread con khác.
 
 ### Luồng chính
 
@@ -70,9 +71,33 @@ Thread con không tạo thread con khác.
 - Thread idle 30 phút → dừng process, giữ `session_id`; tin kế tiếp tự `--resume`.
 - Orchestrator: tool chỉ đọc (Read, Grep, Glob, `git log/status/diff`) + tool app. Khi quá ngưỡng token hoặc sang ngày mới: xin tóm tắt → phiên mới → gửi `[handoff]` kèm danh sách thread đang mở.
 
+### Prompt caching
+
+Cache của API khớp theo **tiền tố** (prefix) của request, không theo session: hai phiên khác nhau dùng chung cache nếu phần đầu request giống hệt nhau, cùng model, cùng tốc độ, trong cùng tổ chức ([docs](https://code.claude.com/docs/en/prompt-caching)). Request của Claude Code xếp theo thứ tự: system prompt (hướng dẫn lõi + định nghĩa tool) → project context (CLAUDE.md, memory) → hội thoại. Thư mục làm việc, OS, git status nằm trong hội thoại, không nằm trong system prompt; đường dẫn auto memory nằm trong system prompt trừ khi dùng `--exclude-dynamic-system-prompt-sections`.
+
+Ba tầng dùng lại cache trong ClaudeTeam:
+
+1. **Trong một phiên** (lớn nhất): mỗi lượt đọc lại toàn bộ lịch sử từ cache. Giữ phiên sống lâu (orchestrator dài hạn, thread con resume thay vì mở mới), không đổi model/effort/tool giữa chừng, TTL 1 giờ (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) vì orchestrator và thread chờ review hay ngồi im quá 5 phút. API key/gateway mặc định chỉ 5 phút.
+2. **Giữa các phiên** (orchestrator ↔ thread con ↔ thread con): phần system prompt + tool (hàng chục nghìn token) dùng chung được nếu mọi phiên giống hệt nhau ở: phiên bản `claude`, model, effort, danh sách tool MCP và built-in, nội dung `--append-system-prompt`, và có `--exclude-dynamic-system-prompt-sections`. Vì vậy:
+   - Một prompt chung `Resources/team_prompt.md` cho mọi phiên; vai trò (orchestrator/thread) và nội dung task nằm ở **tin người dùng đầu tiên**, không nằm trong system prompt.
+   - Một danh sách tool tĩnh cho mọi phiên; giới hạn theo vai trò làm ở app và bằng permission rule có phạm vi (ví dụ `Bash(rm *)`), **không** dùng `--disallowedTools` tên trần khác nhau giữa các phiên (tên trần xoá định nghĩa tool khỏi request khi tool search tắt).
+   - Thread con mặc định dùng cùng model với orchestrator của project. Chọn model khác cho một thread thì thread đó không dùng chung cache.
+   - Thread `research` chạy trong chính folder project nên dùng chung được cả phần CLAUDE.md đầu hội thoại; thread `code` ở worktree khác thư mục nên chỉ chung phần system prompt + tool.
+3. **Fork**: thread cần toàn bộ ngữ cảnh của orchestrator (bàn tiếp một chủ đề) có thể tạo bằng `--resume <orchestrator> --fork-session`, lượt đầu đọc gần hết cache của orchestrator. Chỉ dùng cho thread `research` cùng thư mục; spike test `cache` đo trường hợp này.
+
+Đo đạc: mỗi event `result` có `usage.cache_read_input_tokens`, `cache_creation_input_tokens`, `cache_creation.ephemeral_1h_input_tokens`. App cộng theo thread và project, hiện **tỉ lệ cache hit** = đọc cache / tổng đầu vào. Proxy/gateway công ty phải chuyển nguyên `cache_control` và header `anthropic-beta` (cho TTL 1h); nếu bỏ đi thì mọi lượt tính như đầu vào thường. Spike test `cache` kiểm tra điều này.
+
 ## 3. UI
 
-Ba cột: navigator (project → thread theo nhóm Đang chạy / Cần bạn / Chờ review / Xong), orchestrator ở giữa, thread con ở phải (split view). Header thread con: Done, Reopen, Mở trong Terminal (`claude --resume <id>` trong worktree), Xem diff.
+Ba cột: navigator (project → thread theo nhóm Đang chạy / Cần bạn / Chờ review / Xong), orchestrator ở giữa, thread con ở phải (split view). Header thread con: Done, Reopen, Mở trong Terminal (`claude --resume <id>` trong worktree), Mở trong VS Code, Xem code / diff.
+
+### Xem và sửa code trong app
+
+- **Monaco Editor** (lõi của VS Code) nhúng trong `WKWebView`, đóng gói sẵn trong app (không tải từ CDN). Cây file của worktree (hoặc folder project) bên trái, editor có tab, lưu (⌘S) ghi thẳng xuống đĩa qua cầu nối Swift ↔ JS (`WKScriptMessageHandler`), cảnh báo khi file đổi trên đĩa (thread con vừa sửa).
+- **Diff** cạnh nhau (Monaco diff editor) giữa worktree và base branch, theo file, sửa được ở cột phải.
+- **Ngôn ngữ**: MVP dùng sẵn của Monaco: tô màu khoảng 80 ngôn ngữ (Java, Kotlin, Go, Python, SQL, YAML, Dockerfile…), gợi ý và kiểm lỗi cho JS/TS/HTML/CSS/JSON. Bước sau: LSP thật qua `monaco-languageclient`, app chạy language server local (`typescript-language-server` cho Node/TS, `jdtls` cho Java, có thể thêm `pyright`, `gopls`) và nối stdio của server với WebView.
+- **Mở trong VS Code**: nút mở worktree bằng CLI `code` (hoặc URL `vscode://file/<path>`), cho việc nặng (debug, extension của công ty).
+- Không dùng code-server: nặng, cần chạy server Node riêng.
 
 | Trạng thái | Khi nào |
 | --- | --- |
@@ -92,8 +117,8 @@ Biến mạng (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, mTLS, `ANTHROPI
 - **M0 Spike** (`spike/`): chạy trên máy công ty, gửi báo cáo. ← đang ở đây
 - **M1** Orchestrator một project: package Swift + CI macOS, SessionHost, socket + claudeteam-mcp, SQLite, cửa sổ chat, thẻ quyền.
 - **M2** Thread con: spawn_thread, worktree, báo cáo về orchestrator, navigator theo trạng thái, giới hạn song song.
-- **M3** Split view, Done/Reopen, idle stop + auto resume, khôi phục sau khi mở lại app, thông báo macOS, Mở trong Terminal.
+- **M3** Split view, Done/Reopen, idle stop + auto resume, khôi phục sau khi mở lại app, thông báo macOS, Mở trong Terminal / VS Code, xem và sửa code bằng Monaco + diff.
 - **M4** Nhiều project, memory và hướng dẫn theo project, handoff orchestrator, Settings theo project.
-- **M5** Phát cho team (ký, notarize, DMG), xem diff + commit/push, chi phí theo thread, chẩn đoán.
+- **M5** Phát cho team (ký, notarize, DMG), commit/push, chi phí và tỉ lệ cache theo thread, chẩn đoán, LSP cho Java/Node trong Monaco.
 
 Sau mỗi mốc dừng cho người dùng test. Chi tiết task: `docs/TASKS.md`.

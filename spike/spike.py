@@ -115,10 +115,17 @@ def summarize_result(res, secs):
         return {"ok": False, "error": "no_result", "secs": round(secs, 1)}
     ok = res.get("subtype") == "success" and not res.get("is_error")
     text = res.get("result") or ""
+    u = res.get("usage") or {}
+    cc = u.get("cache_creation") or {}
     out = {"ok": ok,
             "subtype": res.get("subtype"), "secs": round(secs, 1),
             "cost_usd": res.get("total_cost_usd"),
-            "text": text[:80]}
+            "text": text[:80],
+            "tokens": {"input": u.get("input_tokens", 0),
+                       "cache_read": u.get("cache_read_input_tokens", 0),
+                       "cache_write": u.get("cache_creation_input_tokens", 0),
+                       "cache_write_1h": cc.get("ephemeral_1h_input_tokens", 0),
+                       "cache_write_5m": cc.get("ephemeral_5m_input_tokens", 0)}}
     if not ok:
         out["error"] = text[:160] or res.get("subtype")
     return out
@@ -315,8 +322,55 @@ def t_worktree(claude, workdir, repo=None, **_):
     return info
 
 
+SHARED_PROMPT = ("You are part of ClaudeTeam. Follow the role and task given in the first user message. "
+                 "This text must be identical in every session so the prompt cache is shared.")
+
+
+def t_cache(claude, workdir, **_):
+    """Cache có dùng chung giữa các phiên không (giống orchestrator và thread con ở worktree khác)."""
+    base = ["--append-system-prompt", SHARED_PROMPT]
+    env = dict(os.environ, ENABLE_TOOL_SEARCH="false", CLAUDE_CODE_PROMPT_CACHE_TTL="1h")
+    other = tempfile.mkdtemp(prefix="ct-spike-other-")
+    out = {}
+
+    def first_turn(cwd, extra, label, prompt):
+        s = Session(claude, cwd, extra_args=base + extra, env=env)
+        r1 = summarize_result(*s.send(prompt))
+        r2 = summarize_result(*s.send("Reply with exactly: again"))
+        sid = s.session_id
+        s.close()
+        out[label] = {"first": r1, "second": r2}
+        return sid
+
+    excl = ["--exclude-dynamic-system-prompt-sections"]
+    # A: "orchestrator" ở thư mục project. Hai lượt: lượt 2 phải đọc cache của lượt 1.
+    sid_a = first_turn(workdir, excl, "a_same_session", "[role: orchestrator] Reply with exactly: a")
+    # B: "thread con" ở thư mục khác, cùng cấu hình. Lượt đầu nên đọc cache system prompt của A.
+    first_turn(other, excl, "b_other_dir_shared_prompt", "[role: thread t1] Reply with exactly: b")
+    # C: như B nhưng không có --exclude-dynamic-system-prompt-sections, để so sánh.
+    first_turn(other, [], "c_other_dir_no_exclude", "[role: thread t2] Reply with exactly: c")
+    # D: fork phiên A (cùng thư mục): nên đọc gần như toàn bộ cache của A.
+    if sid_a:
+        s = Session(claude, workdir, extra_args=base + excl + ["--fork-session"], env=env, resume=sid_a)
+        out["d_fork_of_a"] = {"first": summarize_result(*s.send("Reply with exactly: d"))}
+        s.close()
+    shutil.rmtree(other, ignore_errors=True)
+    a2 = out["a_same_session"]["second"]["tokens"]
+    b1 = out["b_other_dir_shared_prompt"]["first"]["tokens"]
+    out["within_session_hit"] = a2["cache_read"] > 0
+    out["cross_session_hit"] = b1["cache_read"] > 0
+    out["one_hour_ttl_honored"] = any(
+        v.get("first", {}).get("tokens", {}).get("cache_write_1h", 0) > 0 for v in out.values() if isinstance(v, dict))
+    out["ok"] = out["within_session_hit"] and out["cross_session_hit"]
+    if not out["ok"]:
+        out["hint"] = ("cache_read = 0: proxy/gateway có thể đang bỏ cache_control hoặc header anthropic-beta"
+                       if not out["within_session_hit"] else
+                       "Không dùng chung cache giữa các phiên: so sánh b và c, kiểm tra phiên bản claude")
+    return out
+
+
 TESTS = [("version", t_version), ("multiturn", t_multiturn), ("parallel", t_parallel),
-         ("mcp_permission", t_mcp), ("resume", t_resume), ("clean_env", t_clean_env),
+         ("mcp_permission", t_mcp), ("resume", t_resume), ("cache", t_cache), ("clean_env", t_clean_env),
          ("worktree", t_worktree)]
 
 
