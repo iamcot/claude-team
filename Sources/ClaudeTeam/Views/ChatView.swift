@@ -85,11 +85,11 @@ struct ComposerFooter: View {
             }
             Spacer()
             if let c = session.lastCostUSD {
-                Text(String(format: "$%.4f", c))
-                    .help(String(format: "Last turn $%.4f, total $%.3f", c, session.totalCostUSD))
+                Text("Last turn " + String(format: "$%.4f", c))
+                    .help(String(format: "Estimated cost of this chat's last turn. This chat since the app opened: $%.3f", session.totalCostUSD))
             }
             if let r = session.lastUsage?.cacheHitRatio {
-                Text("Cache \(Int((r * 100).rounded()))%")
+                Text("cache \(Int((r * 100).rounded()))%")
                     .help("Cache hit rate of the last turn (cache reads / total input)")
             }
             ModelBadge(current: session.model, running: session.runningModel) { m in

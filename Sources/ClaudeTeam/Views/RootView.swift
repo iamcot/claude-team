@@ -126,8 +126,8 @@ struct ProjectHeader: View {
             if let s = app.session { OrchestratorCacheBadge(session: s) }
             let total = app.projectUsage
             if total.turns > 0 {
-                UsageLabel(totals: total)
-                    .help("Project total (orchestrator + threads). " + UsageLabel.tooltip(total))
+                UsageLabel(totals: total, prefix: "Project total ")
+                    .help("Whole project so far: orchestrator + all threads. " + UsageLabel.tooltip(total))
             }
             // With the right panel shown, its toggle lives at the end of the panel's tab bar instead.
             if !app.showInspector {

@@ -236,7 +236,7 @@ struct ThreadChat: View {
                     CacheWarning(session: session)
                 }
                 if let u = app.usageByThread[thread.id], u.turns > 0 {
-                    UsageLabel(totals: u)
+                    UsageLabel(totals: u, prefix: "Thread ")
                 }
                 if thread.status == .failed && (thread.sessionId != nil || session.sessionId != nil) {
                     Button("Retry") { manager.retry(thread.id) }
@@ -434,9 +434,10 @@ struct UsageFacts: View {
 /// "$0.123" with tokens and cache hit in the tooltip.
 struct UsageLabel: View {
     let totals: UsageTotals
+    var prefix = ""
 
     var body: some View {
-        Text(totals.costText)
+        Text(prefix + totals.costText)
             .font(.system(size: 11, design: .monospaced))
             .foregroundStyle(.secondary)
             .help(Self.tooltip(totals))
