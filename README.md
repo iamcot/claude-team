@@ -2,43 +2,65 @@
 
 <img src="Resources/AppIcon.png" width="128" alt="ClaudeTeam">
 
-App macOS điều phối nhiều phiên Claude Code local, giống "project" của Claude Code trên cloud: một thread orchestrator cho mỗi project, tự tạo thread con cho từng việc, thread con xong thì tự báo về, mở thread con bên cạnh để bàn thêm hoặc đánh dấu xong.
+A macOS app that turns local [Claude Code](https://code.claude.com) into a team. Each project has an **orchestrator**
+you chat with. It splits work into **threads**, and each thread is its own `claude` process in its own git worktree,
+so several tasks run in parallel without touching each other or your working copy. When a thread finishes, it reports
+back to the orchestrator. You can open any thread to steer it, review its changes, then commit, push or mark it done.
 
-Trạng thái: **M2 xong, đã chạy được trên máy thật** (tiến độ chi tiết và lỗi còn mở: `docs/TASKS.md` mục Tiến độ): orchestrator tạo thread con thật (mỗi thread một `claude` trong git worktree), thread báo về, mở và chỉ đạo thread ở cột phải.
+Everything runs on your Mac with your own `claude` CLI, so a company proxy or gateway works as it does in the terminal.
 
-## Test M2
+## Features
 
-1. `scripts/build-app.sh`, mở một project là git repo.
-2. Nhờ orchestrator hai việc độc lập (ví dụ "thêm README cho thư mục X" và "tìm hiểu cách module Y hoạt động"). Nó phải gọi `spawn_thread`, không dùng subagent.
-3. Tab Threads hiện hai thread đang chạy; bấm vào để xem chat, gõ "Steer this thread…" để chỉ đạo.
-4. Xong lượt, thẻ "Report from thread …" hiện trong chat orchestrator, bấm "Open thread" để mở. Thread code có nhánh `claude-team/<slug>` trong `.claude-team/worktrees/`.
-5. Bấm ✓ để Mark done, Reopen để mở lại.
+- **Projects**: one orchestrator per repository. Projects keep running when you switch between them.
+- **Threads**: `work` threads (own branch and worktree) and `research` threads, with a queue and a limit on how many run at once.
+  Steer a thread from the right panel. Mark it done, reopen it, retry it, or open it in Terminal (`claude --resume`).
+- **Permissions**: tool calls that need approval show up as cards (Allow / Always allow / Deny). No `bypassPermissions`.
+- **Code editor**: Monaco with syntax highlighting, editing, and diffs of a thread's worktree against the project.
+  The sidebar has a file explorer and a list of changed files.
+- **Project memory**: the orchestrator keeps notes and daily summaries, follows per-project instructions, and hands off
+  to a fresh session when its context grows large.
+- **Attachments**: attach or drop any file. Images and files Claude mentions show up as thumbnails and chips.
+- **Git**: commit & push a thread's branch, and remove its worktree when you are done.
+- **Usage**: estimated cost per project and per thread, with the cache hit rate and a warning when caching stops working.
+- **Diagnostics**: a system check (claude, sign-in and proxy, git, app data) and a diagnostic bundle to share.
 
-## Test M1
+## Requirements
 
-1. `git pull`, rồi `scripts/build-app.sh`: build bản release, cài vào `~/Applications/ClaudeTeam.app` (thay bản cũ, tự thoát bản đang chạy) và mở. Mở lại sau này bằng Spotlight. `scripts/run.sh` là bản debug, log in ra terminal.
-2. Chọn folder một repo. Gõ một câu hỏi về repo (Enter gửi, Shift+Enter xuống dòng); câu trả lời hiện dần, tool call hiện gọn phía trên.
-3. Nhờ chạy một lệnh Bash chưa được cho phép trong settings (ví dụ `npm --version` hoặc `ls -la /tmp`): thẻ vàng hiện với Allow / Always allow / Deny. Thử cả ba; "Always allow" thì lần sau lệnh cùng từ đầu không hỏi nữa.
-4. Nhờ sửa một file: orchestrator bị app từ chối (việc sửa để cho thread con ở M2).
-5. Bấm badge model ở góc trên phải, đổi Sonnet ↔ Opus, gửi tiếp: lịch sử còn nguyên, thanh dưới hiện model mới.
-6. Bấm Stop (⌘.) khi đang trả lời.
-7. Thoát app (⌘Q), mở lại: lịch sử hiện lại, hỏi "tôi vừa hỏi gì?" để xem phiên được tiếp tục.
-8. Gửi ảnh chụp màn hình hoặc mô tả chỗ nào lỗi, chậm, khó dùng.
+- macOS 14 (Sonoma) or later
+- Claude Code installed and signed in: run `claude` once in Terminal
+- git (`xcode-select --install`)
 
-- Kế hoạch: [`docs/PLAN.md`](docs/PLAN.md)
-- Cài cho đồng nghiệp: [`docs/INSTALL.md`](docs/INSTALL.md) · Phát hành (ký, notarize, DMG): [`docs/RELEASE.md`](docs/RELEASE.md), lệnh `scripts/release.sh`
-- Quyết định và bài học: [`docs/DECISIONS.md`](docs/DECISIONS.md)
-- Danh sách task: [`docs/TASKS.md`](docs/TASKS.md)
+## Install
 
-Yêu cầu: macOS 14+, Claude Code CLI đã đăng nhập và chạy được qua proxy công ty.
+Download `ClaudeTeam-<version>.dmg`, drag **ClaudeTeam** to **Applications**, and open it.
+Then choose **Open Project Folder…** (⌘O) and pick a git repository.
 
-## Build
+Behind a proxy? Put it in `~/.claude/settings.json`, because apps opened from Finder don't see your shell's environment:
 
+```json
+{ "env": { "HTTPS_PROXY": "http://proxy.company.com:8080" } }
 ```
-swift build        # build tất cả target
-swift test         # chạy test ClaudeTeamCore
-scripts/run.sh       # bản debug, mở .app tạm trong .build, log in ra terminal
-scripts/build-app.sh # bản release có icon, cài vào ~/Applications và mở
+
+See [docs/INSTALL.md](docs/INSTALL.md) for setup details and common problems.
+
+## Build from source
+
+Requires Xcode 16 or later (Swift 5.10+).
+
+```bash
+scripts/build-app.sh   # release build, installs to ~/Applications/ClaudeTeam.app and opens it
+scripts/run.sh         # debug build, logs in the terminal
+swift test             # core tests
 ```
 
-Cloud không có Swift nên CI (`.github/workflows/ci.yml`, `macos-15`) là nơi build/test chính. Spike Python: `python3 -m unittest discover -s spike/tests`.
+To make a signed and notarized DMG for others, run `scripts/release.sh`. See [docs/RELEASE.md](docs/RELEASE.md).
+
+## Troubleshooting
+
+Open **Settings (⌘,) → Diagnostics → Check System**. Each failed check comes with a suggested fix.
+To report a bug, attach the zip from **Create Diagnostic Bundle…** (it contains no chat content) to an
+[issue](https://github.com/iamcot/claude-team/issues).
+
+## Credits
+
+Developed by CoT with ❤️. ClaudeTeam is not affiliated with Anthropic.
