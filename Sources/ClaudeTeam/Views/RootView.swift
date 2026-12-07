@@ -123,6 +123,12 @@ struct ProjectHeader: View {
                 .lineLimit(1)
                 .fixedSize()
             Spacer()
+            if let s = app.session { OrchestratorCacheBadge(session: s) }
+            let total = app.projectUsage
+            if total.turns > 0 {
+                UsageLabel(totals: total)
+                    .help("Project total (orchestrator + threads). " + UsageLabel.tooltip(total))
+            }
             // With the right panel shown, its toggle lives at the end of the panel's tab bar instead.
             if !app.showInspector {
                 Button { app.showInspector = true } label: { Image(systemName: "sidebar.right") }
@@ -331,5 +337,14 @@ struct ProjectRow: View {
         Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.folder)]) }
         Divider()
         Button("Remove from ClaudeTeam…") { app.confirmRemoveProject(project) }
+    }
+}
+
+/// Cache warning for the orchestrator (shown only when its last turn missed the cache).
+struct OrchestratorCacheBadge: View {
+    @ObservedObject var session: ChatSession
+
+    var body: some View {
+        if session.cacheLow { CacheWarning(session: session) }
     }
 }

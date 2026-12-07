@@ -17,7 +17,10 @@ public final class ChatSession: ObservableObject {
     @Published public private(set) var usage = TokenUsage()
     @Published public private(set) var lastUsage: TokenUsage?
     @Published public private(set) var lastCostUSD: Double?
+    /// Cost of this app run's turns (stored totals: `UsageStore`).
     @Published public private(set) var totalCostUSD: Double = 0
+    /// The last turn read under half its input from the cache (see `CacheCheck`).
+    @Published public private(set) var cacheLow = false
     /// Dòng trạng thái tạm (API đang thử lại…).
     @Published public private(set) var statusNote: String?
     @Published public private(set) var sessionId: String?
@@ -29,6 +32,8 @@ public final class ChatSession: ObservableObject {
     public var onTurnAborted: (() -> Void)?
     /// A turn finished: the `result` event and the assistant text of that turn.
     public var onResult: ((ResultEvent, String) -> Void)?
+    /// A turn finished: its cost and tokens, to store.
+    public var onUsage: ((UsageSample) -> Void)?
     /// A message (user, orchestrator or report) was sent down to claude.
     public var onDeliver: (() -> Void)?
 
@@ -46,9 +51,12 @@ public final class ChatSession: ObservableObject {
     private let makeConfig: (_ model: String?) -> SessionConfig
     /// Thread reports that arrived while busy; sent together after the current turn.
     private var pendingReports: [String] = []
+    private var costMeter: CostMeter
+    private var turnsThisProcess = 0
+    private var lastResultAt: Date?
 
     public init(threadId: String, sessionId: String?, model: String?, rolePrompt: String?,
-                history: [TranscriptEntry] = [], makeConfig: @escaping (_ model: String?) -> SessionConfig) {
+                history: [TranscriptEntry] = [], costBaseline: Double = 0, makeConfig: @escaping (_ model: String?) -> SessionConfig) {
         self.threadId = threadId
         self.sessionId = sessionId
         self.model = model
@@ -57,6 +65,7 @@ public final class ChatSession: ObservableObject {
         // newest <claudeteam-role> block wins. Costs one role block per launch.
         self.needsRole = rolePrompt != nil
         self.makeConfig = makeConfig
+        self.costMeter = CostMeter(last: costBaseline)
         self.log = ChatLog(history: history)
         self.items = log.items
     }
@@ -76,6 +85,10 @@ public final class ChatSession: ObservableObject {
             cfg.resume = nil
             cfg.sessionId = UUID().uuidString.lowercased()
         }
+        DiagLog.shared.log("session start \(threadId) resume=\(cfg.resume != nil) model=\(model ?? "default")")
+        costMeter.processStarted(resumed: cfg.resume != nil)
+        turnsThisProcess = 0
+        lastResultAt = nil
         let h = SessionHost(config: cfg)
         let hid = ObjectIdentifier(h)
         h.onEvent = { [weak self] ev in
@@ -90,6 +103,7 @@ public final class ChatSession: ObservableObject {
         } catch {
             host = nil
             note(.error, "Could not start claude (\(cfg.executable)): \(error.localizedDescription)")
+            DiagLog.shared.log("session could not start \(threadId): \(error.localizedDescription)")
         }
     }
 
@@ -130,6 +144,8 @@ public final class ChatSession: ObservableObject {
         onSessionId?(nil)
         needsRole = rolePrompt != nil
         lastUsage = nil
+        cacheLow = false
+        costMeter = CostMeter()
         triedFreshAfterResumeFailure = false
     }
 
@@ -228,14 +244,22 @@ public final class ChatSession: ObservableObject {
         case .result(let r):
             statusNote = nil
             lastDelivered = nil
-            lastCostUSD = r.totalCostUSD
-            totalCostUSD += r.totalCostUSD ?? 0
+            let cost = costMeter.turnCost(total: r.totalCostUSD)
+            lastCostUSD = cost
+            totalCostUSD += cost
             lastUsage = r.tokens
             usage = usage + r.tokens
+            turnsThisProcess += 1
+            let now = Date()
+            cacheLow = CacheCheck.isLow(turnsThisProcess: turnsThisProcess, last: r.tokens,
+                                        gap: lastResultAt.map { now.timeIntervalSince($0) })
+            lastResultAt = now
+            if !r.isSuccess { DiagLog.shared.log("turn error \(threadId): \(r.subtype)") }
             if let sid = r.sessionId ?? h.sessionId, sid != sessionId {
                 sessionId = sid
                 onSessionId?(sid)
             }
+            onUsage?(UsageSample(sessionId: sessionId, costUSD: cost, cumulativeUSD: r.totalCostUSD, tokens: r.tokens))
         default:
             break
         }
@@ -255,6 +279,7 @@ public final class ChatSession: ObservableObject {
         guard let h = host, ObjectIdentifier(h) == hid else { return }
         state = s
         guard case .failed(let f) = s else { return }
+        DiagLog.shared.log("session failed \(threadId): \(f)")
         log.finishTurn()
         onTurnAborted?()
         host = nil

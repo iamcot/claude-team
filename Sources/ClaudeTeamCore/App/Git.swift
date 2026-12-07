@@ -83,3 +83,72 @@ public enum Git {
         return out.isEmpty ? "thread" : out
     }
 }
+
+/// Commit, push and removal of a thread's worktree (thread header buttons).
+public enum WorktreeOps {
+    /// `git status --porcelain` lines: uncommitted changes, untracked files included.
+    public static func uncommitted(_ worktree: String) -> [String] {
+        let r = Git.run(["status", "--porcelain"], cwd: worktree)
+        guard r.ok else { return [] }
+        return r.out.split(separator: "\n").map(String.init)
+    }
+
+    /// Commits ahead of the upstream, or of `base` when the branch was never pushed.
+    public static func unpushedCount(_ worktree: String, base: String? = nil) -> Int? {
+        let up = Git.run(["rev-list", "--count", "@{upstream}..HEAD"], cwd: worktree)
+        if up.ok { return Int(up.out) }
+        guard let base else { return nil }
+        let r = Git.run(["rev-list", "--count", "\(base)..HEAD"], cwd: worktree)
+        return r.ok ? Int(r.out) : nil
+    }
+
+    /// Default branch of the main checkout the worktree forked from (`HEAD` of `repo`).
+    public static func baseBranch(repo: String) -> String? {
+        let r = Git.run(["rev-parse", "--abbrev-ref", "HEAD"], cwd: repo)
+        return r.ok && !r.out.isEmpty && r.out != "HEAD" ? r.out : nil
+    }
+
+    public enum Failure: Error, CustomStringConvertible {
+        case git(String)
+        public var description: String { if case .git(let s) = self { return s }; return "" }
+    }
+
+    /// `git add -A` + `git commit -m`. Nothing to commit is not an error (returns false).
+    @discardableResult
+    public static func commitAll(_ worktree: String, message: String) throws -> Bool {
+        let msg = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !msg.isEmpty else { throw Failure.git("The commit message is empty.") }
+        guard !uncommitted(worktree).isEmpty else { return false }
+        let add = Git.run(["add", "-A"], cwd: worktree)
+        guard add.ok else { throw Failure.git("git add failed: \(add.err)") }
+        let c = Git.run(["commit", "-m", msg], cwd: worktree)
+        guard c.ok else { throw Failure.git("git commit failed: \(c.err.isEmpty ? c.out : c.err)") }
+        return true
+    }
+
+    /// `git push -u <remote> <branch>`. No terminal prompt: credentials must come from a helper or SSH agent.
+    public static func push(_ worktree: String, branch: String) throws {
+        let remotes = Git.run(["remote"], cwd: worktree)
+        let names = remotes.out.split(separator: "\n").map(String.init)
+        guard let remote = names.contains("origin") ? "origin" : names.first else {
+            throw Failure.git("This repository has no remote to push to.")
+        }
+        let r = Git.run(["push", "-u", remote, branch], cwd: worktree)
+        guard r.ok else { throw Failure.git("git push failed: \(r.err)") }
+    }
+
+    /// `git worktree remove`; `force` also drops uncommitted changes. The branch is kept.
+    public static func remove(repo: String, worktree: String, force: Bool) throws {
+        var args = ["worktree", "remove"]
+        if force { args.append("--force") }
+        args.append(worktree)
+        let r = Git.run(args, cwd: repo)
+        if r.ok { return }
+        // Already gone from disk: just prune the stale entry.
+        if !FileManager.default.fileExists(atPath: worktree) {
+            _ = Git.run(["worktree", "prune"], cwd: repo)
+            return
+        }
+        throw Failure.git("git worktree remove failed: \(r.err)")
+    }
+}

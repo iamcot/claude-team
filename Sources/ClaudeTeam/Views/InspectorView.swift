@@ -232,6 +232,12 @@ struct ThreadChat: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
+                if session.cacheLow {
+                    CacheWarning(session: session)
+                }
+                if let u = app.usageByThread[thread.id], u.turns > 0 {
+                    UsageLabel(totals: u)
+                }
                 if thread.status == .failed && (thread.sessionId != nil || session.sessionId != nil) {
                     Button("Retry") { manager.retry(thread.id) }
                         .controlSize(.small)
@@ -251,6 +257,14 @@ struct ThreadChat: View {
                     }
                     if session.sessionId ?? thread.sessionId != nil {
                         Button("Open in Terminal") { app.openInTerminal(thread) }
+                    }
+                    if thread.worktreePath != nil {
+                        Divider()
+                        Button("Commit & Push…") { app.commitAndPush(thread) }
+                        Button("Remove Worktree…") { app.removeWorktree(thread) }
+                            .disabled(thread.status != .done)
+                            .help("Mark the thread done first")
+                        Divider()
                     }
                     let folder = thread.worktreePath ?? manager.project.folder
                     Button(thread.worktreePath != nil ? "Open Worktree in VS Code" : "Open Folder in VS Code") {
@@ -294,6 +308,9 @@ struct ContextTab: View {
                 if let s = app.session {
                     SessionFacts(session: s)
                 }
+                if app.project != nil {
+                    UsageFacts(app: app)
+                }
                 if let p = app.project {
                     MemoryFacts(memory: ProjectMemory(projectId: p.id)) { app.openFile($0) }
                 }
@@ -328,11 +345,9 @@ struct SessionFacts: View {
         factSection("Orchestrator session") {
             factRow("Session", session.sessionId ?? "not started")
             factRow("Model", session.runningModel ?? session.model ?? "claude default")
-            factRow("Total cost", String(format: "$%.3f", session.totalCostUSD))
-            if let r = session.usage.cacheHitRatio {
-                factRow("Cache hit (all turns)", "\(Int((r * 100).rounded()))%")
+            if let r = session.lastUsage?.cacheHitRatio {
+                factRow("Cache hit (last turn)", "\(Int((r * 100).rounded()))%")
             }
-            factRow("Input tokens", "\(session.usage.totalInput)")
         }
     }
 }
@@ -392,5 +407,57 @@ struct MemoryFacts: View {
             .help("Standing instructions added to the orchestrator's role (applies from its next start or handoff)")
         }
         .onAppear { notes = memory.list() }
+    }
+}
+
+/// Stored cost of the project: total, orchestrator, threads, cache hit.
+struct UsageFacts: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        let all = app.projectUsage
+        let orch = app.session.flatMap { app.usageByThread[$0.threadId] } ?? UsageTotals()
+        factSection("Usage (estimated)") {
+            factRow("Total cost", all.costText)
+            factRow("Orchestrator", orch.costText)
+            factRow("Threads", (UsageTotals(costUSD: all.costUSD - orch.costUSD)).costText)
+            if let r = all.tokens.cacheHitRatio {
+                factRow("Cache hit", "\(Int((r * 100).rounded()))%")
+            }
+            factRow("Input tokens", all.tokens.totalInput.formatted())
+            factRow("Output tokens", all.tokens.outputTokens.formatted())
+            factRow("Turns", "\(all.turns)")
+        }
+    }
+}
+
+/// "$0.123" with tokens and cache hit in the tooltip.
+struct UsageLabel: View {
+    let totals: UsageTotals
+
+    var body: some View {
+        Text(totals.costText)
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .help(Self.tooltip(totals))
+    }
+
+    static func tooltip(_ t: UsageTotals) -> String {
+        var s = "Estimated cost \(t.costText) over \(t.turns) turn(s), \(t.tokens.totalInput.formatted()) input tokens"
+        if let r = t.tokens.cacheHitRatio { s += ", \(Int((r * 100).rounded()))% from cache" }
+        return s
+    }
+}
+
+/// Orange badge when the last turn read little from the prompt cache.
+struct CacheWarning: View {
+    @ObservedObject var session: ChatSession
+
+    var body: some View {
+        let pct = session.lastUsage?.cacheHitRatio.map { Int(($0 * 100).rounded()) } ?? 0
+        Label("Cache \(pct)%", systemImage: "exclamationmark.triangle.fill")
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.orange)
+            .help(CacheCheck.hint)
     }
 }

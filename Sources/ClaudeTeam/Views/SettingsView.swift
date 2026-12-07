@@ -1,8 +1,25 @@
 import SwiftUI
 import ClaudeTeamCore
 
-/// Settings window (⌘,): claude path, default model, thread limits, idle stop, resume at launch, notifications.
+/// Settings window (⌘,): General, Usage, Diagnostics tabs.
 struct SettingsView: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        TabView {
+            GeneralSettings(app: app)
+                .tabItem { Label("General", systemImage: "gearshape") }
+            UsageSettings(app: app)
+                .tabItem { Label("Usage", systemImage: "dollarsign.circle") }
+            DiagnosticsSettings(app: app)
+                .tabItem { Label("Diagnostics", systemImage: "stethoscope") }
+        }
+        .frame(width: 520)
+    }
+}
+
+/// claude path, default model, thread limits, idle stop, resume at launch, notifications, handoff.
+struct GeneralSettings: View {
     @ObservedObject var app: AppModel
     @AppStorage(AppModel.claudePathKey) private var claudePathSetting = ""
     @AppStorage(AppModel.defaultModelKey) private var defaultModel = ModelChoice.defaultAlias
@@ -61,9 +78,136 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
         .onChange(of: maxThreads) { _, _ in app.applyThreadSettings() }
         .onChange(of: idleMinutes) { _, _ in app.applyThreadSettings() }
         .onChange(of: handoffTokens) { _, _ in app.applyThreadSettings() }
+    }
+}
+
+/// Estimated cost per project, from the stored turns.
+struct UsageSettings: View {
+    @ObservedObject var app: AppModel
+    private struct Row: Identifiable {
+        let project: Project
+        let totals: UsageTotals
+        var id: String { project.id }
+    }
+    @State private var rows: [Row] = []
+
+    var body: some View {
+        Form {
+            Section {
+                if rows.isEmpty {
+                    Text("No usage recorded yet.").foregroundStyle(.secondary)
+                }
+                ForEach(rows) { row in
+                    let p = row.project, u = row.totals
+                    LabeledContent {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(u.costText).font(.system(.body, design: .monospaced))
+                            Text(detail(u)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } label: {
+                        Text(p.name)
+                    }
+                }
+                if rows.count > 1 {
+                    LabeledContent("All projects") {
+                        Text(rows.map(\.totals).reduce(UsageTotals(), +).costText)
+                            .font(.system(.body, design: .monospaced))
+                    }
+                }
+            } footer: {
+                Text("Estimates from claude's total_cost_usd, recorded since this version of the app. Your real bill may differ (proxy, plan, pricing changes). A cache hit under 50% after a few turns usually means the model changed or the proxy drops cache_control.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: reload)
+    }
+
+    private func detail(_ u: UsageTotals) -> String {
+        var s = "\(u.turns) turns · \(u.tokens.totalInput.formatted()) in · \(u.tokens.outputTokens.formatted()) out"
+        if let r = u.tokens.cacheHitRatio { s += " · cache \(Int((r * 100).rounded()))%" }
+        return s
+    }
+
+    private func reload() {
+        let all = app.usageByProject()
+        rows = app.projectList.compactMap { p in all[p.id].map { Row(project: p, totals: $0) } }
+            .sorted { $0.totals.costUSD > $1.totals.costUSD }
+    }
+}
+
+/// Check system + diagnostic bundle.
+struct DiagnosticsSettings: View {
+    @ObservedObject var app: AppModel
+    @State private var checks: [Diagnostics.Check] = []
+    @State private var running = false
+    @State private var liveTurn = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Include a short claude turn (checks sign-in and proxy, costs a few tokens)", isOn: $liveTurn)
+                HStack {
+                    Button(running ? "Checking…" : "Check System") { run() }
+                        .disabled(running)
+                    if running { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Create Diagnostic Bundle…") { app.writeDiagnosticBundle(checks: checks) }
+                        .disabled(running)
+                        .help("A zip on your Desktop with these results, the app log and settings. Secrets are masked; no chat content.")
+                }
+            } footer: {
+                Text("Version \(AppModel.versionString)").font(.caption).foregroundStyle(.secondary)
+            }
+            if !checks.isEmpty {
+                Section("Results") {
+                    ForEach(checks) { c in
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: icon(c.status))
+                                .foregroundStyle(color(c.status))
+                                .frame(width: 16)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.name).font(.system(size: 12, weight: .semibold))
+                                Text(c.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                if !c.fix.isEmpty {
+                                    Text(c.fix).font(.caption).textSelection(.enabled)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minHeight: 360)
+    }
+
+    private func run() {
+        running = true
+        let ctx = app.diagnosticsContext(liveTurn: liveTurn)
+        Task { @MainActor in
+            checks = await Task.detached(priority: .userInitiated) { Diagnostics.run(ctx) }.value
+            running = false
+        }
+    }
+
+    private func icon(_ s: Diagnostics.Status) -> String {
+        switch s {
+        case .ok: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .failed: return "xmark.octagon.fill"
+        }
+    }
+
+    private func color(_ s: Diagnostics.Status) -> Color {
+        switch s {
+        case .ok: return .green
+        case .warning: return .orange
+        case .failed: return .red
+        }
     }
 }

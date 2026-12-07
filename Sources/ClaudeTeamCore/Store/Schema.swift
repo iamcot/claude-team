@@ -57,6 +57,27 @@ public enum Schema {
         [
             "ALTER TABLE threads ADD COLUMN model TEXT",
         ],
+        // v3: cost and tokens of each finished turn (orchestrator and threads; thread_id is not a foreign key
+        // because the orchestrator has no row in `threads`).
+        [
+            """
+            CREATE TABLE usage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                thread_id TEXT NOT NULL,
+                session_id TEXT,
+                at REAL NOT NULL,
+                cost_usd REAL NOT NULL,
+                cumulative_usd REAL,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+                cache_creation_tokens INTEGER NOT NULL DEFAULT 0
+            )
+            """,
+            "CREATE INDEX idx_usage_project ON usage(project_id, thread_id)",
+            "CREATE INDEX idx_usage_session ON usage(session_id, id)",
+        ],
     ]
 
     /// Đường dẫn DB mặc định: `~/.claudeteam/app.db`.

@@ -21,6 +21,8 @@ public final class ThreadManager: ObservableObject {
     public var onReport: ((_ raw: String, _ attributes: [String: String], _ body: String) -> Void)?
     /// A session was created for a thread (app wires permission cancelling).
     public var onSessionCreated: ((ChatSession) -> Void)?
+    /// Last stored running cost of a claude session (continues its cost meter after an app restart).
+    public var costBaseline: (String) -> Double = { _ in 0 }
 
     private let store: ThreadStore
     private let directory: ThreadDirectory
@@ -218,6 +220,13 @@ public final class ThreadManager: ObservableObject {
         schedule()
     }
 
+    /// After its worktree was removed (thread done): forget the path, keep the branch.
+    public func worktreeRemoved(_ id: String) {
+        guard let t = thread(id) else { return }
+        try? store.setWorktree(id: id, path: nil, branch: t.branch)
+        update(id) { $0.worktreePath = nil }
+    }
+
     /// Resume a failed or interrupted thread: send it `retryMessage` (resumes its claude session).
     @discardableResult
     public func retry(_ id: String) -> Bool {
@@ -296,7 +305,8 @@ public final class ThreadManager: ObservableObject {
         let role = Prompts.threadRole(mode: t.mode, title: t.title, branch: t.branch, cwd: cwd)
         let history = t.sessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []
         let snapshot = t
-        let s = ChatSession(threadId: id, sessionId: t.sessionId, model: t.model, rolePrompt: role, history: history) { [weak self] model in
+        let s = ChatSession(threadId: id, sessionId: t.sessionId, model: t.model, rolePrompt: role, history: history,
+                            costBaseline: t.sessionId.map(costBaseline) ?? 0) { [weak self] model in
             let current = self?.thread(id) ?? snapshot
             return self?.makeConfig(current, model) ?? SessionConfig(executable: "/usr/bin/false", cwd: cwd)
         }
@@ -375,6 +385,7 @@ public final class ThreadManager: ObservableObject {
 
     private func setStatus(_ id: String, _ s: ThreadStatus) {
         guard let t = thread(id), t.status != s else { return }
+        DiagLog.shared.log("thread \(id) \(t.status.rawValue) -> \(s.rawValue)")
         try? store.setStatus(id: id, status: s)
         _ = try? store.appendEvent(threadId: id, kind: .statusChange, payloadJSON: (["status": .string(s.rawValue)] as JSONValue).compactString())
         update(id) {

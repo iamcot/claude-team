@@ -92,6 +92,9 @@ final class AppModel: ObservableObject {
     private var db: Database?
     private var projects: ProjectStore?
     private var permissions: PermissionStore?
+    private var usageStore: UsageStore?
+    /// Stored cost and tokens of the current project, per thread id (the orchestrator has its own id).
+    @Published private(set) var usageByThread: [String: UsageTotals] = [:]
     private var server: AppSocketServer?
 
     /// ⌘W on a Code tab: the panel closes its active editor tab (object: the `CodeTarget`).
@@ -157,6 +160,7 @@ final class AppModel: ObservableObject {
     // MARK: - Khởi động
 
     private func bootstrap() {
+        DiagLog.shared.log("app start \(AppModel.versionString)")
         do {
             let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claudeteam", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
@@ -166,6 +170,7 @@ final class AppModel: ObservableObject {
             projects = ProjectStore(db: db)
             threadStore = ThreadStore(db: db)
             permissions = PermissionStore(db: db)
+            usageStore = UsageStore(db: db)
         } catch {
             setupError = "Could not open ~/.claudeteam/app.db: \(error)"
             return
@@ -265,6 +270,7 @@ final class AppModel: ObservableObject {
             openFiles = []
             openCode = []
             projectChanges = []
+            usageByThread = [:]
             if let next = projectList.last { open(next) }
         }
     }
@@ -286,6 +292,7 @@ final class AppModel: ObservableObject {
         inspectorTab = .threads
         UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
         loadRules(projectId: p.id)
+        reloadUsage()
 
         if let rt = runtimes[p.id] {
             session = rt.session
@@ -317,9 +324,12 @@ final class AppModel: ObservableObject {
         let memory = ProjectMemory(projectId: pid)
         let role = { Prompts.orchestratorRole + "\n\n" + memory.roleAddendum() }
         let history = p.orchestratorSessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []
+        let usage = usageStore
+        let baseline: (String) -> Double = { sid in (try? usage?.lastCumulative(sessionId: sid)) ?? 0 }
         let s = ChatSession(threadId: ThreadIdentity.orchestrator(projectId: pid),
                             sessionId: p.orchestratorSessionId, model: p.model,
-                            rolePrompt: role(), history: history) { [weak self] model in
+                            rolePrompt: role(), history: history,
+                            costBaseline: p.orchestratorSessionId.map(baseline) ?? 0) { [weak self] model in
             let current = self?.projectList.first(where: { $0.id == pid }) ?? p
             return SessionFactory.orchestrator(ctx, project: current, model: model)
         }
@@ -334,6 +344,7 @@ final class AppModel: ObservableObject {
         let broker = self.broker
         let tid = s.threadId
         s.onTurnAborted = { broker.cancelAll(threadId: tid) }
+        s.onUsage = { [weak self] sample in self?.recordUsage(projectId: pid, threadId: tid, sample) }
 
         let m = ThreadManager(project: p, store: store, directory: directory) { thread, model in
             SessionFactory.child(ctx, project: p, thread: thread, model: model,
@@ -342,9 +353,11 @@ final class AppModel: ObservableObject {
         m.onReport = { [weak s] raw, attributes, body in
             s?.deliverReport(raw: raw, attributes: attributes, body: body)
         }
-        m.onSessionCreated = { child in
+        m.costBaseline = baseline
+        m.onSessionCreated = { [weak self] child in
             let cid = child.threadId
             child.onTurnAborted = { broker.cancelAll(threadId: cid) }
+            child.onUsage = { sample in self?.recordUsage(projectId: pid, threadId: cid, sample) }
         }
         let notifier = self.notifier
         m.onStatusChange = { [weak self, weak m] t in
@@ -361,6 +374,146 @@ final class AppModel: ObservableObject {
         handoff.threshold = max(20_000, Self.intSetting(Self.handoffTokensKey, 150_000))
         handoff.attach()
         return ProjectRuntime(session: s, threads: m, memory: memory, handoff: handoff)
+    }
+
+    // MARK: - Diagnostics
+
+    static var versionString: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? ClaudeTeamCore.version
+        let sha = info?["ClaudeTeamGitSHA"] as? String
+        return v + (sha.map { " (\($0))" } ?? "")
+    }
+
+    func diagnosticsContext(liveTurn: Bool) -> Diagnostics.Context {
+        Diagnostics.Context(claudePath: claudePath, mcpPath: mcpBinaryPath, socketPath: server?.socketPath,
+                            socketRunning: server != nil, databasePath: Schema.defaultPath,
+                            monacoInstalled: MonacoAssets.directory != nil,
+                            projectFolders: projectList.map(\.folder), liveTurn: liveTurn)
+    }
+
+    /// Zip on the Desktop with the check results, logs and settings (secrets masked, no chat content).
+    func writeDiagnosticBundle(checks: [Diagnostics.Check]) {
+        let report = Diagnostics.report(checks, appVersion: Self.versionString, build: nil)
+        var settings: [String: String] = [:]
+        for (k, v) in UserDefaults.standard.dictionaryRepresentation() where k.hasPrefix("claudeteam.") {
+            settings[k] = "\(v)"
+        }
+        for k in ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "ANTHROPIC_BASE_URL"] {
+            if let v = ProcessInfo.processInfo.environment[k] { settings["env." + k] = v }
+        }
+        settings["projects"] = "\(projectList.count)"
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let name = "ClaudeTeam-diagnostics-\(stamp)"
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        let zip = desktop.appendingPathComponent(name + ".zip")
+        do {
+            try Diagnostics.writeBundle(to: tmp, report: report, settings: settings)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            p.arguments = ["-c", "-k", "--keepParent", tmp.path, zip.path]
+            try p.run()
+            p.waitUntilExit()
+            try? FileManager.default.removeItem(at: tmp)
+            guard p.terminationStatus == 0 else { throw WorktreeOps.Failure.git("ditto exited with \(p.terminationStatus)") }
+            NSWorkspace.shared.activateFileViewerSelecting([zip])
+        } catch {
+            let a = NSAlert()
+            a.messageText = "Could not create the diagnostic bundle"
+            a.informativeText = "\(error)"
+            a.runModal()
+        }
+    }
+
+    // MARK: - Usage
+
+    private func recordUsage(projectId: String, threadId: String, _ sample: UsageSample) {
+        try? usageStore?.record(projectId: projectId, threadId: threadId, sample)
+        if project?.id == projectId { reloadUsage() }
+    }
+
+    func reloadUsage() {
+        guard let pid = project?.id else { usageByThread = [:]; return }
+        usageByThread = (try? usageStore?.byThread(projectId: pid)) ?? [:]
+    }
+
+    /// Whole project (orchestrator + threads).
+    var projectUsage: UsageTotals { usageByThread.values.reduce(UsageTotals(), +) }
+
+    /// Every project, for Settings.
+    func usageByProject() -> [String: UsageTotals] { (try? usageStore?.byProject()) ?? [:] }
+
+    // MARK: - Worktree (thread header)
+
+    /// Commit everything in the thread's worktree (message prompt, suggested from the title), then push its branch.
+    func commitAndPush(_ t: ChatThread) {
+        guard let w = t.worktreePath, let branch = t.branch else { return }
+        let dirty = WorktreeOps.uncommitted(w)
+        var typed: String?
+        if !dirty.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Commit and push “\(branch)”"
+            alert.informativeText = "\(dirty.count) changed file(s) will be committed, then the branch is pushed."
+            alert.addButton(withTitle: "Commit & Push")
+            alert.addButton(withTitle: "Cancel")
+            let field = NSTextField(string: t.title)
+            field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            typed = field.stringValue
+        }
+        let message = typed
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result<Void, Error>(catching: {
+                if let message { try WorktreeOps.commitAll(w, message: message) }
+                try WorktreeOps.push(w, branch: branch)
+            })
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                let alert = NSAlert()
+                switch result {
+                case .success:
+                    alert.messageText = "Pushed “\(branch)”"
+                    alert.informativeText = message == nil ? "There was nothing new to commit; the branch was pushed."
+                                                           : "Committed and pushed."
+                case .failure(let e):
+                    alert.alertStyle = .warning
+                    alert.messageText = "Commit & push failed"
+                    alert.informativeText = "\(e)"
+                }
+                alert.runModal()
+            } }
+        }
+    }
+
+    /// Remove a finished thread's worktree (the branch stays). Warns when changes are not committed.
+    func removeWorktree(_ t: ChatThread) {
+        guard let w = t.worktreePath, let m = threadManager else { return }
+        let dirty = WorktreeOps.uncommitted(w)
+        let alert = NSAlert()
+        alert.messageText = "Remove the worktree of “\(t.title)”?"
+        if dirty.isEmpty {
+            alert.informativeText = "The folder is deleted. The branch \(t.branch ?? "") and its commits stay in the repository."
+        } else {
+            alert.alertStyle = .critical
+            alert.informativeText = "\(dirty.count) file(s) have changes that are not committed and will be lost:\n"
+                + dirty.prefix(8).joined(separator: "\n") + (dirty.count > 8 ? "\n…" : "")
+                + "\n\nThe branch \(t.branch ?? "") and its commits stay."
+        }
+        alert.addButton(withTitle: dirty.isEmpty ? "Remove Worktree" : "Discard Changes and Remove")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try WorktreeOps.remove(repo: m.project.folder, worktree: w, force: !dirty.isEmpty)
+            m.worktreeRemoved(t.id)
+            openCode.filter { $0.root == w }.forEach(closeCode)
+        } catch {
+            let a = NSAlert()
+            a.messageText = "Could not remove the worktree"
+            a.informativeText = "\(error)"
+            a.runModal()
+        }
     }
 
     private func loadRules(projectId: String) {
