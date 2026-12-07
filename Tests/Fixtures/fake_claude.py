@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """claude giả lập cho test: nói stream-json như `claude -p`, gọi MCP server thật
 từ --mcp-config. Không gọi mạng. Chỉ đủ để test spike.py và claudeteam_mcp.py."""
-import json, os, re, subprocess, sys, uuid
+import json, os, re, subprocess, sys, time, uuid
 
 args = sys.argv[1:]
 if args == ["--version"]:
@@ -14,6 +14,9 @@ def opt(name):
 sid = opt("--resume") or str(uuid.uuid4())
 store = os.path.expanduser(f"~/.claude/projects/-fake/{sid}.jsonl")
 os.makedirs(os.path.dirname(store), exist_ok=True)
+if opt("--resume") and not os.path.exists(store):
+    sys.stderr.write(f"No conversation found with session ID: {sid}\n")
+    sys.exit(1)
 history = [json.loads(l) for l in open(store)] if os.path.exists(store) else []
 
 mcp = None
@@ -66,10 +69,22 @@ def answer(text):
 
 for line in sys.stdin:
     msg = json.loads(line)
+    if msg.get("type") == "control_request":
+        emit({"type": "control_response", "response": {"subtype": "success", "request_id": msg.get("request_id")}})
+        continue
+    if msg.get("type") != "user":
+        continue
     text = msg["message"]["content"]
+    if text == "CRASH":
+        sys.exit(3)
+    if text.startswith("SLOW"):
+        time.sleep(1.0)
     a = answer(text)
     history.append({"u": text, "a": a})
     with open(store, "a") as f:
         f.write(json.dumps({"u": text, "a": a}) + "\n")
     emit({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": a}]}})
-    emit({"type": "result", "subtype": "success", "is_error": False, "result": a, "total_cost_usd": 0.0})
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": a, "total_cost_usd": 0.0,
+          "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 900,
+                    "cache_creation_input_tokens": 90,
+                    "cache_creation": {"ephemeral_1h_input_tokens": 90, "ephemeral_5m_input_tokens": 0}}})
