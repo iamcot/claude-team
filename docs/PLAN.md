@@ -46,7 +46,7 @@ env: ENABLE_TOOL_SEARCH=false, CLAUDE_CODE_PROMPT_CACHE_TTL=1h, CLAUDETEAM_* ; k
 
 | Tool | Ai dùng | Việc |
 | --- | --- | --- |
-| `spawn_thread(title, prompt, mode, base_branch?)` | orchestrator | Tạo thread con. `mode`: `code` (worktree + branch riêng, được sửa, commit, push branch) hoặc `research` (chỉ đọc, chạy trong folder project) |
+| `spawn_thread(title, prompt, mode, base_branch?, model?)` | orchestrator | Tạo thread con. `mode`: `code` (worktree + branch riêng, được sửa, commit, push branch) hoặc `research` (chỉ đọc, chạy trong folder project) |
 | `list_threads(status?)` | orchestrator | Liệt kê thread + trạng thái |
 | `message_thread(thread_id, text)` | orchestrator | Gửi thêm chỉ dẫn. Idle → gửi; bận → xếp hàng; chờ quyền → từ chối |
 | `read_thread(thread_id, last_n?)` | orchestrator | Kết quả cuối của thread, cắt ngắn |
@@ -81,7 +81,15 @@ Ba tầng dùng lại cache trong ClaudeTeam:
 2. **Giữa các phiên** (orchestrator ↔ thread con ↔ thread con): phần system prompt + tool (hàng chục nghìn token) dùng chung được nếu mọi phiên giống hệt nhau ở: phiên bản `claude`, model, effort, danh sách tool MCP và built-in, nội dung `--append-system-prompt`, và có `--exclude-dynamic-system-prompt-sections`. Vì vậy:
    - Một prompt chung `Resources/team_prompt.md` cho mọi phiên; vai trò (orchestrator/thread) và nội dung task nằm ở **tin người dùng đầu tiên**, không nằm trong system prompt.
    - Một danh sách tool tĩnh cho mọi phiên; giới hạn theo vai trò làm ở app và bằng permission rule có phạm vi (ví dụ `Bash(rm *)`), **không** dùng `--disallowedTools` tên trần khác nhau giữa các phiên (tên trần xoá định nghĩa tool khỏi request khi tool search tắt).
-   - Thread con mặc định dùng cùng model với orchestrator của project. Chọn model khác cho một thread thì thread đó không dùng chung cache.
+   - Thread con mặc định dùng cùng model với orchestrator của project. Chọn model khác cho một thread thì thread đó không dùng chung cache giữa các phiên (cache trong phiên vẫn có).
+
+### Chọn model (giống deskbuddy)
+
+- Danh sách: Haiku (nhanh nhất), Sonnet (cân bằng), Opus (giỏi nhất), Fable (sáng tạo), dùng alias của `claude --model`; thêm ô nhập tên model đầy đủ cho model riêng của proxy.
+- Mỗi project có model mặc định (chọn khi tạo project, đổi trong Settings), dùng cho orchestrator và thread con.
+- Header của mỗi thread (kể cả orchestrator) có badge tên model, bấm vào mở menu đổi model. Đổi model thì app dừng phiên rồi chạy lại `--resume <session> --model <mới>`; lịch sử giữ nguyên, lượt kế tiếp đọc lại toàn bộ lịch sử không có cache (ghi chú nhỏ ngay dưới menu).
+- Orchestrator chọn model cho từng thread con qua tham số `model` của `spawn_thread` (việc đơn giản giao Sonnet, việc khó giao Opus). Người dùng vẫn đổi được sau đó.
+- Model của từng thread lưu trong cột `threads.model`; thanh trạng thái hiện model đang chạy lấy từ event `system/init`.
    - Thread `research` chạy trong chính folder project nên dùng chung được cả phần CLAUDE.md đầu hội thoại; thread `code` ở worktree khác thư mục nên chỉ chung phần system prompt + tool.
 3. **Fork**: thread cần toàn bộ ngữ cảnh của orchestrator (bàn tiếp một chủ đề) có thể tạo bằng `--resume <orchestrator> --fork-session`, lượt đầu đọc gần hết cache của orchestrator. Chỉ dùng cho thread `research` cùng thư mục; spike test `cache` đo trường hợp này.
 

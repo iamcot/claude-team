@@ -23,6 +23,10 @@
 - Thread con mặc định cùng model với orchestrator của project.
 - App đo và hiện tỉ lệ cache hit từ `usage` của event `result`. Spike test `cache` kiểm tra proxy có giữ `cache_control` / `anthropic-beta` không.
 
+## Chọn model (2026-12-07, người dùng yêu cầu "làm giống buddy")
+
+- Cho chọn model theo project (mặc định) và theo từng thread qua badge trên header, như deskbuddy. Orchestrator được chọn model cho thread con qua `spawn_thread(model:)`. Đổi model giữa chừng = restart với `--resume` và `--model` mới, chấp nhận mất cache lượt đó.
+
 ## Xem/sửa code (2026-12-07, người dùng đồng ý)
 
 - Monaco Editor trong `WKWebView`, đóng gói trong app, có diff cạnh nhau và lưu xuống đĩa. Ngôn ngữ: sẵn của Monaco trước, LSP (`monaco-languageclient` + server local như `typescript-language-server`, `jdtls`) sau. Có nút Mở trong VS Code. Không dùng code-server.
