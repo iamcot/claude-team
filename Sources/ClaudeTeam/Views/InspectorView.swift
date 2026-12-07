@@ -114,7 +114,7 @@ struct SessionFacts: View {
 }
 
 @ViewBuilder
-func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+func factSection<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
     VStack(alignment: .leading, spacing: 6) {
         Text(title.uppercased())
             .font(.system(size: 10, weight: .semibold))
