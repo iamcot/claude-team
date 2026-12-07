@@ -86,6 +86,10 @@ final class AppModel: ObservableObject {
     private var permissions: PermissionStore?
     private var server: AppSocketServer?
 
+    /// ⌘W on a Code tab: the panel closes its active editor tab (object: the `CodeTarget`).
+    static let closeTabNotification = Notification.Name("claudeteam.closeCodeTab")
+    private var keyMonitor: Any?
+
     static let claudePathKey = "claudeteam.claudePath"
     static let lastProjectKey = "claudeteam.lastProjectId"
     static let defaultModelKey = "claudeteam.defaultModel"
@@ -134,6 +138,7 @@ final class AppModel: ObservableObject {
             self.openThread(tid)
         }
         notifier.setUp()
+        installCloseTabShortcut()
         bootstrap()
     }
 
@@ -327,6 +332,26 @@ final class AppModel: ObservableObject {
         openCode.removeAll { $0 == target }
         if inspectorTab == .code(target) {
             inspectorTab = openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? .threads
+        }
+    }
+
+    /// ⌘W closes the current tab of the right panel (an editor tab inside Code, a file tab), never the window.
+    private func installCloseTabShortcut() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard mods == .command, event.charactersIgnoringModifiers?.lowercased() == "w",
+                  event.window?.title == "ClaudeTeam" else { return event }  // main window only, not Settings
+            MainActor.assumeIsolated { AppModel.current?.closeCurrentTab() }
+            return nil
+        }
+    }
+
+    func closeCurrentTab() {
+        guard showInspector else { return }
+        switch inspectorTab {
+        case .code(let t): NotificationCenter.default.post(name: Self.closeTabNotification, object: t)
+        case .file(let url): closeFile(url)
+        case .threads, .context: break
         }
     }
 

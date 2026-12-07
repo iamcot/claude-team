@@ -98,9 +98,36 @@ struct MonacoView: NSViewRepresentable {
     /// Show the page's own file tree (thread worktrees); the project's files are already in the app sidebar.
     var showTree = true
     var openRequest: CodeOpenRequest? = nil
+    /// Identifies this panel for ⌘W (`AppModel.closeTabNotification`).
+    var target: CodeTarget? = nil
 
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
         weak var web: WKWebView?
+        var target: CodeTarget?
+        private var observer: NSObjectProtocol?
+
+        func listen() {
+            observer = NotificationCenter.default.addObserver(forName: AppModel.closeTabNotification, object: nil,
+                                                              queue: .main) { [weak self] note in
+                guard let self, let t = self.target, note.object as? CodeTarget == t else { return }
+                MainActor.assumeIsolated { self.closeActive() }
+            }
+        }
+
+        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+
+        /// Close the active editor tab; when no tab is open, close the Code tab itself.
+        @MainActor func closeActive() {
+            guard loaded, let web, let t = target else {
+                if let t = target { AppModel.current?.closeCode(t) }
+                return
+            }
+            web.evaluateJavaScript("window.closeActiveTab()") { result, _ in
+                if (result as? Bool) != true {
+                    MainActor.assumeIsolated { AppModel.current?.closeCode(t) }
+                }
+            }
+        }
         var loaded = false
         var lastToken: UUID?
         var pendingPath: String?
@@ -145,6 +172,8 @@ struct MonacoView: NSViewRepresentable {
         web.uiDelegate = context.coordinator
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
+        context.coordinator.target = target
+        context.coordinator.listen()
         web.setValue(false, forKey: "drawsBackground")
         web.load(URLRequest(url: URL(string: "\(MonacoSchemeHandler.scheme)://app/index.html?tree=\(showTree ? 1 : 0)")!))
         return web
@@ -169,7 +198,7 @@ struct CodePanel: View {
     var body: some View {
         if let vs = MonacoAssets.directory {
             MonacoView(root: target.root, diffAgainst: target.diffAgainst, vsDir: vs,
-                       showTree: target.diffAgainst != nil, openRequest: openRequest)
+                       showTree: target.diffAgainst != nil, openRequest: openRequest, target: target)
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 28)).foregroundStyle(.secondary)

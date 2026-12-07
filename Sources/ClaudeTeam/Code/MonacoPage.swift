@@ -86,6 +86,9 @@ require(['vs/editor/editor.main'], function () {
   if (window.__pendingOpen) { openFile(window.__pendingOpen); window.__pendingOpen = null; }
 });
 
+// ⌘W from the app: close the active editor tab. Returns false when there is none (the app closes the Code tab).
+window.closeActiveTab = () => { if (!active) return false; closeTab(active); return true; };
+
 // Called by the app when a file is clicked in the sidebar explorer.
 window.openPath = (p) => { if (monacoRef) openFile(p); else window.__pendingOpen = p; };
 

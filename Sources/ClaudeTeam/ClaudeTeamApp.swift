@@ -5,6 +5,7 @@ import ClaudeTeamCore
 @main
 struct ClaudeTeamApp: App {
     @StateObject private var app = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     init() {
         // Chỉ khi chạy file thực thi trần (`swift run`): cần tự bật chế độ app thường. Trong .app thì để macOS lo.
@@ -15,7 +16,9 @@ struct ClaudeTeamApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("ClaudeTeam") {
+        // One main window (not a WindowGroup): the app holds one AppModel, and a second window or a window
+        // re-created after closing got a broken state. Closing it quits the app; ⌘W only closes tabs.
+        Window("ClaudeTeam", id: "main") {
             RootView(app: app)
                 .frame(minWidth: 960, minHeight: 560)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -37,4 +40,10 @@ struct ClaudeTeamApp: App {
             SettingsView(app: app)
         }
     }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Closing the main window quits (threads and the orchestrator stop cleanly) instead of leaving an app
+    /// without a window.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
