@@ -155,10 +155,11 @@ struct ThreadsTab: View {
                 }
                 let done = manager.threads.filter { $0.status == .done }.reversed()
                 if !done.isEmpty {
-                    Section(isExpanded: $showDone) {
-                        ForEach(Array(done)) { t in row(t) }
+                    Section {
+                        if showDone { ForEach(Array(done)) { t in row(t) } }
                     } header: {
-                        Text("Done (\(done.count))")
+                        // Always-visible chevron: the inset list style hides the system one.
+                        SectionToggle(title: "Done (\(done.count))", expanded: $showDone)
                     }
                 }
             }
