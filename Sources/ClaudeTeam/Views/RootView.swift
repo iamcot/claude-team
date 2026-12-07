@@ -142,6 +142,7 @@ struct ProjectSidebar: View {
     @ObservedObject var app: AppModel
     @AppStorage("claudeteam.filesExpanded") private var filesExpanded = true
     @AppStorage("claudeteam.changesExpanded") private var changesExpanded = true
+    @StateObject private var fileActions = FileTreeActions()
 
     static func changeColor(_ status: String) -> Color {
         switch status {
@@ -190,13 +191,26 @@ struct ProjectSidebar: View {
             if let p = app.project {
                 Section {
                     if filesExpanded {
-                    FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true)) { url in
+                    FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true), actions: fileActions) { url in
                         app.openFile(url)
                     }
                     .id(p.id)
                     }
                 } header: {
-                    SectionToggle(title: "Files", expanded: $filesExpanded)
+                    HStack(spacing: 4) {
+                        SectionToggle(title: "Files", expanded: $filesExpanded)
+                        // Create at the project's top level (rows have their own menus for inside a folder).
+                        Menu {
+                            RowMenu(dir: URL(fileURLWithPath: p.folder, isDirectory: true), item: nil,
+                                    isDirectory: true, actions: fileActions)
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("New file or folder at the top level")
+                    }
                 }
             }
         }

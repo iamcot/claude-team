@@ -72,21 +72,21 @@ final class FileTreeActions: ObservableObject {
 }
 
 /// Lazy file explorer of the project folder (children are read when a folder is expanded).
-/// Right-click a folder to create inside it, a file to create next to it; the empty area creates at the top level.
+/// Right-click (or the row's ⋯) on a folder creates inside it, on a file next to it; the Files header's menu
+/// creates at the top level. No menu on the whole tree: it would replace every row's own menu.
 struct FileTreeView: View {
     let root: URL
+    @ObservedObject var actions: FileTreeActions
     let onOpen: (URL) -> Void
-    @StateObject private var actions = FileTreeActions()
 
     var body: some View {
         FolderChildren(dir: root, depth: 0, actions: actions)
-            .contextMenu { RowMenu(dir: root, item: nil, isDirectory: true, actions: actions) }
             .onAppear { actions.onOpen = onOpen }
     }
 }
 
-/// Right-click menu. `dir` is where new items go; `item` is the clicked file/folder (nil for the root).
-private struct RowMenu: View {
+/// Row menu. `dir` is where new items go; `item` is the clicked file/folder (nil for the project root).
+struct RowMenu: View {
     let dir: URL
     let item: URL?
     let isDirectory: Bool
@@ -108,6 +108,23 @@ private struct RowMenu: View {
         }
         Divider()
         Button("Refresh") { actions.reload() }
+    }
+}
+
+/// ⋯ at the end of a row, shown on hover, with the same items as the right-click menu.
+private struct RowMoreButton<Content: View>: View {
+    let visible: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu { content() } label: {
+            Image(systemName: "ellipsis").foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .opacity(visible ? 1 : 0)
+        .help("More")
     }
 }
 
@@ -146,8 +163,10 @@ private struct FolderRow: View {
     let depth: Int
     @ObservedObject var actions: FileTreeActions
     @State private var expanded = false
+    @State private var hovering = false
 
     var body: some View {
+        HStack(spacing: 0) {
         Button {
             expanded.toggle()
         } label: {
@@ -165,7 +184,10 @@ private struct FolderRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        RowMoreButton(visible: hovering) { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
+        }
         .font(.system(size: 12))
+        .onHover { hovering = $0 }
         .contextMenu { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
         // Creating inside a folder opens it so the new item is visible.
         .onChange(of: actions.version) { _, _ in expanded = expanded || actions.lastTargetDir == entry.url }
@@ -179,8 +201,10 @@ private struct FileRow: View {
     let entry: FileEntry
     let depth: Int
     @ObservedObject var actions: FileTreeActions
+    @State private var hovering = false
 
     var body: some View {
+        HStack(spacing: 0) {
         Button {
             actions.onOpen(entry.url)
         } label: {
@@ -195,8 +219,13 @@ private struct FileRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .font(.system(size: 12))
         .help(entry.url.path)
+        RowMoreButton(visible: hovering) {
+            RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
+        }
+        }
+        .font(.system(size: 12))
+        .onHover { hovering = $0 }
         .contextMenu {
             RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
         }
