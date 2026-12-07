@@ -256,8 +256,30 @@ final class AppModel: ObservableObject {
     }
 
     /// Removes the project from the app only: its folder, worktrees, branches and notes stay on disk.
+    /// Two steps (crash 2026-12-07 inside SwiftUI's chat layout): first take the project off screen, then on the next
+    /// run-loop pass stop its sessions, delete it and show another one. Stopping a session changes its chat items, and
+    /// doing that while the same update swaps the chat view out crashed in LazyVStack layout.
     func removeProject(_ id: String) {
         DiagLog.shared.log("remove project \(id)")
+        let shown = project?.id == id
+        if shown {
+            changesTimer?.invalidate()
+            changesTimer = nil
+            project = nil
+            session = nil
+            threadManager = nil
+            selectedThreadId = nil
+            threadExpanded = false
+            inspectorTab = .threads
+            openFiles = []
+            openCode = []
+            projectChanges = []
+            usageByThread = [:]
+        }
+        DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.current?.finishRemoving(id, openNext: shown) } }
+    }
+
+    private func finishRemoving(_ id: String, openNext: Bool) {
         if let rt = runtimes.removeValue(forKey: id) {
             rt.session.stop()
             rt.threads.stopAll()
@@ -265,17 +287,7 @@ final class AppModel: ObservableObject {
         try? projects?.delete(id: id)
         needsYouByProject[id] = nil
         reloadProjects()
-        if project?.id == id {
-            project = nil
-            session = nil
-            threadManager = nil
-            selectedThreadId = nil
-            openFiles = []
-            openCode = []
-            projectChanges = []
-            usageByThread = [:]
-            if let next = projectList.last { open(next) }
-        }
+        if openNext, project == nil, let next = projectList.last { open(next) }
     }
 
     func reloadProjects() {
