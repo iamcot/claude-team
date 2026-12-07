@@ -64,47 +64,22 @@ struct RootView: View {
     }
 }
 
-/// Center chat + right panel. The panel is 340 wide by default and takes half the width while a thread
-/// is open (like Claude's project page); the divider can be dragged.
+/// Center chat + right panel. The panel always takes half the width (thread list or an open thread),
+/// with no resizing or animation, so switching views does not make the layout jump.
 struct SplitDetail<Center: View>: View {
     @ObservedObject var app: AppModel
     @ViewBuilder var center: () -> Center
-    @State private var listWidth: CGFloat = 340
-    @State private var threadFraction: CGFloat = 0.5
-    @State private var dragStart: CGFloat?
-
-    private var threadOpen: Bool { app.inspectorTab == .threads && app.selectedThreadId != nil }
 
     var body: some View {
         GeometryReader { geo in
-            let total = geo.size.width
-            let maxPanel = max(280, total - 400)
-            let panel = min(maxPanel, max(280, threadOpen ? total * threadFraction : listWidth))
             HStack(spacing: 0) {
                 center()
                 if app.showInspector {
                     Divider()
-                        .overlay(
-                            Color.clear.frame(width: 8).contentShape(Rectangle())
-                                .onHover { inside in
-                                    if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-                                }
-                                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                                    .onChanged { v in
-                                        let start = dragStart ?? panel
-                                        if dragStart == nil { dragStart = panel }
-                                        let w = min(maxPanel, max(280, start - v.translation.width))
-                                        if threadOpen { threadFraction = w / max(total, 1) } else { listWidth = w }
-                                    }
-                                    .onEnded { _ in dragStart = nil })
-                        )
                     InspectorView(app: app)
-                        .frame(width: panel)
-                        .transition(.move(edge: .trailing))
+                        .frame(width: max(280, (geo.size.width / 2).rounded()))
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: threadOpen)
-            .animation(.easeInOut(duration: 0.2), value: app.showInspector)
         }
     }
 }
