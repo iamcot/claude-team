@@ -37,8 +37,8 @@ enum MonacoPage {
 <div id="app">
   <div id="side">
     <div id="changesBox" style="display:none"><h4>Changes <span id="refreshChanges" title="Refresh">↻</span></h4><div id="changes"></div></div>
-    <h4>Files <span id="refreshTree" title="Refresh">↻</span></h4>
-    <div id="tree"></div>
+    <div id="treeBox"><h4>Files <span id="refreshTree" title="Refresh">↻</span></h4>
+    <div id="tree"></div></div>
   </div>
   <div id="main">
     <div id="tabs"></div>
@@ -54,6 +54,9 @@ enum MonacoPage {
 const call = async (op, args = {}) => JSON.parse(await window.webkit.messageHandlers.bridge.postMessage({ op, args }));
 const $ = (id) => document.getElementById(id);
 const status = (t) => { $('status').textContent = t || ''; };
+// ?tree=0: the project's own panel; the app sidebar already shows its files, so only Changes is listed here.
+const showTree = new URLSearchParams(location.search).get('tree') !== '0';
+const updateSide = () => { $('side').style.display = (showTree || lastChanges.length) ? 'block' : 'none'; };
 let monacoRef, editor, diffEditor, tabs = [], active = null, extMap = {}, lastChanges = [], diffBase = null;
 
 const base = location.href.replace(/[^/]*$/, '');
@@ -74,7 +77,8 @@ require(['vs/editor/editor.main'], function () {
   const saveCmd = monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS;
   editor.addCommand(saveCmd, () => save());
   window.__saveCmd = saveCmd;
-  loadTree($('tree'), '');
+  if (showTree) loadTree($('tree'), ''); else $('treeBox').style.display = 'none';
+  updateSide();
   loadChanges();
   $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
   $('refreshChanges').onclick = loadChanges;
@@ -123,9 +127,10 @@ async function loadTree(el, path, depth = 0) {
 async function loadChanges() {
   try {
     const r = await call('changes');
-    if (!r.git) { $('changesBox').style.display = 'none'; return; }
+    if (!r.git) { $('changesBox').style.display = 'none'; lastChanges = []; updateSide(); return; }
     diffBase = r.base;
     lastChanges = r.files;
+    updateSide();
     $('changesBox').style.display = 'block';
     const el = $('changes');
     el.innerHTML = '';

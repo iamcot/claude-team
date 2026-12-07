@@ -95,6 +95,8 @@ struct MonacoView: NSViewRepresentable {
     /// Project folder the worktree forked from (diff base); nil for the project itself (diff against HEAD).
     let diffAgainst: String?
     let vsDir: URL
+    /// Show the page's own file tree (thread worktrees); the project's files are already in the app sidebar.
+    var showTree = true
     var openRequest: CodeOpenRequest? = nil
 
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
@@ -144,7 +146,7 @@ struct MonacoView: NSViewRepresentable {
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
         web.setValue(false, forKey: "drawsBackground")
-        web.load(URLRequest(url: URL(string: "\(MonacoSchemeHandler.scheme)://app/index.html")!))
+        web.load(URLRequest(url: URL(string: "\(MonacoSchemeHandler.scheme)://app/index.html?tree=\(showTree ? 1 : 0)")!))
         return web
     }
 
@@ -166,7 +168,8 @@ struct CodePanel: View {
 
     var body: some View {
         if let vs = MonacoAssets.directory {
-            MonacoView(root: target.root, diffAgainst: target.diffAgainst, vsDir: vs, openRequest: openRequest)
+            MonacoView(root: target.root, diffAgainst: target.diffAgainst, vsDir: vs,
+                       showTree: target.diffAgainst != nil, openRequest: openRequest)
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 28)).foregroundStyle(.secondary)
