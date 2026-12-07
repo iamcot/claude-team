@@ -39,7 +39,7 @@ DEST_DIR="$HOME/Applications"
 DEST="$DEST_DIR/$NAME.app"
 mkdir -p "$DEST_DIR"
 if pgrep -x "$NAME" >/dev/null 2>&1; then
-  echo "▸ Quitting the running $NAME…"
+  echo "▸ Quitting the running ${NAME}…"
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || pkill -x "$NAME" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$NAME" >/dev/null 2>&1 || break; sleep 0.5; done
   pkill -x "$NAME" 2>/dev/null || true

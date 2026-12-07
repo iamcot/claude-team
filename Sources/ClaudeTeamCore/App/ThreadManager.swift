@@ -74,7 +74,8 @@ public final class ThreadManager: ObservableObject {
         guard let title = params["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
               let prompt = params["prompt"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return .failure(AppSocketError("title and prompt are required")) }
-        let mode = ThreadMode(rawValue: params["mode"]?.stringValue ?? "code") ?? .code
+        // "work" (tool name) and legacy "code" both mean a thread that may change files.
+        let mode: ThreadMode = params["mode"]?.stringValue == "research" ? .research : .code
         let model = params["model"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? project.model
         let id = UUID().uuidString.lowercased()
         let slug = Git.slug(title) + "-" + String(id.prefix(6))
@@ -82,9 +83,8 @@ public final class ThreadManager: ObservableObject {
         var t = ChatThread(id: id, projectId: project.id, title: title, mode: mode, status: .queued, model: model)
         switch mode {
         case .code:
-            guard let repo = Git.topLevel(project.folder) else {
-                return .failure(AppSocketError("The project folder is not a git repository, so code threads cannot get a worktree. Use mode research, or ask the user to run git init."))
-            }
+            // Not a git repository (documents, data…): the thread works directly in the project folder.
+            guard let repo = Git.topLevel(project.folder) else { break }
             let path = (repo as NSString).appendingPathComponent(".claude-team/worktrees/\(slug)")
             let branch = "claude-team/\(slug)"
             Git.ensureExcluded(repo: repo, pattern: ".claude-team/")
@@ -97,7 +97,7 @@ public final class ThreadManager: ObservableObject {
             break
         }
         do { try store.insert(t) } catch { return .failure(AppSocketError("Could not save the thread: \(error)")) }
-        try? store.appendEvent(threadId: id, kind: .spawn,
+        _ = try? store.appendEvent(threadId: id, kind: .spawn,
                                payloadJSON: (["mode": .string(mode.rawValue), "model": model.map(JSONValue.string) ?? .null] as JSONValue).compactString())
         directory.register(threadId: id, projectId: project.id, mode: mode)
         threads.append(t)
@@ -244,14 +244,14 @@ public final class ThreadManager: ObservableObject {
         let title = t.title.replacingOccurrences(of: "\"", with: "'")
         let header = "[thread-report id=\(t.id) title=\"\(title)\" status=\(status)]"
         let trimmed = Self.truncate(body.trimmingCharacters(in: .whitespacesAndNewlines), Self.reportLimit)
-        try? store.appendEvent(threadId: t.id, kind: .report, payloadJSON: (["status": .string(status)] as JSONValue).compactString())
+        _ = try? store.appendEvent(threadId: t.id, kind: .report, payloadJSON: (["status": .string(status)] as JSONValue).compactString())
         onReport?(header + "\n" + trimmed, ["id": t.id, "title": t.title, "status": status], trimmed)
     }
 
     private func setStatus(_ id: String, _ s: ThreadStatus) {
         guard let t = thread(id), t.status != s else { return }
         try? store.setStatus(id: id, status: s)
-        try? store.appendEvent(threadId: id, kind: .statusChange, payloadJSON: (["status": .string(s.rawValue)] as JSONValue).compactString())
+        _ = try? store.appendEvent(threadId: id, kind: .statusChange, payloadJSON: (["status": .string(s.rawValue)] as JSONValue).compactString())
         update(id) {
             $0.status = s
             $0.resolvedAt = s == .done ? Date() : nil
@@ -271,7 +271,7 @@ public final class ThreadManager: ObservableObject {
 
     private func summary(_ t: ChatThread) -> JSONValue {
         var o: [String: JSONValue] = [
-            "thread_id": .string(t.id), "title": .string(t.title), "mode": .string(t.mode.rawValue),
+            "thread_id": .string(t.id), "title": .string(t.title), "mode": .string(t.mode == .code ? "work" : "research"),
             "status": .string(t.status.rawValue),
         ]
         if let b = t.branch { o["branch"] = .string(b) }

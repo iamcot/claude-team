@@ -57,7 +57,7 @@ final class ThreadManagerTests: XCTestCase {
         let m = try makeManager()
         var reports: [[String: String]] = []
         m.onReport = { _, attrs, _ in reports.append(attrs) }
-        let r = m.spawn(["title": "Fix login", "prompt": "Reply with exactly: DONE-1", "mode": "code"])
+        let r = m.spawn(["title": "Fix login", "prompt": "Reply with exactly: DONE-1", "mode": "work"])
         guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
         let t = try XCTUnwrap(m.thread(id))
         let wt = try XCTUnwrap(t.worktreePath)
@@ -68,6 +68,16 @@ final class ThreadManagerTests: XCTestCase {
         XCTAssertEqual(reports.first?["id"], id)
         m.markDone(id)
         XCTAssertEqual(m.thread(id)?.status, .done)
+        m.stopAll()
+    }
+
+    func testWorkThreadWithoutGitUsesProjectFolder() async throws {
+        try FileManager.default.removeItem(at: repo.appendingPathComponent(".git"))
+        let m = try makeManager()
+        let r = m.spawn(["title": "Write summary", "prompt": "Reply with exactly: OK", "mode": "work"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        XCTAssertNil(m.thread(id)?.worktreePath)
+        XCTAssertEqual(v["mode"]?.stringValue, "work")
         m.stopAll()
     }
 

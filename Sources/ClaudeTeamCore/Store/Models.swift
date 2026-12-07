@@ -18,11 +18,11 @@ public struct Project: Equatable, Identifiable {
     }
 }
 
-public enum ThreadMode: String, Codable, CaseIterable {
+public enum ThreadMode: String, Codable, CaseIterable, Sendable {
     case code, research
 }
 
-public enum ThreadStatus: String, Codable, CaseIterable {
+public enum ThreadStatus: String, Codable, CaseIterable, Sendable {
     case queued
     case running
     case needsYou = "needs_you"

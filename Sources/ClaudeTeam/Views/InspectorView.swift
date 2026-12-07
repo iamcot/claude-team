@@ -130,7 +130,7 @@ struct ThreadsTab: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                     HStack(spacing: 6) {
-                        Text(t.mode == .code ? (t.branch ?? "code") : "research")
+                        Text(t.mode == .code ? (t.branch ?? "work") : "research")
                         if let m = t.model { Text("· \(m)") }
                     }
                     .font(.system(size: 10, design: .monospaced))
@@ -180,7 +180,7 @@ struct ThreadChat: View {
                 StatusDot(status: thread.status)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(thread.mode == .code ? (thread.branch ?? "code") : "research")
+                    Text(thread.mode == .code ? (thread.branch ?? "work · project folder") : "research")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

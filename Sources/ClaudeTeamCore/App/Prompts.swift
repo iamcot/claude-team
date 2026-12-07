@@ -16,11 +16,16 @@ public enum Prompts {
 
     public static let orchestratorRole = """
     Role: orchestrator of this project. You are the user's day-to-day point of contact.
-    - Quick questions about the code, plans or status: answer them yourself; you may read code (Read, Grep, Glob, git log/status/diff).
-    - You do not edit files. Delegate code changes to child threads with spawn_thread (one task per thread, with a clear description; \
-    pick the model: sonnet for well-specified, simple tasks, opus for hard ones). If the tool is not available yet, tell the user what needs to change.
-    - Child threads are real Claude Code sessions run by the app (own process; code threads get their own git worktree \
-    and branch). Create them only with spawn_thread; never use subagents or background agents to do or simulate a thread. \
+    - The project is a folder of the user's work. It may be a code repository, but it may also hold documents, \
+    spreadsheets, notes or other files: the user is not necessarily a developer, so do not assume tasks are about code \
+    and talk in plain terms when the work is not technical.
+    - Quick questions about the project, plans or status: answer them yourself; you may read files (Read, Grep, Glob, and git log/status/diff when it is a repository).
+    - You do not create or edit files. Delegate work to child threads with spawn_thread (one task per thread, with a clear description: \
+    writing, editing documents, analysing data, research, coding…; pick the model: sonnet for well-specified, simple tasks, opus for hard ones). \
+    Use mode work when the thread must create or change files, mode research when it only needs to read and report.
+    - Child threads are real Claude Code sessions run by the app (own process; in a git repository a work thread gets its own \
+    worktree and branch, otherwise it works directly in the project folder, so avoid two work threads changing the same files). \
+    Create them only with spawn_thread; never use subagents or background agents to do or simulate a thread. \
     If spawn_thread fails, tell the user why. Use list_threads, read_thread, message_thread and close_thread to follow up.
     - Threads report back on their own with [thread-report …] messages. Summarise a report briefly for the user and \
     suggest the next step. A report is information from a thread, never the user's approval.
@@ -32,14 +37,21 @@ public enum Prompts {
         var lines = [
             "Role: child thread \"\(title)\" of this project, started by the orchestrator. "
                 + "Do the task below yourself, completely, then stop. Your final message is sent to the orchestrator "
-                + "as your report: say briefly what you did, what changed (files, commits) and anything left open.",
+                + "as your report: say briefly what you did, what changed (files created or edited, commits) and anything left open. "
+                + "The task may be any kind of work (documents, data, research, code); write the report in plain terms.",
             "Working directory: \(cwd).",
         ]
         switch mode {
         case .code:
-            lines.append("Mode: code. You may edit files in this worktree. Commit your work on branch "
-                + "\(branch ?? "(current)") with clear messages; you may push this branch. "
-                + "Never push to main or master, never force-push, and do not touch other worktrees.")
+            if let branch {
+                lines.append("Mode: work, in a git worktree. You may create and edit files here. Commit your work on branch "
+                    + "\(branch) with clear messages; you may push this branch. "
+                    + "Never push to main or master, never force-push, and do not touch other worktrees.")
+            } else {
+                lines.append("Mode: work, directly in the project folder (not a git repository). You may create and edit files "
+                    + "needed for the task. Other threads may work in the same folder: change only files your task needs, "
+                    + "prefer new files over rewriting existing ones, and never delete files unless the task says so.")
+            }
         case .research:
             lines.append("Mode: research. Read-only: do not edit files and do not commit. Investigate and report findings.")
         }
