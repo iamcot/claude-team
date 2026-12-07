@@ -70,10 +70,8 @@ final class AppModel: ObservableObject {
     /// Child threads of the current project.
     @Published private(set) var threadManager: ThreadManager?
     /// Thread opened in the right column (nil = thread list).
-    @Published var selectedThreadId: String? {
-        didSet { if selectedThreadId == nil { threadExpanded = false } }
-    }
-    /// The open thread takes the whole detail area (orchestrator chat hidden).
+    @Published var selectedThreadId: String?
+    /// The right panel takes the whole detail area (orchestrator chat hidden).
     @Published var threadExpanded = false
 
     let notifier: Notifier
@@ -322,7 +320,6 @@ final class AppModel: ObservableObject {
     func openCode(_ target: CodeTarget) {
         if !openCode.contains(target) { openCode.append(target) }
         inspectorTab = .code(target)
-        threadExpanded = false
         showInspector = true
     }
 

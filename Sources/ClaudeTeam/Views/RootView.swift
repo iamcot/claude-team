@@ -72,8 +72,8 @@ struct SplitDetail<Center: View>: View {
     var body: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
-                if app.showInspector && app.threadExpanded && app.selectedThreadId != nil {
-                    // Expanded thread: it takes the whole area; the orchestrator keeps running behind it.
+                if app.showInspector && app.threadExpanded {
+                    // Expanded panel: it takes the whole area; the orchestrator keeps running behind it.
                     InspectorView(app: app)
                 } else {
                     center()
@@ -96,13 +96,12 @@ struct ProjectHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if sidebarHidden {
-                Button { app.columnVisibility = .all } label: { Image(systemName: "sidebar.left") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Show the sidebar")
-                    .padding(.trailing, 6)
-            }
+            // One of the only two column toggles (the other is at the far right).
+            Button { app.columnVisibility = sidebarHidden ? .all : .detailOnly } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(sidebarHidden ? "Show the sidebar" : "Hide the sidebar")
+                .padding(.trailing, 6)
             Image(systemName: "square.stack")
                 .foregroundStyle(.secondary)
             Menu {
@@ -122,12 +121,15 @@ struct ProjectHeader: View {
                 .lineLimit(1)
                 .fixedSize()
             Spacer()
-            Button { app.showInspector.toggle() } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(app.showInspector ? "Hide the right panel" : "Show the right panel")
+            // With the right panel shown, its toggle lives at the end of the panel's tab bar instead.
+            if !app.showInspector {
+                Button { app.showInspector = true } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Show the right panel")
+            }
         }
-        .padding(.leading, sidebarHidden ? Chrome.windowButtonsWidth : 20)
+        .padding(.leading, sidebarHidden ? Chrome.windowButtonsWidth : 14)
         .padding(.trailing, 14)
         .frame(height: Chrome.headerHeight)
     }

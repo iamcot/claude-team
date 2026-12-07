@@ -7,6 +7,16 @@ struct InspectorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 10) {
+            if app.threadExpanded {
+                // The center header (and its sidebar toggle) is hidden: the toggle moves here.
+                let hidden = app.columnVisibility == .detailOnly
+                Button { app.columnVisibility = hidden ? .all : .detailOnly } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(hidden ? "Show the sidebar" : "Hide the sidebar")
+                    .padding(.leading, hidden ? Chrome.windowButtonsWidth : 14)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     tabButton(.threads, "Threads", "list.bullet.rectangle")
@@ -36,6 +46,18 @@ struct InspectorView: View {
                 }
                 .padding(.horizontal, 10)
             }
+                Button { app.threadExpanded.toggle() } label: {
+                    Image(systemName: app.threadExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(app.threadExpanded ? "Show the orchestrator again" : "Expand this panel")
+                Button { app.threadExpanded = false; app.showInspector = false } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Hide the right panel")
+            }
+            .padding(.trailing, 14)
             .frame(height: Chrome.headerHeight)
             Divider()
             ZStack {
@@ -221,11 +243,6 @@ struct ThreadChat: View {
                         .buttonStyle(.plain)
                         .help("Mark done")
                 }
-                Button { app.threadExpanded.toggle() } label: {
-                    Image(systemName: app.threadExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }
-                .buttonStyle(.plain)
-                .help(app.threadExpanded ? "Show the orchestrator again" : "Expand this thread")
                 Menu {
                     Button(thread.worktreePath != nil ? "Review Changes in Editor" : "Open Code Editor") {
                         app.openThreadCode(thread)
