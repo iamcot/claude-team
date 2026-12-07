@@ -187,6 +187,8 @@ struct ProjectSidebar: View {
                 } header: {
                     SectionToggle(title: "Changes (\(app.projectChanges.count))", expanded: $changesExpanded)
                 }
+                // Our own chevron toggles it; the system hover chevron would push the header's buttons.
+                .collapsible(false)
             }
             if let p = app.project {
                 Section {
@@ -212,6 +214,7 @@ struct ProjectSidebar: View {
                         .help("New file or folder at the top level")
                     }
                 }
+                .collapsible(false)
             }
         }
         .listStyle(.sidebar)
