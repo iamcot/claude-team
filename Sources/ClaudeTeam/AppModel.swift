@@ -35,6 +35,9 @@ final class AppModel: ObservableObject {
     /// Lỗi khiến app không chạy được (DB, socket, không thấy claude…), kèm gợi ý sửa.
     @Published private(set) var setupError: String?
     @Published private(set) var claudePath: String?
+    @Published private(set) var projectList: [Project] = []
+    /// "Always allow" rules of the current project (Context tab).
+    @Published private(set) var rules: [ToolRule] = []
 
     let broker: PermissionBroker
     private let router: AppRouter
@@ -45,6 +48,7 @@ final class AppModel: ObservableObject {
     private var server: AppSocketServer?
 
     static let claudePathKey = "claudeteam.claudePath"
+    static let lastProjectKey = "claudeteam.lastProjectId"
 
     init() {
         let book = RuleBook()
@@ -101,8 +105,10 @@ final class AppModel: ObservableObject {
             return
         }
         locateClaude()
-        if let first = try? projects?.list().first {
-            open(first)
+        reloadProjects()
+        let last = UserDefaults.standard.string(forKey: Self.lastProjectKey)
+        if let p = projectList.first(where: { $0.id == last }) ?? projectList.last {
+            open(p)
         }
     }
 
@@ -130,6 +136,7 @@ final class AppModel: ObservableObject {
         let p = Project(name: url.lastPathComponent, folder: url.path, model: ModelChoice.defaultAlias)
         do {
             try projects?.insert(p)
+            reloadProjects()
         } catch {
             setupError = "Could not save the project: \(error)"
             return
@@ -137,13 +144,16 @@ final class AppModel: ObservableObject {
         open(p)
     }
 
+    func reloadProjects() {
+        projectList = (try? projects?.list()) ?? []
+    }
+
     func open(_ p: Project) {
+        if session != nil && project?.id == p.id { return }
         session?.stop()
         project = p
-        let rules = ((try? permissions?.list(projectId: p.id)) ?? [])
-            .filter { $0.decision == .allow }
-            .compactMap { ToolRule(pattern: $0.toolPattern) }
-        ruleBook.set(projectId: p.id, rules: rules)
+        UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
+        loadRules(projectId: p.id)
 
         guard let claude = claudePath else {
             session = nil
@@ -174,10 +184,42 @@ final class AppModel: ObservableObject {
         session = s
     }
 
+    private func loadRules(projectId: String) {
+        let list = ((try? permissions?.list(projectId: projectId)) ?? [])
+            .filter { $0.decision == .allow }
+            .compactMap { ToolRule(pattern: $0.toolPattern) }
+        ruleBook.set(projectId: projectId, rules: list)
+        rules = list
+    }
+
+    func removeRule(_ rule: ToolRule) {
+        guard let pid = project?.id else { return }
+        try? permissions?.remove(projectId: pid, toolPattern: rule.pattern)
+        loadRules(projectId: pid)
+    }
+
+    func revealInFinder() {
+        guard let p = project else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.folder)])
+    }
+
+    func openInVSCode() {
+        guard let p = project, let url = URL(string: "vscode://file" + p.folder) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     func setClaudePath(_ path: String) {
         UserDefaults.standard.set(path, forKey: Self.claudePathKey)
         locateClaude()
-        if let p = project { open(p) }
+        reopen()
+    }
+
+    /// Re-create the session of the current project (after the claude path changes).
+    func reopen() {
+        guard let p = project else { return }
+        session?.stop()
+        session = nil
+        open(p)
     }
 
     func chooseClaudeBinary() {
@@ -213,5 +255,6 @@ final class AppModel: ObservableObject {
 
     private func persistRule(projectId: String, rule: ToolRule) {
         try? permissions?.set(projectId: projectId, toolPattern: rule.pattern, decision: .allow)
+        if project?.id == projectId { loadRules(projectId: projectId) }
     }
 }

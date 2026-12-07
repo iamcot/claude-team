@@ -114,14 +114,14 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swif
 
 ## T07 · Sonnet · Navigator + thẻ báo cáo (hoàn tất M2)
 
-- Sidebar: thread của project nhóm theo Đang chạy / Cần bạn / Chờ review / Xong (thu gọn), badge số thread `needs_you`, spinner cho `running`, dòng `last_summary`.
+- Tab **Threads** ở cột phải (đã có khung từ T05): thread của project nhóm theo Running / Needs you / Ready for review / Done (thu gọn), badge số thread `needs_you`, spinner cho `running`, dòng `last_summary`.
 - Trong chat orchestrator: tin `[thread-report …]` hiện thành thẻ (tiêu đề thread, trạng thái, tóm tắt, nút "Mở thread"), không phải bong bóng người dùng. Tương tự thẻ `[handoff]`.
-- Bấm thread: tạm mở transcript chỉ đọc trong sheet (T08 thay bằng split view).
+- Bấm thread: tạm mở transcript chỉ đọc ngay trong cột phải (T08 thêm ô nhập "Steer this thread…").
 - Xong khi CI xanh; ghi các bước người dùng test M2 (yêu cầu "sửa bug A và viết test cho B" sinh 2 thread song song, cả hai tự báo về).
 
-## T08 · Opus · Split view và vòng đời thread (M3 lõi)
+## T08 · Opus · Chat thread con ở cột phải và vòng đời thread (M3 lõi)
 
-- Cột phải: chat trực tiếp với thread con (cùng view chat như orchestrator), mở từ sidebar hoặc thẻ báo cáo; đóng/mở không ảnh hưởng process.
+- Cột phải (tab Threads): chat trực tiếp với thread con (cùng view chat như orchestrator, ô nhập "Steer this thread…", model picker riêng), nút ‹ về danh sách, nút phóng to; mở từ danh sách hoặc thẻ báo cáo; đóng/mở không ảnh hưởng process.
 - Header: Done (dừng process, giữ transcript, status `done`, ghi `resolved_at`), Reopen (resume session, status `review_ready`), Thử lại khi `failed`.
 - Idle 30 phút (setting) → dừng process, giữ session_id; gửi tin mới thì tự `--resume`.
 - Mở lại app: khôi phục mọi thread; thread đang `running` lúc tắt → `failed` có nút Thử lại (resume) hoặc tự resume nếu bật setting.

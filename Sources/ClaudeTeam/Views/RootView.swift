@@ -1,51 +1,32 @@
 import SwiftUI
 import ClaudeTeamCore
 
+/// Three columns like Claude's project page on the web: projects | project chat | Threads / Context.
 struct RootView: View {
     @ObservedObject var app: AppModel
+    @State private var showInspector = true
 
     var body: some View {
         NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+            ProjectSidebar(app: app)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
         } detail: {
-            detail
-        }
-    }
-
-    private var sidebar: some View {
-        List {
-            if let p = app.project {
-                Section("Project") {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(p.name, systemImage: "folder")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(p.folder)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                    }
-                    .padding(.vertical, 2)
+            center
+                .inspector(isPresented: $showInspector) {
+                    InspectorView(app: app)
+                        .inspectorColumnWidth(min: 300, ideal: 420, max: 720)
                 }
-                Section("Thread") {
-                    Text("No child threads yet (coming in M2)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
-        .listStyle(.sidebar)
         .toolbar {
-            ToolbarItem {
-                Button { app.chooseFolder() } label: { Label("Open project folder", systemImage: "folder.badge.plus") }
-                    .help("Open another project folder")
+            ToolbarItem(placement: .primaryAction) {
+                Button { showInspector.toggle() } label: { Label("Threads", systemImage: "sidebar.right") }
+                    .help(showInspector ? "Hide threads panel" : "Show threads panel")
             }
         }
     }
 
     @ViewBuilder
-    private var detail: some View {
+    private var center: some View {
         if let err = app.setupError {
             MessageScreen(icon: "exclamationmark.triangle", title: "Could not start", detail: err) {
                 Button("Choose a folder again") { app.chooseFolder() }
@@ -62,14 +43,95 @@ struct RootView: View {
                 HStack {
                     Button("Choose claude…") { app.chooseClaudeBinary() }
                         .buttonStyle(.borderedProminent)
-                    Button("Search Again") { app.locateClaude(); if let p = app.project { app.open(p) } }
+                    Button("Search Again") { app.locateClaude(); app.reopen() }
                 }
             }
         } else if let s = app.session, let p = app.project {
-            ChatView(session: s, title: p.name, subtitle: "Orchestrator") { id, choice in
-                app.decide(id, choice)
+            VStack(spacing: 0) {
+                ProjectHeader(app: app, project: p)
+                Divider()
+                ChatView(session: s, placeholder: "Ask the orchestrator a question or start a task…") { id, choice in
+                    app.decide(id, choice)
+                }
             }
             .id(s.threadId)
+        }
+    }
+}
+
+struct ProjectHeader: View {
+    @ObservedObject var app: AppModel
+    let project: Project
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "square.stack")
+                .foregroundStyle(.secondary)
+            Menu {
+                Button("Reveal in Finder") { app.revealInFinder() }
+                Button("Open in VS Code") { app.openInVSCode() }
+                Divider()
+                Button("Open Another Folder…") { app.chooseFolder() }
+            } label: {
+                Text(project.name).font(.system(size: 15, weight: .semibold))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            Text("Orchestrator")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+}
+
+struct ProjectSidebar: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        List {
+            Section("Projects") {
+                ForEach(app.projectList) { p in
+                    Button {
+                        app.open(p)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.stack")
+                            Text(p.name).lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.vertical, 3)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
+                        .background(RoundedRectangle(cornerRadius: 6)
+                            .fill(app.project?.id == p.id ? Color.secondary.opacity(0.18) : Color.clear))
+                    }
+                    .buttonStyle(.plain)
+                    .help(p.folder)
+                }
+                Button { app.chooseFolder() } label: {
+                    Label("New project…", systemImage: "plus")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 6) {
+                Circle().fill(app.claudePath == nil ? Color.red : Color.green).frame(width: 7, height: 7)
+                Text(app.claudePath ?? "claude not found")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

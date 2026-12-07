@@ -3,18 +3,15 @@ import ClaudeTeamCore
 
 struct ChatView: View {
     @ObservedObject var session: ChatSession
-    let title: String
-    let subtitle: String
+    let placeholder: String
     let onDecide: (String, PermissionChoice) -> Void
     @State private var draft = ""
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider()
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         if session.items.isEmpty {
                             Text("Start with a question or a task for this project.")
                                 .foregroundStyle(.secondary)
@@ -27,16 +24,26 @@ struct ChatView: View {
                         }
                         Color.clear.frame(height: 1).id(Self.bottomId)
                     }
-                    .padding(16)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: 860)
+                    .frame(maxWidth: .infinity)
                 }
                 .onChange(of: session.items) { _, _ in
                     proxy.scrollTo(Self.bottomId, anchor: .bottom)
                 }
                 .onAppear { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
             }
-            Divider()
-            Composer(text: $draft, busy: session.isBusy, onSend: send, onStop: { session.interrupt() })
-            StatusBar(session: session)
+            VStack(spacing: 6) {
+                Composer(text: $draft, placeholder: placeholder, busy: session.isBusy, onSend: send,
+                         onStop: { session.interrupt() })
+                ComposerFooter(session: session)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
+            .frame(maxWidth: 860)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -48,20 +55,42 @@ struct ChatView: View {
         draft = ""
         session.send(t)
     }
+}
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+/// Under the input: retry note, cost, cache, model picker, activity spinner.
+struct ComposerFooter: View {
+    @ObservedObject var session: ChatSession
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let note = session.statusNote {
+                Text(note).foregroundStyle(.orange).lineLimit(1)
+            } else if case .failed = session.state {
+                Text("Error").foregroundStyle(.red)
             }
             Spacer()
+            if let c = session.lastCostUSD {
+                Text(String(format: "$%.4f", c))
+                    .help(String(format: "Last turn $%.4f, total $%.3f", c, session.totalCostUSD))
+            }
+            if let r = session.lastUsage?.cacheHitRatio {
+                Text("Cache \(Int((r * 100).rounded()))%")
+                    .help("Cache hit rate of the last turn (cache reads / total input)")
+            }
             ModelBadge(current: session.model, running: session.runningModel) { m in
                 session.changeModel(m)
             }
+            if session.isBusy {
+                ProgressView().controlSize(.small)
+            } else {
+                Circle().fill(session.state == .idle ? Color.green : Color.secondary.opacity(0.4))
+                    .frame(width: 7, height: 7)
+                    .help(session.state == .idle ? "Ready" : "Not running")
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 4)
     }
 }
 
@@ -96,9 +125,6 @@ struct ModelBadge: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.secondary.opacity(0.12)))
         .help(running.map { "Running: \($0). Click to switch models." } ?? "Click to switch models")
         .popover(isPresented: $showCustom) {
             VStack(alignment: .leading, spacing: 8) {
@@ -122,55 +148,3 @@ struct ModelBadge: View {
     }
 }
 
-struct StatusBar: View {
-    @ObservedObject var session: ChatSession
-
-    var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Circle().fill(stateColor).frame(width: 7, height: 7)
-                Text(stateText)
-            }
-            if let m = session.runningModel { Text(m) }
-            if let note = session.statusNote {
-                Text(note).foregroundStyle(.orange)
-            }
-            Spacer()
-            if let c = session.lastCostUSD {
-                Text(String(format: "Last turn $%.4f", c))
-            }
-            if session.totalCostUSD > 0 {
-                Text(String(format: "Total $%.3f", session.totalCostUSD))
-            }
-            if let r = session.lastUsage?.cacheHitRatio {
-                Text("Cache \(Int((r * 100).rounded()))%")
-                    .help("Cache hit rate of the last turn (cache reads / total input)")
-            }
-        }
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(Color.secondary.opacity(0.06))
-    }
-
-    private var stateText: String {
-        switch session.state {
-        case .notStarted: return "Not started"
-        case .starting: return "Starting"
-        case .idle: return "Ready"
-        case .busy: return "Responding…"
-        case .stopped: return "Stopped"
-        case .failed: return "Error"
-        }
-    }
-
-    private var stateColor: Color {
-        switch session.state {
-        case .busy, .starting: return .blue
-        case .idle: return .green
-        case .failed: return .red
-        default: return .gray
-        }
-    }
-}

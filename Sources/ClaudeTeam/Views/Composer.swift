@@ -5,10 +5,13 @@ import SwiftUI
 /// Grows with the text from 1 to 8 lines, then scrolls.
 struct Composer: View {
     @Binding var text: String
+    let placeholder: String
     let busy: Bool
     let onSend: () -> Void
     let onStop: () -> Void
     @State private var height: CGFloat = ComposerTextView.minHeight
+
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -16,7 +19,7 @@ struct Composer: View {
                 ComposerTextView(text: $text, height: $height, onSubmit: onSend)
                     .frame(height: height)
                 if text.isEmpty {
-                    Text("Message the orchestrator… (Enter to send, Shift+Enter for a new line)")
+                    Text(placeholder)
                         .font(.system(size: 13))
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 5)
@@ -24,20 +27,36 @@ struct Composer: View {
                         .allowsHitTesting(false)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
-            if busy {
-                Button("Stop", action: onStop)
-                    .keyboardShortcut(".", modifiers: [.command])
-                    .help("Stop the running turn (⌘.)")
+            if busy && !canSend {
+                Button(action: onStop) {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 11))
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(Color.primary.opacity(0.85)))
+                        .foregroundStyle(Color(nsColor: .textBackgroundColor))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(".", modifiers: [.command])
+                .help("Stop the running turn (⌘.)")
+            } else {
+                Button(action: onSend) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(canSend ? Color.accentColor : Color.secondary.opacity(0.25)))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
+                .help(busy ? "Queue this message (sent after the current turn)" : "Send (Enter)")
             }
-            Button("Send", action: onSend)
-                .buttonStyle(.borderedProminent)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(10)
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .textBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.3)))
+        .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
     }
 }
 

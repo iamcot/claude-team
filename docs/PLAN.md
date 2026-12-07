@@ -98,7 +98,12 @@ Ba tầng dùng lại cache trong ClaudeTeam:
 
 ## 3. UI
 
-Ba cột: navigator (project → thread theo nhóm Đang chạy / Cần bạn / Chờ review / Xong), orchestrator ở giữa, thread con ở phải (split view). Header thread con: Done, Reopen, Mở trong Terminal (`claude --resume <id>` trong worktree), Mở trong VS Code, Xem code / diff.
+Bố cục theo giao diện project của Claude trên web (người dùng gửi ảnh mẫu 2026-12-07), ba cột cân đối:
+
+- **Trái (sidebar):** danh sách project (Pinned, Recents), nút New project; dưới cùng là trạng thái `claude` (đường dẫn, phiên bản). Bấm project → đổi chat giữa và cột phải.
+- **Giữa (project chat):** header tên project + menu (Change folder, Reveal in Finder, Open in VS Code). Chat với orchestrator; thẻ báo cáo của thread con nằm trong dòng chat, có link mở thread. Ô nhập bo tròn "Ask the orchestrator…", nút gửi/dừng ở góc phải ô; dưới ô là model picker, chi phí, cache, spinner khi đang chạy.
+- **Phải (inspector, bật/tắt được):** hai tab **Threads** và **Context**. Threads: danh sách thread con theo nhóm Running / Needs you / Ready for review / Done; bấm một thread → mở chat của thread đó ngay trong cột phải (nút ‹ quay lại danh sách, nút ✓ Mark done, menu ⋯: Reopen, Open in Terminal, Open in VS Code, View code / diff), có ô nhập riêng "Steer this thread…" và model picker riêng. Context: folder, branch, session id, model, tổng chi phí và cache, quy tắc "Always allow" (xoá được), memory của project.
+- Nút phóng to cột phải (thread chiếm cả cửa sổ) và nút ẩn/hiện cột phải trên toolbar.
 
 ### Xem và sửa code trong app
 
