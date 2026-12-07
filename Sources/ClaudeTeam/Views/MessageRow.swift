@@ -26,13 +26,26 @@ struct MessageRow: View {
                 PermissionCard(ask: ask, outcome: item.permissionOutcome, onDecide: onDecide)
             }
         case .threadReport:
-            VStack(alignment: .leading, spacing: 4) {
-                NoticeBox(icon: "doc.text", title: "Report from thread \(item.attributes["title"] ?? "")",
-                          text: item.text, tint: .blue)
-                if let id = item.attributes["id"], let open = onOpenThread {
-                    Button("Open thread") { open(id) }
-                        .controlSize(.small)
+            // Gray bubble on the left, not full width: easy to tell apart from the user's (right, accent) bubbles.
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Report from \(item.attributes["title"] ?? "thread")", systemImage: "doc.text")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    if !item.text.isEmpty {
+                        SelectableText(text: item.text, markdown: true)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let id = item.attributes["id"], let open = onOpenThread {
+                        Button("Open thread") { open(id) }
+                            .controlSize(.small)
+                    }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.12)))
+                .layoutPriority(1)
+                Spacer(minLength: 60)
             }
         case .handoff:
             NoticeBox(icon: "arrow.triangle.2.circlepath", title: "Session handoff", text: item.text, tint: .purple)
