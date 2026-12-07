@@ -30,6 +30,9 @@ struct ClaudeTeamApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             SidebarCommands()
+            CommandGroup(replacing: .appInfo) {
+                Button("About ClaudeTeam") { AboutPanel.show() }
+            }
             CommandGroup(after: .newItem) {
                 Button("Open Project Folder…") { app.chooseFolder() }
                     .keyboardShortcut("o", modifiers: [.command])
@@ -46,4 +49,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the main window quits (threads and the orchestrator stop cleanly) instead of leaving an app
     /// without a window.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+/// Standard About panel with a credits line (author, coffee link, issues link).
+enum AboutPanel {
+    /// Set to a donation page (Buy Me a Coffee, Ko-fi…) to make "buy me a coffee" a link.
+    static let coffeeURL: URL? = nil
+    static let issuesURL = URL(string: "https://github.com/iamcot/claude-team/issues")!
+
+    static func show() {
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits()])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func credits() -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        let base: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: para,
+        ]
+        let s = NSMutableAttributedString(string: "Developed by CoT with ❤️\nFeel free to ", attributes: base)
+        s.append(link("buy me a coffee", coffeeURL, base))
+        s.append(NSAttributedString(string: " or ", attributes: base))
+        s.append(link("raise an issue", issuesURL, base))
+        s.append(NSAttributedString(string: ".", attributes: base))
+        return s
+    }
+
+    private static func link(_ text: String, _ url: URL?, _ base: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        var attrs = base
+        if let url { attrs[.link] = url }
+        return NSAttributedString(string: text, attributes: attrs)
+    }
 }
