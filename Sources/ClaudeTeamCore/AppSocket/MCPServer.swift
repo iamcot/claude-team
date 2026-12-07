@@ -4,7 +4,6 @@ import Foundation
 public final class MCPServer {
     private let client: AppSocketClient?
     private let clientError: String?
-    private var cachedTools: [JSONValue]?
 
     public init(client: AppSocketClient) {
         self.client = client; self.clientError = nil
@@ -44,7 +43,6 @@ public final class MCPServer {
     private func dispatch(method: String, params: JSONValue) -> JSONValue? {
         switch method {
         case "initialize":
-            _ = loadTools(force: true)
             return [
                 "protocolVersion": .string(params["protocolVersion"]?.stringValue ?? "2025-06-18"),
                 "capabilities": ["tools": [:]],
@@ -53,23 +51,12 @@ public final class MCPServer {
         case "ping":
             return [:]
         case "tools/list":
-            return ["tools": .array(loadTools(force: false))]
+            return ["tools": .array(ClaudeTeamTools.all)]
         case "tools/call":
             return callTool(name: params["name"]?.stringValue ?? "", arguments: params["arguments"] ?? .object([:]))
         default:
             return nil
         }
-    }
-
-    /// Hỏi app danh sách tool (method `tools.list`). Lỗi hoặc app không trả lời → rỗng.
-    private func loadTools(force: Bool) -> [JSONValue] {
-        if !force, let cachedTools { return cachedTools }
-        var tools: [JSONValue] = []
-        if let client, let result = try? client.call("tools.list") {
-            tools = result.arrayValue ?? result["tools"]?.arrayValue ?? []
-            cachedTools = tools
-        }
-        return tools
     }
 
     private func callTool(name: String, arguments: JSONValue) -> JSONValue {

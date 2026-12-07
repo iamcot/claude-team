@@ -11,8 +11,6 @@ final class AppSocketTests: XCTestCase {
         server = AppSocketServer(runDirectory: dir) { method, params, threadId in
             switch method {
             case "echo": return .success(["method": .string(method), "params": params, "thread": .string(threadId)])
-            case "tools.list":
-                return .success([["name": "ping_app", "description": "d", "inputSchema": ["type": "object"]]])
             case "ping_app": return .success(.string("pong " + (params["note"]?.stringValue ?? "")))
             case "permission_prompt":
                 return .success(["behavior": "allow", "updatedInput": params["input"] ?? .null])
@@ -29,6 +27,14 @@ final class AppSocketTests: XCTestCase {
 
     func client(token: String? = nil, thread: String = "t1") -> AppSocketClient {
         AppSocketClient(socketPath: server.socketPath, token: token ?? server.token, threadId: thread, timeout: 10)
+    }
+
+    func testToolListIsStable() {
+        // Cùng một danh sách, byte-ổn định, không phụ thuộc thread.
+        let a = JSONValue.array(ClaudeTeamTools.all).compactString()
+        let b = JSONValue.array(ClaudeTeamTools.all).compactString()
+        XCTAssertEqual(a, b)
+        XCTAssertFalse(a.contains("thread_id\":\"t"))
     }
 
     func testRoundTrip() throws {
@@ -99,7 +105,9 @@ final class AppSocketTests: XCTestCase {
         XCTAssertNil(mcp.handle(line: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
 
         let list = send(mcp, #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
-        XCTAssertEqual(list?["result"]?["tools"]?.arrayValue?.first?["name"]?.stringValue, "ping_app")
+        let names = list?["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue }
+        XCTAssertEqual(names, ["ping_app", "permission_prompt", "spawn_thread", "list_threads", "message_thread",
+                               "read_thread", "close_thread", "report", "memory_read", "memory_write"])
 
         let call = send(mcp, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ping_app","arguments":{"note":"hi"}}}"#)
         XCTAssertEqual(call?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue, "pong hi")
@@ -125,11 +133,11 @@ final class AppSocketTests: XCTestCase {
         XCTAssertTrue(call?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("unknown_method") == true)
     }
 
-    func testMCPAppDownGivesEmptyToolsAndSurvives() {
+    func testMCPAppDownStillListsToolsAndSurvives() {
         let dead = AppSocketClient(socketPath: "/tmp/ct-khong-co.sock", token: "x")
         let mcp = MCPServer(client: dead)
         XCTAssertEqual(send(mcp, #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#)?["result"]?["serverInfo"]?["name"]?.stringValue, "claudeteam")
-        XCTAssertEqual(send(mcp, #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)?["result"]?["tools"]?.arrayValue?.count, 0)
+        XCTAssertEqual(send(mcp, #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)?["result"]?["tools"]?.arrayValue?.count, ClaudeTeamTools.all.count)
         let call = send(mcp, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"x"}}"#)
         XCTAssertEqual(call?["result"]?["isError"]?.boolValue, true)
     }
@@ -160,7 +168,7 @@ final class AppSocketTests: XCTestCase {
         p.waitUntilExit()
         let replies = String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { JSONValue.parse(String($0)) }
         XCTAssertEqual(replies.count, 3)  // notification không có trả lời
-        XCTAssertEqual(replies[1]["result"]?["tools"]?.arrayValue?.first?["name"]?.stringValue, "ping_app")
+        XCTAssertEqual(replies[1]["result"]?["tools"]?.arrayValue?.count, ClaudeTeamTools.all.count)
         let text = replies[2]["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
         XCTAssertEqual(JSONValue.parse(text)?["thread"]?.stringValue, "t9")
         XCTAssertEqual(JSONValue.parse(text)?["params"]?["k"]?.stringValue, "v")
