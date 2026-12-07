@@ -254,7 +254,14 @@ def t_mcp(claude, workdir, policy="allow", **_):
     perm_tools = [c["tool_name"] for c in app.calls if c["method"] == "permission_prompt"]
     ok = ("ping_app" in methods and "permission_prompt" in methods
           and (policy != "allow" or "ct-spike-42" in (r2.get("text") or "")))
-    return {"ok": ok, "mcp_servers": servers,
+    missing = []
+    if "ping_app" not in methods:
+        missing.append("không gọi ping_app (MCP có kết nối? xem mcp_servers)")
+    if "permission_prompt" not in methods:
+        missing.append("không gọi permission_prompt (Bash có thể đã được cho phép sẵn trong settings)")
+    if policy == "allow" and "ct-spike-42" not in (r2.get("text") or ""):
+        missing.append("lượt Bash không trả ct-spike-42: " + str(r2.get("text") or r2.get("error"))[:120])
+    return {"ok": ok, "hint": "; ".join(missing) or None, "mcp_servers": servers,
             "tool_listed": "mcp__claudeteam__ping_app" in (init.get("tools") or []),
             "app_calls": methods, "permission_for": perm_tools,
             "ping_turn": r1, "bash_turn": r2}
