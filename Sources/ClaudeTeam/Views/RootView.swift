@@ -179,8 +179,8 @@ struct ProjectSidebar: View {
                 .buttonStyle(.plain)
             }
             if app.project != nil && !app.projectChanges.isEmpty {
-                Section(isExpanded: $changesExpanded) {
-                    ForEach(app.projectChanges, id: \.path) { c in
+                Section {
+                    if changesExpanded { ForEach(app.projectChanges, id: \.path) { c in
                         Button { app.openChange(c) } label: {
                             HStack(spacing: 6) {
                                 Text(c.status)
@@ -195,18 +195,21 @@ struct ProjectSidebar: View {
                         .buttonStyle(.plain)
                         .help(c.path)
                     }
+                    }
                 } header: {
-                    Text("Changes (\(app.projectChanges.count))")
+                    SectionToggle(title: "Changes (\(app.projectChanges.count))", expanded: $changesExpanded)
                 }
             }
             if let p = app.project {
-                Section(isExpanded: $filesExpanded) {
+                Section {
+                    if filesExpanded {
                     FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true)) { url in
                         app.openFile(url)
                     }
                     .id(p.id)
+                    }
                 } header: {
-                    Text("Files")
+                    SectionToggle(title: "Files", expanded: $filesExpanded)
                 }
             }
         }
@@ -246,5 +249,28 @@ struct MessageScreen<Actions: View>: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Sidebar section header with an always-visible chevron (the system one only appears on hover, so people
+/// did not see that the section can be collapsed).
+struct SectionToggle: View {
+    let title: String
+    @Binding var expanded: Bool
+
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .frame(width: 10)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(expanded ? "Collapse" : "Expand")
     }
 }
