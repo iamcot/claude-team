@@ -156,37 +156,7 @@ struct ProjectSidebar: View {
         List {
             Section("Projects") {
                 ForEach(app.projectList) { p in
-                    Button {
-                        app.open(p)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "square.stack")
-                            Text(p.name).lineLimit(1)
-                            Spacer()
-                            if let n = app.needsYouByProject[p.id], n > 0 {
-                                Text("\(n)")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.orange))
-                                    .help("\(n) thread(s) need you")
-                            }
-                        }
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
-                        .contentShape(Rectangle())
-                        .background(RoundedRectangle(cornerRadius: 6)
-                            .fill(app.project?.id == p.id ? Color.secondary.opacity(0.18) : Color.clear))
-                    }
-                    .buttonStyle(.plain)
-                    .help(p.folder)
-                    .contextMenu {
-                        Button("Project Settings…") { app.settingsProject = p }
-                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.folder)]) }
-                        Divider()
-                        Button("Remove from ClaudeTeam…") { app.confirmRemoveProject(p) }
-                    }
+                    ProjectRow(app: app, project: p)
                 }
                 Button { app.chooseFolder() } label: {
                     Label("New project…", systemImage: "plus")
@@ -289,5 +259,60 @@ struct SectionToggle: View {
         }
         .buttonStyle(.plain)
         .help(expanded ? "Collapse" : "Expand")
+    }
+}
+
+/// Sidebar project row: click opens it; the ⋯ button (shown on hover and on the open project) and right-click
+/// give its actions, so they are discoverable without knowing about the context menu.
+struct ProjectRow: View {
+    @ObservedObject var app: AppModel
+    let project: Project
+    @State private var hovering = false
+
+    private var selected: Bool { app.project?.id == project.id }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "square.stack")
+            Text(project.name).lineLimit(1)
+            Spacer(minLength: 4)
+            if let n = app.needsYouByProject[project.id], n > 0 {
+                Text("\(n)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.orange))
+                    .help("\(n) thread(s) need you")
+            }
+            Menu {
+                actions
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 22, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.15)))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .opacity(hovering || selected ? 1 : 0)
+            .help("Project actions")
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .contentShape(Rectangle())
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.secondary.opacity(0.18) : Color.clear))
+        .onTapGesture { app.open(project) }
+        .onHover { hovering = $0 }
+        .help(project.folder)
+        .contextMenu { actions }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        Button("Project Settings…") { app.settingsProject = project }
+        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.folder)]) }
+        Divider()
+        Button("Remove from ClaudeTeam…") { app.confirmRemoveProject(project) }
     }
 }
