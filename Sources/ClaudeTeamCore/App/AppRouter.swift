@@ -9,9 +9,9 @@ public final class AppRouter: @unchecked Sendable {
     }
 
     public var dispatcher: AppDispatcher {
-        { [weak self] method, params, threadId in
-            guard let self else { return .failure(AppSocketError("app_unavailable")) }
-            return await self.handle(method: method, params: params, threadId: threadId)
+        // Giữ router mạnh: server giữ dispatcher, router không giữ server nên không có vòng tham chiếu.
+        { method, params, threadId in
+            await self.handle(method: method, params: params, threadId: threadId)
         }
     }
 
