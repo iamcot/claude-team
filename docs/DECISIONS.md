@@ -30,3 +30,4 @@
 
 - (2026-12-07) Event `result` có thể `subtype: "success"` nhưng `is_error: true` (ví dụ lỗi đăng nhập). Phải xét cả hai.
 - (2026-12-07, T03) Socket server/client dùng POSIX thuần, client đồng bộ (MCP là vòng đọc stdin tuần tự). Server nhận kết nối bằng `poll` 200 ms để `stop()` không cần đóng fd từ thread khác. Logic MCP nằm trong `ClaudeTeamCore/AppSocket/MCPServer.swift` (test được trong tiến trình), `claudeteam-mcp/main.swift` chỉ nối biến môi trường. Danh sách tool là tĩnh (`ClaudeTeamTools.all`), giống nhau cho mọi phiên để cache prefix; app kiểm quyền theo `thread_id` khi nhận lời gọi (`not_allowed_for_role`), method `tools.list` không còn dùng.
+- (2026-12-07, T04) Thời gian trong SQLite lưu `REAL` (epoch giây). Xoá project cascade sang threads/thread_events/permissions (`PRAGMA foreign_keys=ON`). `TranscriptLoader.find` tìm theo glob sessionId, không suy ra thư mục từ cwd (cwd dài >200 ký tự bị cắt + hash); `encodeCwd` chỉ để tham khảo.
