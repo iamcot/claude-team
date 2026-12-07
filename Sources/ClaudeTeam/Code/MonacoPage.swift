@@ -70,7 +70,16 @@ require(['vs/editor/editor.main'], function () {
     for (const f of (l.filenames || [])) extMap[f.toLowerCase()] = l.id;
   }
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
-  const theme = () => monaco.editor.setTheme(dark.matches ? 'vs-dark' : 'vs');
+  // Softer diff colours than Monaco's defaults (GitHub-like green/red tints).
+  monaco.editor.defineTheme('ct-light', { base: 'vs', inherit: true, rules: [], colors: {
+    'diffEditor.insertedLineBackground': '#2ea04312', 'diffEditor.insertedTextBackground': '#2ea04330',
+    'diffEditor.removedLineBackground': '#f8514912', 'diffEditor.removedTextBackground': '#f8514930',
+    'diffEditorGutter.insertedLineBackground': '#2ea04320', 'diffEditorGutter.removedLineBackground': '#f8514920' } });
+  monaco.editor.defineTheme('ct-dark', { base: 'vs-dark', inherit: true, rules: [], colors: {
+    'diffEditor.insertedLineBackground': '#2ea04318', 'diffEditor.insertedTextBackground': '#2ea04340',
+    'diffEditor.removedLineBackground': '#f8514918', 'diffEditor.removedTextBackground': '#f8514940',
+    'diffEditorGutter.insertedLineBackground': '#2ea04328', 'diffEditorGutter.removedLineBackground': '#f8514928' } });
+  const theme = () => monaco.editor.setTheme(dark.matches ? 'ct-dark' : 'ct-light');
   dark.addEventListener('change', theme); theme();
   const opts = { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false };
   editor = monaco.editor.create($('editor'), opts);
@@ -95,6 +104,9 @@ window.openPath = (p, diff = false) => {
   if (monacoRef) { diff ? loadChanges().then(() => openFile(p, true)) : openFile(p); }
   else window.__pendingOpen = [p, diff];
 };
+
+// New files (A, untracked ?) open as plain files: a diff against nothing is just one big green block.
+const isModified = (s) => s === 'M' || s === 'R';
 
 function language(path) {
   const name = path.split('/').pop().toLowerCase();
@@ -125,7 +137,7 @@ async function loadTree(el, path, depth = 0) {
           if (open && !loaded) { loaded = true; await loadTree(kids, e.path, depth + 1); }
         };
       } else {
-        row.onclick = () => openFile(e.path, lastChanges.some(c => c.path === e.path && c.status !== 'D'));
+        row.onclick = () => openFile(e.path, lastChanges.some(c => c.path === e.path && isModified(c.status)));
       }
     }
   } catch (err) { status(String(err.message || err)); }
@@ -148,7 +160,7 @@ async function loadChanges() {
       row.innerHTML = '<span class="st st-' + (c.status === '?' ? 'A' : c.status) + '">' + c.status + '</span>';
       row.appendChild(document.createTextNode(c.path));
       row.title = c.path;
-      row.onclick = () => openFile(c.path, c.status !== 'D', c.status === 'D');
+      row.onclick = () => openFile(c.path, isModified(c.status), c.status === 'D');
       el.appendChild(row);
     }
   } catch (err) { status(String(err.message || err)); }
@@ -187,7 +199,8 @@ function activate(tab) {
   $('diff').style.display = tab.diff ? 'block' : 'none';
   if (tab.diff) {
     if (!diffEditor) {
-      diffEditor = monacoRef.editor.createDiffEditor($('diff'), { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, originalEditable: false, renderSideBySide: true });
+      diffEditor = monacoRef.editor.createDiffEditor($('diff'), { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, originalEditable: false, renderSideBySide: true,
+        renderMarginRevertIcon: false, renderGutterMenu: false });
       diffEditor.getModifiedEditor().addCommand(window.__saveCmd, () => save());
     }
     diffEditor.setModel({ original: tab.original, modified: tab.model });

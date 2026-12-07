@@ -385,7 +385,8 @@ final class AppModel: ObservableObject {
         guard let p = project else { return }
         let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
         openCode(target)
-        codeOpenRequest = CodeOpenRequest(target: target, path: c.path, diff: true)
+        // New files open as plain files (a diff against nothing is one big green block); deleted ones as a diff.
+        codeOpenRequest = CodeOpenRequest(target: target, path: c.path, diff: ["M", "R", "D"].contains(c.status))
     }
 
     func closeFile(_ url: URL) {
