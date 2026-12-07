@@ -191,6 +191,24 @@ final class ThreadManagerTests: XCTestCase {
         m.stopAll()
     }
 
+    /// The user typing in the thread is not reported to the orchestrator; orchestrator messages are.
+    func testUserSteeringIsNotReported() async throws {
+        let m = try makeManager()
+        var reports = 0
+        m.onReport = { _, _, _ in reports += 1 }
+        let r = m.spawn(["title": "Look", "prompt": "Reply with exactly: one", "mode": "research"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        let first = await waitUntil { reports == 1 && m.existingSession(for: id)?.isBusy == false }
+        XCTAssertTrue(first)
+        m.existingSession(for: id)?.send("Reply with exactly: mine")
+        let answered = await waitUntil { m.existingSession(for: id)?.lastAssistantText == "mine" && m.thread(id)?.status == .reviewReady }
+        XCTAssertTrue(answered)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(reports, 1)
+        XCTAssertEqual(m.thread(id)?.lastSummary, "mine")
+        m.stopAll()
+    }
+
     func testQueueLimit() async throws {
         let m = try makeManager()
         m.maxRunning = 1

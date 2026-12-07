@@ -87,10 +87,13 @@ struct AssistantMessage: View {
                 }
             }
             if !item.streaming {
-                // Images the turn wrote, read or named: shown as thumbnails (click opens them).
-                let images = Attachments.images(text: item.text, toolCalls: item.toolCalls)
-                    .filter { FileManager.default.fileExists(atPath: $0) }
-                if !images.isEmpty { SentAttachments(paths: images, alignment: .leading) }
+                // Files the turn hands over: images as thumbnails (click opens them), other files as chips
+                // (click shows them in Finder).
+                let files = Attachments.shared(text: item.text, toolCalls: item.toolCalls) { p in
+                    var dir: ObjCBool = false
+                    return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && !dir.boolValue
+                }
+                if !files.isEmpty { SentAttachments(paths: files, alignment: .leading) }
             }
             if item.streaming && item.text.isEmpty && item.toolCalls.isEmpty {
                 ProgressView().controlSize(.small)

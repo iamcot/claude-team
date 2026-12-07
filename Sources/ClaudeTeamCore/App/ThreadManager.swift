@@ -36,6 +36,9 @@ public final class ThreadManager: ObservableObject {
     /// Status of the last `report` call of each thread during its current turn: the turn's final message is then
     /// not reported again (it is usually just "Reported to the orchestrator."), and a blocked thread stays needs_you.
     private var reportedThisTurn: [String: String] = [:]
+    /// Threads whose current turn was started by the orchestrator (task, message_thread, retry): only those turns are
+    /// reported back. A turn the user started by typing in the thread is answered there, not reported.
+    private var orchestratorTurn: Set<String> = []
 
     /// Sent by Retry (failed thread, or one interrupted when the app quit).
     public static let retryMessage = """
@@ -177,6 +180,7 @@ public final class ThreadManager: ObservableObject {
             return .success(["status": "queued", "note": "Added to the task; the thread has not started yet."])
         }
         guard let s = session(for: id) else { return .failure(AppSocketError("no session")) }
+        orchestratorTurn.insert(id)
         s.send(msg)
         return .success(["status": .string(thread(id)?.status.rawValue ?? "running")])
     }
@@ -225,6 +229,7 @@ public final class ThreadManager: ObservableObject {
             setStatus(id, .queued)
             return true
         }
+        orchestratorTurn.insert(id)
         s.send(Self.retryMessage)
         return true
     }
@@ -280,6 +285,7 @@ public final class ThreadManager: ObservableObject {
             guard let s = session(for: next.id) else { break }
             setStatus(next.id, .running)
             if next.sessionId == nil { awaitingFirstTurn.insert(next.id) }
+            orchestratorTurn.insert(next.id)
             s.send(prompt)
         }
     }
@@ -322,6 +328,7 @@ public final class ThreadManager: ObservableObject {
         let ok = r.isSuccess
         let firstTurn = awaitingFirstTurn.remove(id) != nil
         if ok, let reported = reportedThisTurn.removeValue(forKey: id) {
+            orchestratorTurn.remove(id)
             // Already reported during this turn: do not send the closing message as a second report.
             if !["blocked", "needs_decision"].contains(reported) { setStatus(id, .reviewReady) }
             armIdleStop(id)
@@ -329,8 +336,17 @@ public final class ThreadManager: ObservableObject {
             return
         }
         reportedThisTurn[id] = nil
+        guard orchestratorTurn.remove(id) != nil || !ok else {
+            // The user talked to the thread directly: update its status and summary, but do not report it.
+            setStatus(id, .reviewReady)
+            setSummary(id, Self.truncate(text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " "), 200))
+            armIdleStop(id)
+            schedule()
+            return
+        }
         if ok, firstTurn, shouldNudge(t, text: text) {
             nudged.insert(id)
+            orchestratorTurn.insert(id)
             sessions[id]?.send(Self.continueNudge)
             return
         }

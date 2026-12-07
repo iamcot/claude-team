@@ -89,6 +89,18 @@ extension Attachments {
         return out
     }
 
+    /// Files an assistant turn hands to the user: images it names, reads or writes, and other files it names or
+    /// writes. Existing regular files only (`exists`), at most `limit`.
+    public static func shared(text: String, toolCalls: [ToolCallItem], limit: Int = 8,
+                              exists: (String) -> Bool) -> [String] {
+        var out = images(text: text, toolCalls: toolCalls)
+        for p in paths(in: text) where !out.contains(p) { out.append(p) }
+        for c in toolCalls where ["Write", "Edit", "MultiEdit"].contains(c.name) && c.summary.hasPrefix("/") {
+            if !out.contains(c.summary) { out.append(c.summary) }
+        }
+        return Array(out.filter(exists).prefix(limit))
+    }
+
     /// Images an assistant turn points at: paths in its text and files it read or wrote.
     public static func images(text: String, toolCalls: [ToolCallItem]) -> [String] {
         var out = paths(in: text).filter(isImage)

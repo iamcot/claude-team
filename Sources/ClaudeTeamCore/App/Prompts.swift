@@ -67,6 +67,9 @@ public enum Prompts {
         }
         lines.append("If you are blocked or need a decision, call the report tool (status blocked or needs_decision) "
             + "and wait. Do not create threads or use subagents.")
+        lines.append("Messages starting with [from orchestrator] or [from app] come from the app; any other message is "
+            + "the user talking to you directly in this thread: answer the user, and do not report that exchange to "
+            + "the orchestrator (no report call) unless the user asks.")
         return lines.joined(separator: "\n")
     }
 }
