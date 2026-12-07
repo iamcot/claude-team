@@ -43,8 +43,9 @@ public struct ChatLog: Sendable {
         items.append(ChatItem(kind: .user, text: text, time: time))
     }
 
+    /// A thread report card. It does not end the assistant turn in progress: the report reaches claude only after
+    /// that turn (batched), so the streaming message above the card keeps growing instead of being cut in two.
     public mutating func appendReport(body: String, attributes: [String: String], time: Date = Date()) {
-        finishTurn()
         items.append(ChatItem(kind: .threadReport, text: body, time: time, attributes: attributes))
     }
 

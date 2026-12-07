@@ -20,6 +20,19 @@ public final class ThreadManager: ObservableObject {
     private var sessions: [String: ChatSession] = [:]
     /// First task of a queued thread, sent when it starts.
     private var pendingPrompts: [String: String] = [:]
+    /// Threads whose first turn (the task) has not finished yet.
+    private var awaitingFirstTurn: Set<String> = []
+    /// Threads already nudged once after an announcement-only first turn.
+    private var nudged: Set<String> = []
+
+    /// Sent to a work thread whose first turn ended with only a short message and no tool call
+    /// (e.g. "OK, let me write it now!"): that turn did not do the task, so it is not reported.
+    public static let continueNudge = """
+    [from app] Your turn ended without doing the task: you used no tools and only announced what you would do. \
+    There is no next turn unless you act now. Do the whole task in this turn, then end with your report.
+    """
+    /// Longest first-turn message that still counts as an announcement (longer text may be the actual work).
+    public static let announcementLimit = 600
 
     public static let reportLimit = 1500
 
@@ -196,6 +209,7 @@ public final class ThreadManager: ObservableObject {
             let prompt = pendingPrompts.removeValue(forKey: next.id) ?? ""
             guard let s = session(for: next.id) else { break }
             setStatus(next.id, .running)
+            awaitingFirstTurn.insert(next.id)
             s.send(prompt)
         }
     }
@@ -233,11 +247,24 @@ public final class ThreadManager: ObservableObject {
         guard let t = thread(id) else { return }
         if t.status == .done { return }
         let ok = r.isSuccess
+        let firstTurn = awaitingFirstTurn.remove(id) != nil
+        if ok, firstTurn, shouldNudge(t, text: text) {
+            nudged.insert(id)
+            sessions[id]?.send(Self.continueNudge)
+            return
+        }
         let body = ok ? text : (r.text.isEmpty ? "Turn ended with an error: \(r.subtype)" : r.text)
         setStatus(id, ok ? .reviewReady : .failed)
         setSummary(id, Self.truncate(body.replacingOccurrences(of: "\n", with: " "), 200))
         sendReport(thread(id) ?? t, status: ok ? "review_ready" : "failed", body: body)
         schedule()
+    }
+
+    /// First turn of a work thread that used no tool and wrote only a short message: an announcement, not the work.
+    private func shouldNudge(_ t: ChatThread, text: String) -> Bool {
+        guard t.mode == .code, !nudged.contains(t.id), t.status == .running else { return false }
+        let tools = sessions[t.id]?.items.last(where: { $0.kind == .assistant })?.toolCalls.count ?? 0
+        return tools == 0 && text.trimmingCharacters(in: .whitespacesAndNewlines).count < Self.announcementLimit
     }
 
     private func sendReport(_ t: ChatThread, status: String, body: String) {

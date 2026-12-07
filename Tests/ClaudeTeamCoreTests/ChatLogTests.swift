@@ -22,6 +22,20 @@ final class ChatLogTests: XCTestCase {
         XCTAssertEqual(log.items.count, 2)
     }
 
+    /// A thread report arriving mid-turn must not cut the streaming orchestrator message in two (nor duplicate it).
+    func testReportMidTurnKeepsAssistantMessageWhole() {
+        var log = ChatLog()
+        log.appendUser("go")
+        log.apply(.streamDelta(text: "Thread A is ", parentToolUseId: nil))
+        log.appendReport(body: "done", attributes: ["id": "a", "title": "A", "status": "review_ready"])
+        log.apply(.streamDelta(text: "working.", parentToolUseId: nil))
+        log.apply(ev(#"{"type":"assistant","message":{"content":[{"type":"text","text":"Thread A is working."}]}}"#))
+        log.apply(ev(#"{"type":"result","subtype":"success","is_error":false,"result":"Thread A is working."}"#))
+        XCTAssertEqual(log.items.map(\.kind), [.user, .assistant, .threadReport])
+        XCTAssertEqual(log.items[1].text, "Thread A is working.")
+        XCTAssertFalse(log.items[1].streaming)
+    }
+
     func testToolUseAndResultAndSecondMessage() {
         var log = ChatLog()
         log.appendUser("list")

@@ -41,7 +41,9 @@ public enum Prompts {
     public static func threadRole(mode: ThreadMode, title: String, branch: String?, cwd: String) -> String {
         var lines = [
             "Role: child thread \"\(title)\" of this project, started by the orchestrator. "
-                + "Do the task below yourself, completely, then stop. Your final message is sent to the orchestrator "
+                + "Do the task below yourself, completely, in this turn, then stop. Your turn ends when you stop calling tools "
+                + "and nobody prompts you again, so never end it with only an announcement such as \"I'll start now\": act right away. "
+                + "Your final message is sent to the orchestrator "
                 + "as your report: say briefly what you did, what changed (files created or edited, commits) and anything left open. "
                 + "The task may be any kind of work (documents, data, research, code); write the report in plain terms.",
             "Working directory: \(cwd).",

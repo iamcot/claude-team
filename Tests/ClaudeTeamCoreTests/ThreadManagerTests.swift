@@ -81,6 +81,36 @@ final class ThreadManagerTests: XCTestCase {
         m.stopAll()
     }
 
+    /// A work thread whose first turn is only a short announcement (no tool) is nudged once, and only the
+    /// turn after the nudge is reported.
+    func testAnnouncementOnlyFirstTurnIsNudgedNotReported() async throws {
+        let m = try makeManager()
+        var reports: [[String: String]] = []
+        m.onReport = { _, attrs, _ in reports.append(attrs) }
+        let r = m.spawn(["title": "Write poem", "prompt": "Reply with exactly: Sure,-starting-now!", "mode": "work"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        let ok = await waitUntil { m.thread(id)?.status == .reviewReady }
+        XCTAssertTrue(ok, "status: \(String(describing: m.thread(id)?.status))")
+        XCTAssertEqual(reports.count, 1)
+        let users = m.existingSession(for: id)?.items.filter { $0.kind == .user }.map(\.text) ?? []
+        XCTAssertEqual(users.count, 2)
+        XCTAssertTrue(users.last?.hasPrefix("[from app]") ?? false)
+        m.stopAll()
+    }
+
+    func testResearchThreadIsNotNudged() async throws {
+        let m = try makeManager()
+        var reports = 0
+        m.onReport = { _, _, _ in reports += 1 }
+        let r = m.spawn(["title": "Look", "prompt": "Reply with exactly: found", "mode": "research"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        let ok = await waitUntil { m.thread(id)?.status == .reviewReady }
+        XCTAssertTrue(ok)
+        XCTAssertEqual(reports, 1)
+        XCTAssertEqual(m.existingSession(for: id)?.items.filter { $0.kind == .user }.count, 1)
+        m.stopAll()
+    }
+
     func testQueueLimit() async throws {
         let m = try makeManager()
         m.maxRunning = 1

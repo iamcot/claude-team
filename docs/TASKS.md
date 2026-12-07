@@ -16,11 +16,11 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 - M2 (T06–T07): `spawn_thread` tạo thread con thật (một `claude` mỗi thread, worktree riêng nếu là git repo, tối đa 3 chạy cùng lúc); báo cáo về orchestrator thành thẻ có nút "Open thread"; tab Threads nhóm theo trạng thái, mở thread để chỉ đạo. Người dùng đã thấy thread chạy thật trên máy.
 - Sau test M2: thread không chỉ cho code (mode `work`/`research`, chạy được trong thư mục không phải git); Agent/Task bị tắt; gửi lại vai trò khi resume; các phiên nói với nhau bằng tiếng Anh; orchestrator gọi thread bằng tên; nền chat trắng, header thẳng hàng; mở thread thì chia đôi màn hình (kéo được).
 
-**Lỗi còn mở (làm trước M3)**
-- Thread kết thúc lượt đầu chỉ với câu "Được rồi, để tôi sáng tác ngay!" và câu đó bị gửi về làm báo cáo. Có thể cần chỉ báo cáo khi thread thật sự xong (tool `report` hoặc lượt có nội dung), hoặc nhắc thread làm hết việc trong một lượt.
-- Chữ của orchestrator bị cắt ngang khi báo cáo tới giữa lượt. Nghi `deliverReport` / `sendWhileBusy` chen vào lượt đang chạy; cần kiểm chứng.
+**Lỗi đã sửa trước M3 (chờ người dùng test)**
+- Thread kết thúc lượt đầu chỉ với câu "để tôi làm ngay" và câu đó bị gửi về làm báo cáo: thread `work` có lượt đầu không gọi tool nào và tin ngắn (<600 ký tự) thì app nhắc một lần ("[from app] … làm hết việc trong lượt này"), không báo cáo lượt đó; prompt thread dặn không kết thúc lượt bằng lời hứa.
+- Chữ orchestrator bị cắt ngang khi báo cáo tới giữa lượt: `ChatLog.appendReport` gọi `finishTurn()` nên tin đang stream bị chốt, phần sau sang bong bóng mới (có thể lặp chữ). Giờ thẻ báo cáo hiện ngay bên dưới, tin đang stream vẫn liền một khối; báo cáo vẫn gửi gộp cho claude sau `result`.
 
-**Chưa test trên máy:** chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` trong thư mục không phải git, test `ThreadManagerTests` trên CI.
+**Chưa test trên máy:** hai lỗi vừa sửa ở trên, chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` trong thư mục không phải git, test `ThreadManagerTests` trên CI.
 
 **Tiếp theo:** M3 (T08 vòng đời thread, T09 thông báo + Settings, T15 Monaco), rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
 
