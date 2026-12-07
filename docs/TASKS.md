@@ -10,32 +10,49 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 
 ## Tiến độ (cập nhật 2026-12-07)
 
-**Đã xong**
-- M0: spike giao thức trên Mac công ty, proxy giữ prompt cache (TTL 1h), khoảng 27k token dùng chung giữa các phiên.
-- M1 (T01–T05): cửa sổ orchestrator, thẻ duyệt quyền, chọn model, cây Files + mở file thành tab ở cột phải, `scripts/build-app.sh` cài `~/Applications/ClaudeTeam.app`. Người dùng đã test.
-- M2 (T06–T07): `spawn_thread` tạo thread con thật (một `claude` mỗi thread, worktree riêng nếu là git repo, tối đa 3 chạy cùng lúc); báo cáo về orchestrator thành thẻ có nút "Open thread"; tab Threads nhóm theo trạng thái, mở thread để chỉ đạo. Người dùng đã thấy thread chạy thật trên máy.
-- Sau test M2: thread không chỉ cho code (mode `work`/`research`, chạy được trong thư mục không phải git); Agent/Task bị tắt; gửi lại vai trò khi resume; các phiên nói với nhau bằng tiếng Anh; orchestrator gọi thread bằng tên; nền chat trắng, header thẳng hàng; mở thread thì chia đôi màn hình (kéo được).
+**Giai đoạn hiện tại: sửa lỗi và mở rộng.** Người dùng coi phần lõi của app là xong (quyết định 2026-12-07): không còn mốc M3+ nữa. Việc còn lại là một backlog xếp theo ưu tiên (bên dưới); mỗi mục là một thread riêng, vẫn push thẳng `main`, không chờ CI, dừng cho người dùng test sau mỗi mục hoặc nhóm mục nhỏ.
 
-**Lỗi đã sửa trước M3 (chờ người dùng test)**
-- Thread kết thúc lượt đầu chỉ với câu "để tôi làm ngay" và câu đó bị gửi về làm báo cáo: thread `work` có lượt đầu không gọi tool nào và tin ngắn (<600 ký tự) thì app nhắc một lần ("[from app] … làm hết việc trong lượt này"), không báo cáo lượt đó; prompt thread dặn không kết thúc lượt bằng lời hứa.
-- Chữ orchestrator bị cắt ngang khi báo cáo tới giữa lượt: `ChatLog.appendReport` gọi `finishTurn()` nên tin đang stream bị chốt, phần sau sang bong bóng mới (có thể lặp chữ). Giờ thẻ báo cáo hiện ngay bên dưới, tin đang stream vẫn liền một khối; báo cáo vẫn gửi gộp cho claude sau `result`.
+**Đã xong (mốc cũ, giữ để tra cứu)**
+- M0: spike giao thức trên Mac công ty, proxy giữ prompt cache (TTL 1h), ~27k token dùng chung giữa các phiên.
+- M1 (T01–T05): cửa sổ orchestrator, thẻ duyệt quyền, chọn model, cây Files + tab file, `scripts/build-app.sh`.
+- M2 (T06–T07): `spawn_thread` (worktree riêng, mode `work`/`research`, tối đa 3 thread cùng lúc), báo cáo về orchestrator thành thẻ, tab Threads theo trạng thái, chia đôi màn hình.
+- M3 (T08, T09, T15): chat thread ở cột phải, Done/Reopen/idle stop/khôi phục, thông báo macOS, Mở trong Terminal/VS Code, Settings, Monaco (xem/sửa/lưu/diff). Người dùng đã test.
+- M4 (T10, T11): nhiều project chạy song song, memory + instructions, handoff orchestrator, Project Settings.
+- M5 (T12, T13, T14): `scripts/release.sh` (ký, notarize, DMG), commit/push + xoá worktree, chi phí + cảnh báo cache, Settings → Diagnostics. Người dùng báo test xong 2026-12-08.
 
-**Chưa test trên máy:** hai lỗi vừa sửa ở trên, chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` trong thư mục không phải git, test `ThreadManagerTests` trên CI.
+**Chưa test trên máy:** hai lỗi đã sửa trước M3 (thread báo cáo sớm vì lượt đầu chỉ có lời hứa; chữ orchestrator bị cắt khi báo cáo tới giữa lượt), mục 1–2 dưới đây là việc xác nhận lại hai lỗi đó.
 
-- M3 (T08, T09, T15) và các sửa giao diện sau test: người dùng đã test 2026-12-07.
+## Backlog (ưu tiên giảm dần)
 
-**M4 đang làm**
-- T10 (chờ test): mỗi project một runtime (orchestrator + threads + memory + handoff) chạy song song, chuyển project không dừng project khác; badge số thread "needs you" ở sidebar; memory `~/.claudeteam/projects/<id>/memory/*.md` qua `memory_read`/`memory_write`; `instructions.md` + danh sách note nối vào vai trò orchestrator; handoff khi lượt cuối > 150k token đầu vào (Settings) hoặc tin đầu của ngày mới: xin tóm tắt `[SUMMARY_DONE]`, ghi `daily/YYYY-MM-DD.md`, mở phiên mới với `[handoff]` (tóm tắt + thread chưa done) rồi gửi tin của người dùng. Tab Context có mục Project memory và nút sửa instructions.
-- T11 (chờ test): chuột phải project ở sidebar → Project Settings… / Reveal in Finder / Remove from ClaudeTeam… (chỉ gỡ khỏi app, không xoá folder/worktree/note); sheet Project Settings: tên, model mặc định, giới hạn thread riêng, "Ask before work threads edit files", sửa instructions. Lưu theo project trong UserDefaults (`claudeteam.project.<id>.*`).
+Tag: **[Opus]** lõi khó (process, đồng thời, giao thức), **[Sonnet]** rõ đặc tả (UI, script, tài liệu). Mỗi mục: Bug / Việc mới, cỡ S/M/L.
 
-**M4, M5 (T12–T14): người dùng báo test xong 2026-12-08** (đã build DMG). Thứ tự đã làm: T13 → T14 → T12, T16 để sau.
-- T13 (chờ test): menu ⋯ của thread có worktree → "Commit & Push…" (hỏi message, gợi ý từ title; không có gì để commit thì chỉ push) và "Remove Worktree…" (chỉ khi done; cảnh báo và liệt kê file chưa commit; giữ nhánh). Chi phí: bảng `usage` (migration v3) mỗi lượt một dòng cho orchestrator và thread; số tiền ở header project (tổng) và header thread, tab Context mục Usage, Settings → Usage theo project. Cảnh báo cam "Cache n%" khi từ lượt thứ 3 của process, lượt cuối đọc cache < 50% (bỏ qua khi nghỉ > 5 phút hoặc lượt < 2k token).
-- T14 (chờ test): Settings → Diagnostics: "Check System" (claude --version, một lượt `claude -p` ngắn tuỳ chọn, git, claudeteam-mcp, socket, DB, quyền `~/.claudeteam`, project trong iCloud/Dropbox/OneDrive, Monaco), mỗi bước có cách sửa; "Create Diagnostic Bundle…" zip ra Desktop (kết quả, log, settings đã che bí mật). Log `~/.claudeteam/logs/app.log` xoay vòng 2 MB, chỉ sự kiện (start/fail/status), không nội dung chat.
-- T12 (chờ chạy thử): `scripts/release.sh` riêng (không đụng `build-app.sh`): universal arm64+x86_64, ký Developer ID với hardened runtime (entitlement Apple Events cho "Open in Terminal"), DMG, notarize bằng keychain profile `claudeteam-notary`, staple → `dist/ClaudeTeam-<version>.dmg`. Hướng dẫn `docs/RELEASE.md`, `docs/INSTALL.md` cho đồng nghiệp; workflow `release.yml` khi push tag `v*` (cần secret).
+| # | Loại | Model | Cỡ | Việc |
+| --- | --- | --- | --- | --- |
+| B1 | Bug | Opus | M | Xác nhận trên máy thật: chữ orchestrator không bị cắt/lặp khi báo cáo thread tới giữa lượt (sửa ở `ChatLog.appendReport`, chưa test). Nếu vẫn lỗi: kiểm `sendWhileBusy` vs `deliverReport`, thêm test bằng fake claude chen báo cáo giữa stream. |
+| B2 | Bug | Opus | M | Xác nhận: thread không gửi báo cáo sớm khi lượt đầu chỉ là lời hứa ("để tôi làm ngay"). Heuristic hiện tại (lượt đầu không tool + tin <600 ký tự → nhắc một lần) có thể sót; cân nhắc tín hiệu rõ hơn (thread phải gọi `report()` hoặc kết thúc có tool call). Cũng áp dụng cho thread `research`. |
+| F1 | Mới | Opus | M | **Context % và Compact thủ công** (đặc tả bên dưới). |
+| F2 | Mới | Sonnet | S | Kiểm tra chạy thật trên Mac: `scripts/release.sh` + notarize (T12 chưa chạy thử với tài khoản thật), sửa `docs/RELEASE.md` theo kết quả; thử workflow `release.yml` với tag `v0.x`. |
+| F3 | Mới | Opus | L | T16: LSP cho Monaco (TS/Node, Java; Settings bật/tắt từng server, nút Kiểm tra). Làm sau cùng vì ít người dùng non-dev cần. Đặc tả ở mục T16. |
+| F4 | Mới | Sonnet | S | Chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` ngoài git: ghi lại lỗi người dùng gặp khi dùng thật vào backlog này (mục trống, thêm khi có). |
 
-**Tiếp theo:** T16 (LSP). Trước đó: (T12 ký/DMG, T13 commit/push + chi phí, T14 chẩn đoán, T16 LSP), rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
+Thứ tự đề xuất: B1 → B2 → F1 → F2 → (lỗi mới phát sinh) → F3.
 
-## Bảng tóm tắt
+### F1 · Context % và nút Compact (đặc tả)
+
+Cơ chế đã kiểm tra trong tài liệu Claude Code (code.claude.com, trang Agent SDK "slash commands" và "headless"):
+- `/compact` chạy được trong `-p` stream-json: gửi tin người dùng có nội dung `/compact` (có thể kèm hướng dẫn, ví dụ `/compact keep the open thread list`). Cần phiên đã có hội thoại; nếu chưa đủ tin, kết quả `success` với chữ "Not enough messages to compact." và không có `compact_boundary`.
+- Khi compact xong (thủ công hay tự động) stream có event `{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"|"auto","pre_tokens":N}}`. Danh sách `slash_commands` trong `system/init` có `compact` và `context`.
+- Mặc định `claude -p` tự compact theo cửa sổ `auto` do Anthropic chỉnh theo model; muốn đổi thì đặt auto-compact window trong settings (không bắt buộc).
+- Chưa có tài liệu cho: event báo "sắp compact" (có issue xin thêm `compact_started`), nên UI chỉ hiện trạng thái "Compacting…" từ lúc app gửi `/compact`; với compact tự động thì chỉ biết sau khi có `compact_boundary`.
+
+Việc cần làm:
+1. Context %: tính từ `usage` của lượt assistant cuối (input + cache_read + cache_creation) chia cho cửa sổ context của model (lấy từ `modelUsage.contextWindow` trong `result` nếu có, không thì bảng cố định trong code theo tên model, 200k mặc định). Hiện thanh nhỏ "Context x%" ở header/thanh trạng thái của orchestrator và của từng thread; cam ≥70%, đỏ ≥90%.
+2. Nút Compact (menu ⋯ hoặc thanh Context): gửi `/compact` qua `SessionHost.send`, chặn khi phiên đang busy (xếp hàng sau `result`), hiện "Compacting…", khi có `compact_boundary` thì ghi một dòng "Compacted (was N tokens)" vào chat (dòng hệ thống, không phải bong bóng) và cập nhật % sau lượt kế tiếp. Không tính cost của lượt compact vào cảnh báo cache (cache sẽ miss ngay sau compact, bình thường).
+3. Quan hệ với handoff T10: handoff (tóm tắt + phiên mới) vẫn là cơ chế chính cho orchestrator khi vượt ngưỡng; Compact thủ công là lựa chọn nhanh hơn, giữ cùng session. Ngưỡng cảnh báo cam gợi ý "Compact" hoặc để handoff tự chạy. Ghi quyết định này vào `DECISIONS.md` khi làm.
+4. Spike nhỏ trước khi code (Sonnet, 15 phút, trong `spike/`): chạy 2 lượt rồi gửi `/compact` qua stream-json trên Mac công ty, in ra các event nhận được (xác nhận `compact_boundary`, có `result` riêng cho lượt compact hay không, proxy có chặn không). Có kết quả mới làm bước 1–3.
+5. Test lõi bằng fake claude: giả lập `compact_boundary`, kiểm hàng đợi khi busy.
+
+## Bảng tóm tắt (mốc cũ, đã xong, chỉ để tra cứu; việc đang làm xem Backlog ở trên)
 
 | ID | Mốc | Đợt | Model | Việc | Phụ thuộc |
 | --- | --- | --- | --- | --- | --- |
@@ -54,7 +71,7 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T13 | M5 | 1 | Sonnet | XONG (chờ test) · Nút commit/push, xoá worktree, chi phí và tỉ lệ cache hit | T10 |
 | T14 | M5 | 1 | Sonnet | XONG (chờ test) · Kiểm tra hệ thống + gói chẩn đoán | T10 |
 | T15 | M3 | 2 | Opus | XONG (chờ test) · Monaco trong WKWebView: cây file, xem/sửa/lưu, diff worktree | T08 |
-| T16 | M5 | 1 | Opus | LSP cho Monaco: language server local (TS/Node, Java…) nối qua app | T15 + người dùng test M3 |
+| T16 | backlog F3 | - | Opus | LSP cho Monaco: language server local (TS/Node, Java…) nối qua app | T15 + người dùng test M3 |
 
 Opus: T02, T05, T06, T08, T10, T15, T16 (7 task). Sonnet: 9 task.
 
