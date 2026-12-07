@@ -47,10 +47,16 @@ final class AppModel: ObservableObject {
     @Published var showInspector = true
     @Published var inspectorTab: InspectorTab = .threads
     @Published private(set) var openFiles: [URL] = []
+    /// Child threads of the current project.
+    @Published private(set) var threadManager: ThreadManager?
+    /// Thread opened in the right column (nil = thread list).
+    @Published var selectedThreadId: String?
 
     let broker: PermissionBroker
     private let router: AppRouter
     private let ruleBook: RuleBook
+    private let directory: ThreadDirectory
+    private var threadStore: ThreadStore?
     private var db: Database?
     private var projects: ProjectStore?
     private var permissions: PermissionStore?
@@ -62,20 +68,24 @@ final class AppModel: ObservableObject {
     init() {
         let book = RuleBook()
         ruleBook = book
+        let dir = ThreadDirectory()
+        directory = dir
         broker = PermissionBroker(
             rules: { threadId in
-                guard let pid = ThreadIdentity.projectId(ofOrchestrator: threadId) else { return [] }
+                guard let pid = dir.projectId(of: threadId) else { return [] }
                 return book.rules(projectId: pid)
             },
             saveRule: { threadId, rule in
-                guard let pid = ThreadIdentity.projectId(ofOrchestrator: threadId) else { return }
+                guard let pid = dir.projectId(of: threadId) else { return }
                 guard book.add(projectId: pid, rule: rule) else { return }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { AppModel.current?.persistRule(projectId: pid, rule: rule) }
                 }
             },
-            policy: { threadId, toolName in ThreadIdentity.rolePolicy(threadId: threadId, toolName: toolName) })
-        router = AppRouter(broker: broker)
+            policy: { threadId, toolName in dir.policy(threadId: threadId, toolName: toolName) })
+        router = AppRouter(broker: broker, threadTools: { method, params, threadId in
+            await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
+        })
         AppModel.current = self
 
         broker.onAsk = { ask in
@@ -100,6 +110,7 @@ final class AppModel: ObservableObject {
             let db = try openAppDatabase()
             self.db = db
             projects = ProjectStore(db: db)
+            threadStore = ThreadStore(db: db)
             permissions = PermissionStore(db: db)
         } catch {
             setupError = "Could not open ~/.claudeteam/app.db: \(error)"
@@ -160,6 +171,9 @@ final class AppModel: ObservableObject {
     func open(_ p: Project) {
         if session != nil && project?.id == p.id { return }
         session?.stop()
+        threadManager?.stopAll()
+        threadManager = nil
+        selectedThreadId = nil
         project = p
         openFiles = []
         inspectorTab = .threads
@@ -193,6 +207,20 @@ final class AppModel: ObservableObject {
         let tid = s.threadId
         s.onTurnAborted = { broker.cancelAll(threadId: tid) }
         session = s
+
+        if let store = threadStore {
+            let m = ThreadManager(project: p, store: store, directory: directory) { thread, model in
+                SessionFactory.child(ctx, project: p, thread: thread, model: model)
+            }
+            m.onReport = { [weak s] raw, attributes, body in
+                s?.deliverReport(raw: raw, attributes: attributes, body: body)
+            }
+            m.onSessionCreated = { child in
+                let cid = child.threadId
+                child.onTurnAborted = { broker.cancelAll(threadId: cid) }
+            }
+            threadManager = m
+        }
     }
 
     private func loadRules(projectId: String) {
@@ -259,6 +287,7 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         session?.stop()
+        threadManager?.stopAll()
         server?.stop()
     }
 
@@ -269,13 +298,38 @@ final class AppModel: ObservableObject {
     }
 
     private func show(_ ask: PermissionAsk) {
-        guard let s = session, s.threadId == ask.threadId else { return }
-        s.addPermission(ask)
+        if let s = session, s.threadId == ask.threadId {
+            s.addPermission(ask)
+        } else if let m = threadManager, let s = m.existingSession(for: ask.threadId) {
+            s.addPermission(ask)
+            m.permissionAsked(ask.threadId)
+        }
     }
 
     private func resolve(_ ask: PermissionAsk, _ outcome: PermissionOutcome) {
-        guard let s = session, s.threadId == ask.threadId else { return }
-        s.resolvePermission(id: ask.id, outcome: outcome)
+        if let s = session, s.threadId == ask.threadId {
+            s.resolvePermission(id: ask.id, outcome: outcome)
+        } else if let m = threadManager, let s = m.existingSession(for: ask.threadId) {
+            s.resolvePermission(id: ask.id, outcome: outcome)
+            m.permissionAnswered(ask.threadId)
+        }
+    }
+
+    // MARK: - Threads
+
+    fileprivate func handleThreadTool(_ method: String, _ params: JSONValue, _ threadId: String) -> Result<JSONValue, AppSocketError>? {
+        guard let m = threadManager, directory.projectId(of: threadId) == m.project.id else {
+            return [
+                "spawn_thread", "list_threads", "read_thread", "message_thread", "close_thread", "report",
+            ].contains(method) ? .failure(AppSocketError("This project is not open in the app.")) : nil
+        }
+        return m.handle(method: method, params: params, caller: threadId)
+    }
+
+    func openThread(_ id: String) {
+        inspectorTab = .threads
+        selectedThreadId = id
+        showInspector = true
     }
 
     private func persistRule(projectId: String, rule: ToolRule) {

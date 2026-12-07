@@ -27,6 +27,10 @@ public final class ChatSession: ObservableObject {
     public var onModelChange: ((String?) -> Void)?
     /// Lượt bị ngắt, đổi model hoặc process chết: app huỷ thẻ quyền đang chờ của thread.
     public var onTurnAborted: (() -> Void)?
+    /// A turn finished: the `result` event and the assistant text of that turn.
+    public var onResult: ((ResultEvent, String) -> Void)?
+    /// A message (user, orchestrator or report) was sent down to claude.
+    public var onDeliver: (() -> Void)?
 
     private var log: ChatLog
     private var host: SessionHost?
@@ -36,6 +40,8 @@ public final class ChatSession: ObservableObject {
     /// Tin cuối đã gửi xuống process mà chưa có `result`, để gửi lại nếu phải mở phiên mới vì resume hỏng.
     private var lastDelivered: String?
     private let makeConfig: (_ model: String?) -> SessionConfig
+    /// Thread reports that arrived while busy; sent together after the current turn.
+    private var pendingReports: [String] = []
 
     public init(threadId: String, sessionId: String?, model: String?, rolePrompt: String?,
                 history: [TranscriptEntry] = [], makeConfig: @escaping (_ model: String?) -> SessionConfig) {
@@ -89,6 +95,22 @@ public final class ChatSession: ObservableObject {
         deliver(trimmed)
     }
 
+    /// Sends a `[thread-report …]` (shown as a report card, not a user bubble). Busy → batched until the turn ends.
+    public func deliverReport(raw: String, attributes: [String: String], body: String) {
+        log.appendReport(body: body, attributes: attributes)
+        items = log.items
+        if isBusy || host?.state == .busy {
+            pendingReports.append(raw)
+        } else {
+            deliver(raw)
+        }
+    }
+
+    /// Text of the last assistant message.
+    public var lastAssistantText: String {
+        items.last(where: { $0.kind == .assistant })?.text ?? ""
+    }
+
     /// Bấm Dừng: ngắt lượt, bỏ tin đang xếp hàng, huỷ thẻ quyền đang chờ.
     public func interrupt() {
         guard let h = host, h.state.isRunning else { return }
@@ -140,6 +162,7 @@ public final class ChatSession: ObservableObject {
             needsRole = false
         }
         lastDelivered = text
+        onDeliver?()
         do {
             try h.send(NowStamp.prefix(payload))
         } catch {
@@ -173,6 +196,14 @@ public final class ChatSession: ObservableObject {
         }
         log.apply(ev)
         items = log.items
+        if case .result(let r) = ev {
+            onResult?(r, lastAssistantText)
+            if !pendingReports.isEmpty {
+                let batch = pendingReports.joined(separator: "\n\n")
+                pendingReports.removeAll()
+                deliver(batch)
+            }
+        }
     }
 
     private func handleState(_ s: SessionState, host hid: ObjectIdentifier) {

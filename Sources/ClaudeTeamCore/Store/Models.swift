@@ -45,17 +45,18 @@ public struct ChatThread: Equatable, Identifiable {
     public var updatedAt: Date
     public var resolvedAt: Date?
     public var lastSummary: String?
+    public var model: String?
 
     public init(id: String = UUID().uuidString, projectId: String, title: String,
                 mode: ThreadMode = .code, status: ThreadStatus = .queued,
                 sessionId: String? = nil, worktreePath: String? = nil, branch: String? = nil,
                 createdAt: Date = Date(), updatedAt: Date = Date(),
-                resolvedAt: Date? = nil, lastSummary: String? = nil) {
+                resolvedAt: Date? = nil, lastSummary: String? = nil, model: String? = nil) {
         self.id = id; self.projectId = projectId; self.title = title
         self.mode = mode; self.status = status; self.sessionId = sessionId
         self.worktreePath = worktreePath; self.branch = branch
         self.createdAt = createdAt; self.updatedAt = updatedAt
-        self.resolvedAt = resolvedAt; self.lastSummary = lastSummary
+        self.resolvedAt = resolvedAt; self.lastSummary = lastSummary; self.model = model
     }
 }
 

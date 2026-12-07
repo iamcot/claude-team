@@ -5,6 +5,7 @@ struct ChatView: View {
     @ObservedObject var session: ChatSession
     let placeholder: String
     let onDecide: (String, PermissionChoice) -> Void
+    var onOpenThread: ((String) -> Void)? = nil
     @State private var draft = ""
 
     var body: some View {
@@ -19,7 +20,7 @@ struct ChatView: View {
                                 .padding(.top, 40)
                         }
                         ForEach(session.items) { item in
-                            MessageRow(item: item, onDecide: onDecide)
+                            MessageRow(item: item, onDecide: onDecide, onOpenThread: onOpenThread)
                                 .id(item.id)
                         }
                         Color.clear.frame(height: 1).id(Self.bottomId)

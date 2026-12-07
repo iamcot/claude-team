@@ -113,6 +113,8 @@ public enum TranscriptLoader {
     private static func userEntry(text: String, timestamp: Date?) -> TranscriptEntry? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // Internal messages Claude Code writes as "user" (background task results, slash commands, reminders).
+        for tag in internalUserPrefixes where trimmed.hasPrefix(tag) { return nil }
 
         if trimmed.hasPrefix("[thread-report") {
             guard let close = trimmed.firstIndex(of: "]") else {
@@ -133,6 +135,11 @@ public enum TranscriptLoader {
     }
 
     /// Text của tin người dùng; `nil` nếu là tool_result hoặc không có text.
+    static let internalUserPrefixes = [
+        "<task-notification", "<local-command", "<command-name", "<command-message", "<system-reminder",
+        "<bash-input", "<bash-stdout", "<bash-stderr", "Caveat: The messages below",
+    ]
+
     private static func plainUserText(_ content: Any?) -> String? {
         if let s = content as? String { return s }
         guard let blocks = content as? [[String: Any]] else { return nil }

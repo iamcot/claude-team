@@ -17,8 +17,8 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T03 | M1 | 2 | Sonnet | Socket server + `claudeteam-mcp` bằng Swift | T01 |
 | T04 | M1 | 2 | Sonnet | SQLite store + `TranscriptLoader` | T01 |
 | T05 | M1 | 3 | Opus | Cửa sổ chat orchestrator + thẻ quyền, nối mọi phần M1 | T02, T03, T04 + báo cáo spike M0 |
-| T06 | M2 | 1 | Opus | `ThreadManager`: spawn_thread, worktree, báo cáo về orchestrator | T05 + người dùng test M1 |
-| T07 | M2 | 2 | Sonnet | Navigator thread theo trạng thái + thẻ báo cáo | T06 |
+| T06 | M2 | 1 | Opus | XONG · `ThreadManager`: spawn_thread, worktree, báo cáo về orchestrator | T05 + người dùng test M1 |
+| T07 | M2 | 2 | Sonnet | XONG · Navigator thread theo trạng thái + thẻ báo cáo | T06 |
 | T08 | M3 | 1 | Opus | Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
 | T09 | M3 | 1 | Sonnet | Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
 | T10 | M4 | 1 | Opus | Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |

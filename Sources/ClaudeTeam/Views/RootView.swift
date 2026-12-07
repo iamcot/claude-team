@@ -1,6 +1,12 @@
 import SwiftUI
 import ClaudeTeamCore
 
+/// Shared sizes so the center header and the right panel's tab bar line up.
+enum Chrome {
+    static let headerHeight: CGFloat = 44
+    static let contentBackground = Color(nsColor: .textBackgroundColor)
+}
+
 /// Three columns like Claude's project page on the web: projects | project chat | Threads / Context.
 struct RootView: View {
     @ObservedObject var app: AppModel
@@ -11,7 +17,8 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
         } detail: {
             center
-                .frame(minWidth: 440)
+                .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+                .background(Chrome.contentBackground)
                 .inspector(isPresented: $app.showInspector) {
                     InspectorView(app: app)
                         .inspectorColumnWidth(min: 280, ideal: 340, max: 720)
@@ -50,9 +57,9 @@ struct RootView: View {
             VStack(spacing: 0) {
                 ProjectHeader(app: app, project: p)
                 Divider()
-                ChatView(session: s, placeholder: "Ask a question or start a task…") { id, choice in
-                    app.decide(id, choice)
-                }
+                ChatView(session: s, placeholder: "Ask a question or start a task…",
+                         onDecide: { id, choice in app.decide(id, choice) },
+                         onOpenThread: { app.openThread($0) })
             }
             .id(s.threadId)
         }
@@ -85,7 +92,7 @@ struct ProjectHeader: View {
             Spacer()
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 10)
+        .frame(height: Chrome.headerHeight)
     }
 }
 

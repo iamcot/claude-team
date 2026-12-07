@@ -24,15 +24,17 @@ struct InspectorView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 8)
             }
+            .frame(height: Chrome.headerHeight)
             Divider()
             switch app.inspectorTab {
-            case .threads: ThreadsTab()
+            case .threads: ThreadsPanel(app: app)
             case .context: ContextTab(app: app)
             case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Chrome.contentBackground)
     }
 
     private func tabButton(_ tab: InspectorTab, _ title: String, _ icon: String) -> some View {
@@ -49,7 +51,19 @@ struct InspectorView: View {
     }
 }
 
-struct ThreadsTab: View {
+struct ThreadsPanel: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        if let m = app.threadManager {
+            ThreadsTab(manager: m, app: app)
+        } else {
+            EmptyThreads()
+        }
+    }
+}
+
+struct EmptyThreads: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "list.bullet.rectangle")
@@ -57,7 +71,7 @@ struct ThreadsTab: View {
                 .foregroundStyle(.tertiary)
             Text("No threads yet")
                 .font(.headline)
-            Text("The orchestrator will start a child thread for each task. Threads appear here, and open in this panel so you can steer them. (Coming in M2.)")
+            Text("Ask the orchestrator for a task. It starts a child thread for each task; threads appear here and open in this panel so you can steer them.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -65,6 +79,148 @@ struct ThreadsTab: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct ThreadsTab: View {
+    @ObservedObject var manager: ThreadManager
+    @ObservedObject var app: AppModel
+    @State private var showDone = false
+
+    private static let groups: [(String, [ThreadStatus])] = [
+        ("Needs you", [.needsYou]),
+        ("Running", [.running, .queued]),
+        ("Ready for review", [.reviewReady, .failed]),
+    ]
+
+    var body: some View {
+        if let id = app.selectedThreadId, let t = manager.thread(id), let s = manager.session(for: id) {
+            ThreadChat(thread: t, session: s, manager: manager, app: app)
+                .id(id)
+        } else if manager.threads.isEmpty {
+            EmptyThreads()
+        } else {
+            List {
+                ForEach(Self.groups, id: \.0) { name, statuses in
+                    let items = manager.threads.filter { statuses.contains($0.status) }.reversed()
+                    if !items.isEmpty {
+                        Section(name) {
+                            ForEach(Array(items)) { t in row(t) }
+                        }
+                    }
+                }
+                let done = manager.threads.filter { $0.status == .done }.reversed()
+                if !done.isEmpty {
+                    Section(isExpanded: $showDone) {
+                        ForEach(Array(done)) { t in row(t) }
+                    } header: {
+                        Text("Done (\(done.count))")
+                    }
+                }
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    private func row(_ t: ChatThread) -> some View {
+        Button { app.selectedThreadId = t.id } label: {
+            HStack(alignment: .top, spacing: 8) {
+                StatusDot(status: t.status).padding(.top, 4)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(t.mode == .code ? (t.branch ?? "code") : "research")
+                        if let m = t.model { Text("· \(m)") }
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    if let s = t.lastSummary, !s.isEmpty {
+                        Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 3)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct StatusDot: View {
+    let status: ThreadStatus
+
+    var body: some View {
+        switch status {
+        case .running: ProgressView().controlSize(.mini).frame(width: 10, height: 10)
+        case .queued: Image(systemName: "clock").font(.system(size: 9)).foregroundStyle(.secondary)
+        case .needsYou: Circle().fill(Color.orange).frame(width: 8, height: 8)
+        case .reviewReady: Circle().fill(Color.green).frame(width: 8, height: 8)
+        case .failed: Circle().fill(Color.red).frame(width: 8, height: 8)
+        case .done: Image(systemName: "checkmark").font(.system(size: 9)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A child thread opened in the right column: header (back, title, done) + its chat with its own input.
+struct ThreadChat: View {
+    let thread: ChatThread
+    @ObservedObject var session: ChatSession
+    @ObservedObject var manager: ThreadManager
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { app.selectedThreadId = nil } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(.plain)
+                    .help("Back to threads")
+                StatusDot(status: thread.status)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(thread.mode == .code ? (thread.branch ?? "code") : "research")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                if thread.status == .done {
+                    Button("Reopen") { manager.reopen(thread.id) }
+                        .controlSize(.small)
+                } else {
+                    Button { manager.markDone(thread.id) } label: { Image(systemName: "checkmark.circle") }
+                        .buttonStyle(.plain)
+                        .help("Mark done")
+                }
+                Menu {
+                    if let w = thread.worktreePath {
+                        Button("Reveal Worktree in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: w)])
+                        }
+                        Button("Open Worktree in VS Code") {
+                            if let u = URL(string: "vscode://file" + w) { NSWorkspace.shared.open(u) }
+                        }
+                    }
+                    if let sid = session.sessionId {
+                        Button("Copy Session ID") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(sid, forType: .string)
+                        }
+                    }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            Divider()
+            ChatView(session: session, placeholder: "Steer this thread…") { id, choice in
+                app.decide(id, choice)
+            }
+        }
     }
 }
 

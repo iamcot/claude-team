@@ -12,7 +12,7 @@ final class StoreTests: XCTestCase {
         let db = try makeDB()
         XCTAssertEqual(try db.schemaVersion(), Schema.migrations.count)
         try db.migrate(Schema.migrations)
-        XCTAssertEqual(try db.schemaVersion(), 1)
+        XCTAssertEqual(try db.schemaVersion(), Schema.migrations.count)
     }
 
     func testMigrationRollbackOnFailure() throws {

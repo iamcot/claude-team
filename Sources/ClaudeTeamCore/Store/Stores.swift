@@ -16,7 +16,8 @@ private func threadFrom(_ r: Row) -> ChatThread? {
     return ChatThread(id: id, projectId: pid, title: title, mode: mode, status: status,
                       sessionId: r.string("session_id"), worktreePath: r.string("worktree_path"),
                       branch: r.string("branch"), createdAt: c, updatedAt: u,
-                      resolvedAt: r.date("resolved_at"), lastSummary: r.string("last_summary"))
+                      resolvedAt: r.date("resolved_at"), lastSummary: r.string("last_summary"),
+                      model: r.string("model"))
 }
 
 /// CRUD bảng `projects`. Mỗi thao tác ghi đúng một hàng.
@@ -69,12 +70,12 @@ public final class ThreadStore {
     public func insert(_ t: ChatThread) throws {
         try db.execute("""
             INSERT INTO threads (id, project_id, title, mode, status, session_id, worktree_path, branch,
-                                 created_at, updated_at, resolved_at, last_summary)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 created_at, updated_at, resolved_at, last_summary, model)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [.text(t.id), .text(t.projectId), .text(t.title), .text(t.mode.rawValue),
                   .text(t.status.rawValue), .optText(t.sessionId), .optText(t.worktreePath),
                   .optText(t.branch), .optDate(t.createdAt), .optDate(t.updatedAt),
-                  .optDate(t.resolvedAt), .optText(t.lastSummary)])
+                  .optDate(t.resolvedAt), .optText(t.lastSummary), .optText(t.model)])
     }
 
     public func get(id: String) throws -> ChatThread? {
@@ -107,6 +108,11 @@ public final class ThreadStore {
     public func setWorktree(id: String, path: String?, branch: String?) throws {
         try db.execute("UPDATE threads SET worktree_path = ?, branch = ?, updated_at = ? WHERE id = ?",
                        [.optText(path), .optText(branch), .optDate(Date()), .text(id)])
+    }
+
+    public func setModel(id: String, model: String?) throws {
+        try db.execute("UPDATE threads SET model = ?, updated_at = ? WHERE id = ?",
+                       [.optText(model), .optDate(Date()), .text(id)])
     }
 
     public func setTitle(id: String, title: String) throws {

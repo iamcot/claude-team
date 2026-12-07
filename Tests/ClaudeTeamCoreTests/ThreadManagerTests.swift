@@ -1,0 +1,82 @@
+import XCTest
+@testable import ClaudeTeamCore
+
+/// ThreadManager với claude giả (không MCP): spawn tạo worktree, chạy, báo về orchestrator.
+@MainActor
+final class ThreadManagerTests: XCTestCase {
+    static let fixture = ChatSessionTests.fixture
+
+    var home: URL!
+    var repo: URL!
+
+    override func setUp() async throws {
+        home = FileManager.default.temporaryDirectory.appendingPathComponent("ctm-" + UUID().uuidString)
+        repo = home.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        for args in [["init", "-q", "-b", "main"], ["-c", "user.email=t@t", "-c", "user.name=t",
+                                                    "commit", "-q", "--allow-empty", "-m", "init"]] {
+            let r = Git.run(args, cwd: repo.path)
+            try XCTSkipUnless(r.ok, "git không chạy được: \(r.err)")
+        }
+    }
+
+    override func tearDown() async throws {
+        if let home { try? FileManager.default.removeItem(at: home) }
+    }
+
+    private func makeManager() throws -> ThreadManager {
+        let db = try Database(path: ":memory:")
+        try db.migrate(Schema.migrations)
+        let project = Project(id: "p1", name: "demo", folder: repo.path)
+        try ProjectStore(db: db).insert(project)
+        let homePath = home.path
+        return ThreadManager(project: project, store: ThreadStore(db: db), directory: ThreadDirectory()) { t, model in
+            var c = SessionConfig(executable: "/usr/bin/env", cwd: t.worktreePath ?? project.folder)
+            c.launchPrefix = ["python3", Self.fixture]
+            c.model = model
+            c.environment = ["HOME": homePath]
+            return c
+        }
+    }
+
+    private func waitUntil(_ timeout: TimeInterval = 15, _ cond: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if cond() { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return cond()
+    }
+
+    func testSlug() {
+        XCTAssertEqual(Git.slug("Sửa lỗi đăng nhập!"), "sua-loi-dang-nhap")
+        XCTAssertEqual(Git.slug("  --Hello   World--  "), "hello-world")
+    }
+
+    func testSpawnCodeThreadCreatesWorktreeAndReports() async throws {
+        let m = try makeManager()
+        var reports: [[String: String]] = []
+        m.onReport = { _, attrs, _ in reports.append(attrs) }
+        let r = m.spawn(["title": "Fix login", "prompt": "Reply with exactly: DONE-1", "mode": "code"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        let t = try XCTUnwrap(m.thread(id))
+        let wt = try XCTUnwrap(t.worktreePath)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wt))
+        XCTAssertTrue(t.branch?.hasPrefix("claude-team/fix-login-") ?? false)
+        let ok = await waitUntil { m.thread(id)?.status == .reviewReady }
+        XCTAssertTrue(ok, "status: \(String(describing: m.thread(id)?.status))")
+        XCTAssertEqual(reports.first?["id"], id)
+        m.markDone(id)
+        XCTAssertEqual(m.thread(id)?.status, .done)
+        m.stopAll()
+    }
+
+    func testQueueLimit() async throws {
+        let m = try makeManager()
+        m.maxRunning = 1
+        _ = m.spawn(["title": "A", "prompt": "SLOW 2", "mode": "research"])
+        _ = m.spawn(["title": "B", "prompt": "Reply with exactly: B", "mode": "research"])
+        XCTAssertEqual(m.threads.map(\.status), [.running, .queued])
+        m.stopAll()
+    }
+}

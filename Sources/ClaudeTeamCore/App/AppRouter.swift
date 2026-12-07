@@ -4,8 +4,14 @@ import Foundation
 public final class AppRouter: @unchecked Sendable {
     public let broker: PermissionBroker
 
-    public init(broker: PermissionBroker) {
+    /// Thread tools (spawn_thread, list_threads, report…), answered by the app on the main actor. nil result = not handled.
+    public typealias ThreadToolHandler = @Sendable (_ method: String, _ params: JSONValue, _ threadId: String) async
+        -> Result<JSONValue, AppSocketError>?
+    public var threadTools: ThreadToolHandler?
+
+    public init(broker: PermissionBroker, threadTools: ThreadToolHandler? = nil) {
         self.broker = broker
+        self.threadTools = threadTools
     }
 
     public var dispatcher: AppDispatcher {
@@ -35,8 +41,9 @@ public final class AppRouter: @unchecked Sendable {
             let result = await broker.ask(threadId: threadId, toolName: tool, input: params["input"] ?? .object([:]))
             return .success(result)
         default:
+            if let tools = threadTools, let r = await tools(method, params, threadId) { return r }
             if ClaudeTeamTools.names.contains(method) {
-                return .failure(AppSocketError("\(method) is not available in this version (M1). Tell the user what needs to be done."))
+                return .failure(AppSocketError("\(method) is not available in this version yet. Tell the user what needs to be done."))
             }
             return .failure(AppSocketError("unknown_method: \(method)"))
         }

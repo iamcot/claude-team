@@ -24,6 +24,8 @@ public enum SessionFactory {
         "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git branch:*)",
     ]
 
+    public static let disallowedTools = ["Agent", "Task"]
+
     public static func mcpConfigJSON(_ ctx: LaunchContext, threadId: String) -> String {
         let cfg: JSONValue = ["mcpServers": ["claudeteam": [
             "command": .string(ctx.mcpBinaryPath),
@@ -48,6 +50,22 @@ public enum SessionFactory {
         c.excludeDynamicSystemPromptSections = true
         c.promptCacheTTL = "1h"
         c.sendWhileBusy = true
+        // Same for every session (keeps the shared cache prefix): threads are real app threads, not subagents.
+        c.disallowedTools = disallowedTools
+        return c
+    }
+
+    /// Tools a child thread may use without asking (edits inside a code worktree are allowed by acceptEdits).
+    public static let childAllowedTools = [
+        "mcp__claudeteam", "Read", "Glob", "Grep",
+        "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git branch:*)",
+        "Bash(git add:*)", "Bash(git commit:*)",
+    ]
+
+    public static func child(_ ctx: LaunchContext, project: Project, thread: ChatThread, model: String?) -> SessionConfig {
+        var c = base(ctx, cwd: thread.worktreePath ?? project.folder, threadId: thread.id, model: model)
+        c.permissionMode = thread.mode == .code ? "acceptEdits" : "default"
+        c.allowedTools = thread.mode == .code ? childAllowedTools : orchestratorAllowedTools
         return c
     }
 

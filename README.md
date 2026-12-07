@@ -4,7 +4,15 @@
 
 App macOS điều phối nhiều phiên Claude Code local, giống "project" của Claude Code trên cloud: một thread orchestrator cho mỗi project, tự tạo thread con cho từng việc, thread con xong thì tự báo về, mở thread con bên cạnh để bàn thêm hoặc đánh dấu xong.
 
-Trạng thái: **M1 xong, chờ test trên máy thật**: một project, chat với orchestrator, thẻ duyệt quyền, đổi model. Thread con có ở M2.
+Trạng thái: **M2 xong, chờ test trên máy thật**: orchestrator tạo thread con thật (mỗi thread một `claude` trong git worktree), thread báo về, mở và chỉ đạo thread ở cột phải.
+
+## Test M2
+
+1. `scripts/build-app.sh`, mở một project là git repo.
+2. Nhờ orchestrator hai việc độc lập (ví dụ "thêm README cho thư mục X" và "tìm hiểu cách module Y hoạt động"). Nó phải gọi `spawn_thread`, không dùng subagent.
+3. Tab Threads hiện hai thread đang chạy; bấm vào để xem chat, gõ "Steer this thread…" để chỉ đạo.
+4. Xong lượt, thẻ "Report from thread …" hiện trong chat orchestrator, bấm "Open thread" để mở. Thread code có nhánh `claude-team/<slug>` trong `.claude-team/worktrees/`.
+5. Bấm ✓ để Mark done, Reopen để mở lại.
 
 ## Test M1
 

@@ -5,6 +5,7 @@ import ClaudeTeamCore
 struct MessageRow: View {
     let item: ChatItem
     let onDecide: (String, PermissionChoice) -> Void
+    var onOpenThread: ((String) -> Void)? = nil
 
     var body: some View {
         switch item.kind {
@@ -25,8 +26,14 @@ struct MessageRow: View {
                 PermissionCard(ask: ask, outcome: item.permissionOutcome, onDecide: onDecide)
             }
         case .threadReport:
-            NoticeBox(icon: "doc.text", title: "Report from thread \(item.attributes["title"] ?? "")",
-                      text: item.text, tint: .blue)
+            VStack(alignment: .leading, spacing: 4) {
+                NoticeBox(icon: "doc.text", title: "Report from thread \(item.attributes["title"] ?? "")",
+                          text: item.text, tint: .blue)
+                if let id = item.attributes["id"], let open = onOpenThread {
+                    Button("Open thread") { open(id) }
+                        .controlSize(.small)
+                }
+            }
         case .handoff:
             NoticeBox(icon: "arrow.triangle.2.circlepath", title: "Session handoff", text: item.text, tint: .purple)
         case .info:

@@ -88,7 +88,7 @@ final class PermissionTests: XCTestCase {
         let reportByOrch = await router.handle(method: "report", params: [:], threadId: orch)
         XCTAssertEqual(reportByOrch.failureMessage, "not_allowed_for_role")
         let notYet = await router.handle(method: "spawn_thread", params: [:], threadId: orch)
-        XCTAssertTrue(notYet.failureMessage?.contains("M1") ?? false)
+        XCTAssertTrue(notYet.failureMessage?.contains("not available") ?? false)
         let unknown = await router.handle(method: "nope", params: [:], threadId: orch)
         XCTAssertEqual(unknown.failureMessage, "unknown_method: nope")
     }

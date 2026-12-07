@@ -53,6 +53,10 @@ public enum Schema {
             )
             """,
         ],
+        // v2: model riêng của từng thread (spawn_thread(model:) hoặc badge đổi model).
+        [
+            "ALTER TABLE threads ADD COLUMN model TEXT",
+        ],
     ]
 
     /// Đường dẫn DB mặc định: `~/.claudeteam/app.db`.
