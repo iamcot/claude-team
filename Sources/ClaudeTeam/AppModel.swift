@@ -38,6 +38,7 @@ enum InspectorTab: Hashable {
 struct CodeOpenRequest: Equatable {
     let target: CodeTarget
     let path: String
+    var diff = false
     let token = UUID()
 }
 
@@ -65,6 +66,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var openCode: [CodeTarget] = []
     @Published private(set) var codeOpenRequest: CodeOpenRequest?
+    /// Changed files of the project folder (git), shown in the sidebar above Files.
+    @Published private(set) var projectChanges: [CodeWorkspace.Change] = []
+    private var changesTimer: Timer?
     /// Left column shown (the header leaves room for the window buttons when it is hidden).
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// Child threads of the current project.
@@ -223,6 +227,8 @@ final class AppModel: ObservableObject {
         project = p
         openFiles = []
         openCode = []
+        projectChanges = []
+        startChangesWatch(folder: p.folder)
         inspectorTab = .threads
         UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
         loadRules(projectId: p.id)
@@ -353,6 +359,33 @@ final class AppModel: ObservableObject {
         case .file(let url): closeFile(url)
         case .threads, .context: break
         }
+    }
+
+    /// Refresh `projectChanges` now and every 3 seconds (git runs off the main thread).
+    private func startChangesWatch(folder: String) {
+        changesTimer?.invalidate()
+        let refresh = { [weak self] in
+            DispatchQueue.global(qos: .utility).async {
+                let ws = CodeWorkspace(root: folder)
+                let changes = ws.diffBase(against: nil).map { ws.changes(base: $0) } ?? []
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.project?.folder == folder, self.projectChanges != changes else { return }
+                        self.projectChanges = changes
+                    }
+                }
+            }
+        }
+        refresh()
+        changesTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in refresh() }
+    }
+
+    /// Sidebar Changes row: open the file as a diff in the project's Code tab.
+    func openChange(_ c: CodeWorkspace.Change) {
+        guard let p = project else { return }
+        let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
+        openCode(target)
+        codeOpenRequest = CodeOpenRequest(target: target, path: c.path, diff: true)
     }
 
     func closeFile(_ url: URL) {

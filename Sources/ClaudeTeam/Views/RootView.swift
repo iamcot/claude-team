@@ -138,6 +138,16 @@ struct ProjectHeader: View {
 struct ProjectSidebar: View {
     @ObservedObject var app: AppModel
     @AppStorage("claudeteam.filesExpanded") private var filesExpanded = true
+    @AppStorage("claudeteam.changesExpanded") private var changesExpanded = true
+
+    static func changeColor(_ status: String) -> Color {
+        switch status {
+        case "M": return .orange
+        case "D": return .red
+        case "R": return .blue
+        default: return .green
+        }
+    }
 
     var body: some View {
         List {
@@ -166,6 +176,27 @@ struct ProjectSidebar: View {
                         .padding(.horizontal, 6)
                 }
                 .buttonStyle(.plain)
+            }
+            if app.project != nil && !app.projectChanges.isEmpty {
+                Section(isExpanded: $changesExpanded) {
+                    ForEach(app.projectChanges, id: \.path) { c in
+                        Button { app.openChange(c) } label: {
+                            HStack(spacing: 6) {
+                                Text(c.status)
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(Self.changeColor(c.status))
+                                    .frame(width: 12)
+                                Text((c.path as NSString).lastPathComponent).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(c.path)
+                    }
+                } header: {
+                    Text("Changes (\(app.projectChanges.count))")
+                }
             }
             if let p = app.project {
                 Section(isExpanded: $filesExpanded) {

@@ -56,7 +56,8 @@ const $ = (id) => document.getElementById(id);
 const status = (t) => { $('status').textContent = t || ''; };
 // ?tree=0: the project's own panel; the app sidebar already shows its files, so only Changes is listed here.
 const showTree = new URLSearchParams(location.search).get('tree') !== '0';
-const updateSide = () => { $('side').style.display = (showTree || lastChanges.length) ? 'block' : 'none'; };
+// Without the tree (project panel), changes are listed in the app sidebar, so the page has no side column.
+const updateSide = () => { $('side').style.display = showTree ? 'block' : 'none'; };
 let monacoRef, editor, diffEditor, tabs = [], active = null, extMap = {}, lastChanges = [], diffBase = null;
 
 const base = location.href.replace(/[^/]*$/, '');
@@ -83,14 +84,17 @@ require(['vs/editor/editor.main'], function () {
   $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
   $('refreshChanges').onclick = loadChanges;
   setInterval(watch, 2000);
-  if (window.__pendingOpen) { openFile(window.__pendingOpen); window.__pendingOpen = null; }
+  if (window.__pendingOpen) { const [p, d] = window.__pendingOpen; window.__pendingOpen = null; window.openPath(p, d); }
 });
 
 // ⌘W from the app: close the active editor tab. Returns false when there is none (the app closes the Code tab).
 window.closeActiveTab = () => { if (!active) return false; closeTab(active); return true; };
 
 // Called by the app when a file is clicked in the sidebar explorer.
-window.openPath = (p) => { if (monacoRef) openFile(p); else window.__pendingOpen = p; };
+window.openPath = (p, diff = false) => {
+  if (monacoRef) { diff ? loadChanges().then(() => openFile(p, true)) : openFile(p); }
+  else window.__pendingOpen = [p, diff];
+};
 
 function language(path) {
   const name = path.split('/').pop().toLowerCase();

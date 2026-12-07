@@ -130,17 +130,17 @@ struct MonacoView: NSViewRepresentable {
         }
         var loaded = false
         var lastToken: UUID?
-        var pendingPath: String?
+        var pending: (String, Bool)?
 
-        func open(_ path: String) {
-            guard loaded, let web else { pendingPath = path; return }
+        func open(_ path: String, diff: Bool) {
+            guard loaded, let web else { pending = (path, diff); return }
             let arg = JSONValue.string(path).compactString()
-            web.evaluateJavaScript("window.openPath(\(arg))", completionHandler: nil)
+            web.evaluateJavaScript("window.openPath(\(arg), \(diff))", completionHandler: nil)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
-            if let p = pendingPath { pendingPath = nil; open(p) }
+            if let next = pending { pending = nil; open(next.0, diff: next.1) }
         }
 
         func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
@@ -182,7 +182,7 @@ struct MonacoView: NSViewRepresentable {
     func updateNSView(_ web: WKWebView, context: Context) {
         guard let req = openRequest, req.token != context.coordinator.lastToken else { return }
         context.coordinator.lastToken = req.token
-        context.coordinator.open(req.path)
+        context.coordinator.open(req.path, diff: req.diff)
     }
 
     static func dismantleNSView(_ web: WKWebView, coordinator: Coordinator) {
