@@ -13,11 +13,13 @@ Kết quả: `dist/ClaudeTeam-<version>.dmg`, đã ký Developer ID, notarize v�
    ```
 2. **App-specific password** cho notarize: appleid.apple.com → Sign-In and Security → App-Specific Passwords.
 3. **Lưu thông tin notarize vào Keychain** (Team ID xem ở developer.apple.com → Membership):
+   Máy của CoT đã có sẵn profile `notarytool-cotlet` (tạo khi làm deskbuddy), script dùng tên này mặc định.
+   Máy khác thì tạo mới rồi chạy với `NOTARY_PROFILE=<tên>`:
    ```bash
    xcrun notarytool store-credentials claudeteam-notary \
      --apple-id <email> --team-id <TEAMID> --password <app-specific-password>
    ```
-   Không có bí mật nào nằm trong repo: script chỉ dùng tên profile `claudeteam-notary`.
+   Không có bí mật nào nằm trong repo: script chỉ dùng tên profile.
 
 ## Mỗi lần phát hành
 
@@ -37,7 +39,7 @@ Biến tuỳ chọn:
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `SIGN_ID` | chứng chỉ Developer ID đầu tiên | `"Developer ID Application: Tên (TEAMID)"` |
-| `NOTARY_PROFILE` | `claudeteam-notary` | profile đã lưu bằng `store-credentials` |
+| `NOTARY_PROFILE` | `notarytool-cotlet` | profile đã lưu bằng `store-credentials` |
 | `ARCHS` | `arm64 x86_64` | `arm64` để build nhanh hơn nếu cả team dùng Apple Silicon |
 | `VERSION` | theo `Version.swift` | ghi đè số phiên bản |
 | `SKIP_NOTARIZE=1` | | chỉ ký + DMG để thử (máy khác sẽ bị chặn) |

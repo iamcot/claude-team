@@ -8,7 +8,7 @@
 #        xcrun notarytool store-credentials claudeteam-notary --apple-id <email> --team-id <TEAMID> --password <app-specific-password>
 #
 # Chạy:
-#   scripts/release.sh                       # tự tìm chứng chỉ Developer ID, profile notarize "claudeteam-notary"
+#   scripts/release.sh                       # tự tìm chứng chỉ Developer ID, profile notarize "notarytool-cotlet"
 #   SIGN_ID="Developer ID Application: Tên (TEAMID)" NOTARY_PROFILE=claudeteam-notary scripts/release.sh
 #   SKIP_NOTARIZE=1 scripts/release.sh       # chỉ ký + DMG (thử nhanh, máy khác sẽ bị Gatekeeper chặn)
 #   ARCHS="arm64" scripts/release.sh         # chỉ Apple Silicon
@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 NAME=ClaudeTeam
-NOTARY_PROFILE=${NOTARY_PROFILE:-claudeteam-notary}
+NOTARY_PROFILE=${NOTARY_PROFILE:-notarytool-cotlet}
 ARCHS=${ARCHS:-"arm64 x86_64"}
 VERSION=${VERSION:-$(sed -n 's/.*version = "\(.*\)".*/\1/p' Sources/ClaudeTeamCore/Version.swift)}
 BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}

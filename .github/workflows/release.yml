@@ -38,6 +38,8 @@ jobs:
             --apple-id "${{ secrets.NOTARY_APPLE_ID }}" --team-id "${{ secrets.NOTARY_TEAM_ID }}" \
             --password "${{ secrets.NOTARY_PASSWORD }}" --keychain "$RUNNER_TEMP/release.keychain-db"
       - name: Build, sign, notarize
+        env:
+          NOTARY_PROFILE: claudeteam-notary
         run: scripts/release.sh
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
