@@ -1,7 +1,8 @@
+*.xcodeproj
+*.xcodeproj/xcuserdata/
 .DS_Store
 .build/
 .swiftpm/
-*.xcodeproj/xcuserdata/
 DerivedData/
 __pycache__/
 spike-report-*.json
