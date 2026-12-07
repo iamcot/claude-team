@@ -3,7 +3,10 @@ import ClaudeTeamCore
 
 /// Shared sizes so the center header and the right panel's tab bar line up.
 enum Chrome {
-    static let headerHeight: CGFloat = 44
+    /// Same height as a standard window toolbar, so the header sits level with the window buttons.
+    static let headerHeight: CGFloat = 40
+    /// Room for the window buttons when the sidebar is hidden.
+    static let windowButtonsWidth: CGFloat = 78
     static let contentBackground = Color(nsColor: .textBackgroundColor)
 }
 
@@ -12,21 +15,17 @@ struct RootView: View {
     @ObservedObject var app: AppModel
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $app.columnVisibility) {
             ProjectSidebar(app: app)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             SplitDetail(app: app) {
                 center
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Chrome.contentBackground)
             }
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { app.showInspector.toggle() } label: { Label("Threads", systemImage: "sidebar.right") }
-                    .help(app.showInspector ? "Hide the right panel" : "Show the right panel")
-            }
+            .ignoresSafeArea(.container, edges: .top)
         }
     }
 
@@ -93,8 +92,17 @@ struct ProjectHeader: View {
     @ObservedObject var app: AppModel
     let project: Project
 
+    private var sidebarHidden: Bool { app.columnVisibility == .detailOnly }
+
     var body: some View {
         HStack(spacing: 6) {
+            if sidebarHidden {
+                Button { app.columnVisibility = .all } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Show the sidebar")
+                    .padding(.trailing, 6)
+            }
             Image(systemName: "square.stack")
                 .foregroundStyle(.secondary)
             Menu {
@@ -114,8 +122,13 @@ struct ProjectHeader: View {
                 .lineLimit(1)
                 .fixedSize()
             Spacer()
+            Button { app.showInspector.toggle() } label: { Image(systemName: "sidebar.right") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(app.showInspector ? "Hide the right panel" : "Show the right panel")
         }
-        .padding(.horizontal, 20)
+        .padding(.leading, sidebarHidden ? Chrome.windowButtonsWidth : 20)
+        .padding(.trailing, 14)
         .frame(height: Chrome.headerHeight)
     }
 }

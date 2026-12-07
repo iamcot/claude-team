@@ -95,8 +95,25 @@ struct MonacoView: NSViewRepresentable {
     /// Project folder the worktree forked from (diff base); nil for the project itself (diff against HEAD).
     let diffAgainst: String?
     let vsDir: URL
+    var openRequest: CodeOpenRequest? = nil
 
-    final class Coordinator: NSObject, WKUIDelegate {
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
+        weak var web: WKWebView?
+        var loaded = false
+        var lastToken: UUID?
+        var pendingPath: String?
+
+        func open(_ path: String) {
+            guard loaded, let web else { pendingPath = path; return }
+            let arg = JSONValue.string(path).compactString()
+            web.evaluateJavaScript("window.openPath(\(arg))", completionHandler: nil)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loaded = true
+            if let p = pendingPath { pendingPath = nil; open(p) }
+        }
+
         func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                      initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
             let alert = NSAlert()
@@ -124,12 +141,18 @@ struct MonacoView: NSViewRepresentable {
             CodeBridgeHandler(bridge: CodeBridge(root: root, diffAgainst: diffAgainst)), contentWorld: .page, name: "bridge")
         let web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = context.coordinator
+        web.navigationDelegate = context.coordinator
+        context.coordinator.web = web
         web.setValue(false, forKey: "drawsBackground")
         web.load(URLRequest(url: URL(string: "\(MonacoSchemeHandler.scheme)://app/index.html")!))
         return web
     }
 
-    func updateNSView(_ web: WKWebView, context: Context) {}
+    func updateNSView(_ web: WKWebView, context: Context) {
+        guard let req = openRequest, req.token != context.coordinator.lastToken else { return }
+        context.coordinator.lastToken = req.token
+        context.coordinator.open(req.path)
+    }
 
     static func dismantleNSView(_ web: WKWebView, coordinator: Coordinator) {
         web.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -139,10 +162,11 @@ struct MonacoView: NSViewRepresentable {
 /// Tab content: Monaco when its files are installed, otherwise how to install them.
 struct CodePanel: View {
     let target: CodeTarget
+    var openRequest: CodeOpenRequest? = nil
 
     var body: some View {
         if let vs = MonacoAssets.directory {
-            MonacoView(root: target.root, diffAgainst: target.diffAgainst, vsDir: vs)
+            MonacoView(root: target.root, diffAgainst: target.diffAgainst, vsDir: vs, openRequest: openRequest)
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 28)).foregroundStyle(.secondary)

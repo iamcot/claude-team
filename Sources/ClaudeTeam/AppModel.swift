@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Foundation
 import ClaudeTeamCore
 
@@ -33,6 +34,13 @@ enum InspectorTab: Hashable {
     case code(CodeTarget)
 }
 
+/// Ask a code panel to open a file (sidebar explorer click). `token` makes each click a new request.
+struct CodeOpenRequest: Equatable {
+    let target: CodeTarget
+    let path: String
+    let token = UUID()
+}
+
 /// A Monaco code panel: a folder, and for a thread's worktree the project folder it forked from (diff base).
 struct CodeTarget: Hashable {
     let root: String
@@ -56,6 +64,9 @@ final class AppModel: ObservableObject {
     @Published var inspectorTab: InspectorTab = .threads
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var openCode: [CodeTarget] = []
+    @Published private(set) var codeOpenRequest: CodeOpenRequest?
+    /// Left column shown (the header leaves room for the window buttons when it is hidden).
+    @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// Child threads of the current project.
     @Published private(set) var threadManager: ThreadManager?
     /// Thread opened in the right column (nil = thread list).
@@ -276,6 +287,17 @@ final class AppModel: ObservableObject {
 
     /// Open a file from the explorer in a tab of the right column.
     func openFile(_ url: URL) {
+        // With Monaco installed, files open in the project's Code tab (syntax colours, editing).
+        if MonacoAssets.directory != nil, let p = project {
+            let root = URL(fileURLWithPath: p.folder).standardizedFileURL.path
+            let path = url.standardizedFileURL.path
+            if path.hasPrefix(root + "/") {
+                let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
+                openCode(target)
+                codeOpenRequest = CodeOpenRequest(target: target, path: String(path.dropFirst(root.count + 1)))
+                return
+            }
+        }
         if !openFiles.contains(url) { openFiles.append(url) }
         inspectorTab = .file(url)
         showInspector = true

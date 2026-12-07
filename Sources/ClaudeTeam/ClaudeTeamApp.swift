@@ -22,8 +22,11 @@ struct ClaudeTeamApp: App {
                     app.shutdown()
                 }
         }
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        // No toolbar: our own headers start at the top of the window, so the center header and the right panel's
+        // tab bar share one line, and the sidebar starts under the window buttons.
+        .windowStyle(.hiddenTitleBar)
         .commands {
+            SidebarCommands()
             CommandGroup(after: .newItem) {
                 Button("Open Project Folder…") { app.chooseFolder() }
                     .keyboardShortcut("o", modifiers: [.command])

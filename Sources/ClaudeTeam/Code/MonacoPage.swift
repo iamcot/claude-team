@@ -79,7 +79,11 @@ require(['vs/editor/editor.main'], function () {
   $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
   $('refreshChanges').onclick = loadChanges;
   setInterval(watch, 2000);
+  if (window.__pendingOpen) { openFile(window.__pendingOpen); window.__pendingOpen = null; }
 });
+
+// Called by the app when a file is clicked in the sidebar explorer.
+window.openPath = (p) => { if (monacoRef) openFile(p); else window.__pendingOpen = p; };
 
 function language(path) {
   const name = path.split('/').pop().toLowerCase();

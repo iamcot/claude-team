@@ -48,7 +48,7 @@ struct InspectorView: View {
                 // Code panels stay alive while another tab is shown, so unsaved edits are not lost.
                 ForEach(app.openCode, id: \.self) { target in
                     let shown = app.inspectorTab == .code(target)
-                    CodePanel(target: target)
+                    CodePanel(target: target, openRequest: app.codeOpenRequest?.target == target ? app.codeOpenRequest : nil)
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                 }
