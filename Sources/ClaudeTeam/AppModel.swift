@@ -250,11 +250,14 @@ final class AppModel: ObservableObject {
         alert.informativeText = "Its orchestrator and threads stop and disappear from the app. The folder, worktrees, branches and notes stay on disk."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { removeProject(p.id) }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        // After the menu that opened the alert has closed: removing its row while it is still tracking can crash.
+        DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.current?.removeProject(p.id) } }
     }
 
     /// Removes the project from the app only: its folder, worktrees, branches and notes stay on disk.
     func removeProject(_ id: String) {
+        DiagLog.shared.log("remove project \(id)")
         if let rt = runtimes.removeValue(forKey: id) {
             rt.session.stop()
             rt.threads.stopAll()

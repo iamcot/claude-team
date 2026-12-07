@@ -84,7 +84,12 @@ struct ProjectSettingsView: View {
         .frame(width: 520, height: 600)
         .onAppear(perform: load)
         .confirmationDialog("Remove “\(project.name)” from ClaudeTeam?", isPresented: $confirmRemove) {
-            Button("Remove", role: .destructive) { dismiss(); app.removeProject(project.id) }
+            Button("Remove", role: .destructive) {
+                let id = project.id
+                dismiss()
+                // After the sheet has gone (it still shows this project while closing).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { app.removeProject(id) } }
+            }
         } message: {
             Text("Its orchestrator and threads stop and disappear from the app. The folder, worktrees, branches and notes stay on disk.")
         }
