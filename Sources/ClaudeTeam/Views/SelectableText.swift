@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ClaudeTeamCore
 
 /// Chữ chọn được để copy, dùng NSTextView chỉ đọc thay cho SwiftUI `.textSelection`
 /// (bài học deskbuddy: `.textSelection` trong ScrollView chat làm chữ nhấp nháy, có lúc mất chữ).
