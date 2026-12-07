@@ -32,6 +32,9 @@ public struct SessionConfig: Sendable {
     public var effort: String?
     public var includePartialMessages = true
     public var replayUserMessages = true
+    /// true: tin gửi lúc đang bận được ghi xuống stdin ngay (claude chèn vào lượt đang chạy, như gõ trong CLI).
+    /// false: giữ lại, gửi sau event `result`.
+    public var sendWhileBusy = false
     public var extraArguments: [String] = []
     /// Biến môi trường thêm (đè lên env của app).
     public var environment: [String: String] = [:]

@@ -95,7 +95,7 @@ public final class SessionHost: @unchecked Sendable {
         }
     }
 
-    /// Gửi một tin người dùng. Idle thì gửi ngay; đang bận thì xếp hàng.
+    /// Gửi một tin người dùng. Idle thì gửi ngay; đang bận thì gửi ngay nếu `sendWhileBusy`, không thì xếp hàng.
     public func send(_ text: String) throws {
         let line = Self.userMessageLine(text)
         try queue.sync {
@@ -103,6 +103,9 @@ public final class SessionHost: @unchecked Sendable {
             case .idle:
                 try _write(line)
                 _setState(.busy)
+            case .busy where config.sendWhileBusy:
+                // Gửi ngay giữa lượt (như CLI): claude tự chèn tin vào lượt đang chạy.
+                try _write(line)
             case .busy, .starting:
                 pending.append(line)
             default:

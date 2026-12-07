@@ -27,6 +27,11 @@ final class RuleBook: @unchecked Sendable {
     }
 }
 
+enum InspectorTab: Hashable {
+    case threads, context
+    case file(URL)
+}
+
 /// Trạng thái app ở M1: một project, một orchestrator.
 @MainActor
 final class AppModel: ObservableObject {
@@ -38,6 +43,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var projectList: [Project] = []
     /// "Always allow" rules of the current project (Context tab).
     @Published private(set) var rules: [ToolRule] = []
+    /// Right column.
+    @Published var showInspector = true
+    @Published var inspectorTab: InspectorTab = .threads
+    @Published private(set) var openFiles: [URL] = []
 
     let broker: PermissionBroker
     private let router: AppRouter
@@ -152,6 +161,8 @@ final class AppModel: ObservableObject {
         if session != nil && project?.id == p.id { return }
         session?.stop()
         project = p
+        openFiles = []
+        inspectorTab = .threads
         UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
         loadRules(projectId: p.id)
 
@@ -196,6 +207,20 @@ final class AppModel: ObservableObject {
         guard let pid = project?.id else { return }
         try? permissions?.remove(projectId: pid, toolPattern: rule.pattern)
         loadRules(projectId: pid)
+    }
+
+    /// Open a file from the explorer in a tab of the right column.
+    func openFile(_ url: URL) {
+        if !openFiles.contains(url) { openFiles.append(url) }
+        inspectorTab = .file(url)
+        showInspector = true
+    }
+
+    func closeFile(_ url: URL) {
+        openFiles.removeAll { $0 == url }
+        if inspectorTab == .file(url) {
+            inspectorTab = openFiles.last.map { .file($0) } ?? .threads
+        }
     }
 
     func revealInFinder() {

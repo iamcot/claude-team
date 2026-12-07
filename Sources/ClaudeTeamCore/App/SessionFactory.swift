@@ -47,6 +47,7 @@ public enum SessionFactory {
         c.appendSystemPrompt = Prompts.team
         c.excludeDynamicSystemPromptSections = true
         c.promptCacheTTL = "1h"
+        c.sendWhileBusy = true
         return c
     }
 

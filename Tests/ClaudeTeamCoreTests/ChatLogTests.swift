@@ -81,3 +81,22 @@ final class ChatLogTests: XCTestCase {
         XCTAssertEqual(ToolSummary.summarize(name: "Bash", input: ["command": "a\nb"]), "a ⏎ b")
     }
 }
+
+final class FileTreeTests: XCTestCase {
+    func testChildrenAndRead() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ft-\(UUID().uuidString)")
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir.appendingPathComponent("src"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: dir.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: dir.appendingPathComponent("node_modules"), withIntermediateDirectories: true)
+        try "b".write(to: dir.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
+        try "a".write(to: dir.appendingPathComponent("A.md"), atomically: true, encoding: .utf8)
+        try Data([0x00, 0x01]).write(to: dir.appendingPathComponent("bin.dat"))
+        defer { try? fm.removeItem(at: dir) }
+
+        XCTAssertEqual(FileTree.children(of: dir).map(\.name), ["src", "A.md", "b.txt", "bin.dat"])
+        XCTAssertEqual(FileTree.read(dir.appendingPathComponent("b.txt")), .text("b"))
+        XCTAssertEqual(FileTree.read(dir.appendingPathComponent("bin.dat")), .binary)
+        XCTAssertEqual(FileTree.read(dir.appendingPathComponent("b.txt"), limit: 0), .tooLarge(bytes: 1))
+    }
+}

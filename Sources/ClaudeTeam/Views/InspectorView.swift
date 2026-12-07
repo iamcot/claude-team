@@ -4,38 +4,48 @@ import ClaudeTeamCore
 /// Right column: Threads (child threads, opened inline in M2/M3) and Context (project facts, usage, rules).
 struct InspectorView: View {
     @ObservedObject var app: AppModel
-    @State private var tab: Tab = .threads
-
-    enum Tab: String, CaseIterable, Identifiable {
-        case threads = "Threads", context = "Context"
-        var id: String { rawValue }
-        var icon: String { self == .threads ? "list.bullet.rectangle" : "book" }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                ForEach(Tab.allCases) { t in
-                    Button { tab = t } label: {
-                        Label(t.rawValue, systemImage: t.icon)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 7)
-                                .fill(tab == t ? Color.secondary.opacity(0.15) : Color.clear))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    tabButton(.threads, "Threads", "list.bullet.rectangle")
+                    tabButton(.context, "Context", "book")
+                    ForEach(app.openFiles, id: \.self) { url in
+                        HStack(spacing: 4) {
+                            tabButton(.file(url), url.lastPathComponent, "doc.text")
+                            Button { app.closeFile(url) } label: {
+                                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("Close tab")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(tab == t ? .primary : .secondary)
                 }
-                Spacer()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
             Divider()
-            switch tab {
+            switch app.inspectorTab {
             case .threads: ThreadsTab()
             case .context: ContextTab(app: app)
+            case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
             }
         }
+    }
+
+    private func tabButton(_ tab: InspectorTab, _ title: String, _ icon: String) -> some View {
+        let selected = app.inspectorTab == tab
+        return Button { app.inspectorTab = tab } label: {
+            Label(title, systemImage: icon)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.secondary.opacity(0.15) : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(selected ? .primary : .secondary)
     }
 }
 

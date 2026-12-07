@@ -4,7 +4,6 @@ import ClaudeTeamCore
 /// Three columns like Claude's project page on the web: projects | project chat | Threads / Context.
 struct RootView: View {
     @ObservedObject var app: AppModel
-    @State private var showInspector = true
 
     var body: some View {
         NavigationSplitView {
@@ -13,15 +12,15 @@ struct RootView: View {
         } detail: {
             center
                 .frame(minWidth: 440)
-                .inspector(isPresented: $showInspector) {
+                .inspector(isPresented: $app.showInspector) {
                     InspectorView(app: app)
                         .inspectorColumnWidth(min: 280, ideal: 340, max: 720)
                 }
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { showInspector.toggle() } label: { Label("Threads", systemImage: "sidebar.right") }
-                    .help(showInspector ? "Hide threads panel" : "Show threads panel")
+                Button { app.showInspector.toggle() } label: { Label("Threads", systemImage: "sidebar.right") }
+                    .help(app.showInspector ? "Hide the right panel" : "Show the right panel")
             }
         }
     }
@@ -92,6 +91,7 @@ struct ProjectHeader: View {
 
 struct ProjectSidebar: View {
     @ObservedObject var app: AppModel
+    @AppStorage("claudeteam.filesExpanded") private var filesExpanded = true
 
     var body: some View {
         List {
@@ -120,6 +120,16 @@ struct ProjectSidebar: View {
                         .padding(.horizontal, 6)
                 }
                 .buttonStyle(.plain)
+            }
+            if let p = app.project {
+                Section(isExpanded: $filesExpanded) {
+                    FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true)) { url in
+                        app.openFile(url)
+                    }
+                    .id(p.id)
+                } header: {
+                    Text("Files")
+                }
             }
         }
         .listStyle(.sidebar)

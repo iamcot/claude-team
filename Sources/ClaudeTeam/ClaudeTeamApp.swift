@@ -22,6 +22,7 @@ struct ClaudeTeamApp: App {
                     app.shutdown()
                 }
         }
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Open Project Folder…") { app.chooseFolder() }

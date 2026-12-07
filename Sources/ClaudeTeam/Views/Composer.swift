@@ -50,7 +50,7 @@ struct Composer: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
-                .help(busy ? "Queue this message (sent after the current turn)" : "Send (Enter)")
+                .help(busy ? "Send now; Claude reads it during the current turn" : "Send (Enter)")
             }
         }
         .padding(.leading, 10)
