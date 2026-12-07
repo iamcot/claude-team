@@ -1,0 +1,277 @@
+import Foundation
+
+/// The code panel page, served as ctmonaco://app/index.html. Monaco (AMD build) loads from ctmonaco://app/vs/.
+/// Talks to Swift through `webkit.messageHandlers.bridge.postMessage({op, args})`, which returns a promise
+/// resolving to a JSON string (see `CodeBridge`).
+enum MonacoPage {
+    static let html = #"""
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --side:#f6f6f6; --line:#e2e2e2; --muted:#777; --sel:rgba(0,120,255,.13); --warn:#b26b00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1e1e1e; --side:#252526; --line:#333; --muted:#999; --sel:rgba(0,120,255,.3); --warn:#e0a040; } }
+  html, body { margin:0; height:100%; background:var(--bg); font:12px -apple-system, system-ui, sans-serif; overflow:hidden; }
+  #app { display:flex; height:100%; }
+  #side { width:220px; min-width:140px; background:var(--side); border-right:1px solid var(--line); overflow:auto; resize:horizontal; }
+  #main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #tabs { display:flex; overflow-x:auto; border-bottom:1px solid var(--line); min-height:30px; }
+  .tab { display:flex; align-items:center; gap:6px; padding:0 10px; border-right:1px solid var(--line); cursor:default; white-space:nowrap; color:var(--muted); }
+  .tab.active { background:var(--bg); color:inherit; box-shadow:inset 0 -2px 0 #0a84ff; }
+  .tab .x { opacity:.6; } .tab .x:hover { opacity:1; }
+  #bar { display:none; padding:5px 10px; border-bottom:1px solid var(--line); color:var(--warn); gap:8px; align-items:center; }
+  #bar button { font-size:11px; }
+  #editor, #diff { flex:1; min-height:0; }
+  #empty { flex:1; display:flex; align-items:center; justify-content:center; color:var(--muted); text-align:center; padding:20px; }
+  h4 { margin:10px 10px 4px; font-size:10px; text-transform:uppercase; color:var(--muted); letter-spacing:.04em; display:flex; justify-content:space-between; }
+  h4 span { cursor:pointer; text-transform:none; }
+  .row { padding:2px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:default; border-radius:4px; margin:0 4px; }
+  .row:hover { background:var(--sel); }
+  .row .st { display:inline-block; width:14px; font-weight:600; font-family:ui-monospace,monospace; }
+  .st-M { color:#c48a00 } .st-A, .st-\? { color:#2a9d3a } .st-D { color:#d03030 } .st-R { color:#3a7bd5 }
+  #status { padding:3px 10px; border-top:1px solid var(--line); color:var(--muted); min-height:16px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <div id="changesBox" style="display:none"><h4>Changes <span id="refreshChanges" title="Refresh">↻</span></h4><div id="changes"></div></div>
+    <h4>Files <span id="refreshTree" title="Refresh">↻</span></h4>
+    <div id="tree"></div>
+  </div>
+  <div id="main">
+    <div id="tabs"></div>
+    <div id="bar"></div>
+    <div id="editor" style="display:none"></div>
+    <div id="diff" style="display:none"></div>
+    <div id="empty">Open a file from the list on the left.<br>Changed files open as a diff; ⌘S saves.</div>
+    <div id="status"></div>
+  </div>
+</div>
+<script src="vs/loader.js"></script>
+<script>
+const call = async (op, args = {}) => JSON.parse(await window.webkit.messageHandlers.bridge.postMessage({ op, args }));
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $('status').textContent = t || ''; };
+let monacoRef, editor, diffEditor, tabs = [], active = null, extMap = {}, lastChanges = [], diffBase = null;
+
+const base = location.href.replace(/[^/]*$/, '');
+window.MonacoEnvironment = { getWorkerUrl: () => base + 'vs/base/worker/workerMain.js' };
+require.config({ paths: { vs: 'vs' } });
+require(['vs/editor/editor.main'], function () {
+  monacoRef = monaco;
+  for (const l of monaco.languages.getLanguages()) {
+    for (const e of (l.extensions || [])) extMap[e.toLowerCase()] = l.id;
+    for (const f of (l.filenames || [])) extMap[f.toLowerCase()] = l.id;
+  }
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  const theme = () => monaco.editor.setTheme(dark.matches ? 'vs-dark' : 'vs');
+  dark.addEventListener('change', theme); theme();
+  const opts = { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false };
+  editor = monaco.editor.create($('editor'), opts);
+  diffEditor = null;
+  const saveCmd = monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS;
+  editor.addCommand(saveCmd, () => save());
+  window.__saveCmd = saveCmd;
+  loadTree($('tree'), '');
+  loadChanges();
+  $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
+  $('refreshChanges').onclick = loadChanges;
+  setInterval(watch, 2000);
+});
+
+function language(path) {
+  const name = path.split('/').pop().toLowerCase();
+  if (extMap[name]) return extMap[name];
+  const dot = name.lastIndexOf('.');
+  return dot >= 0 ? (extMap[name.slice(dot)] || 'plaintext') : 'plaintext';
+}
+
+async function loadTree(el, path, depth = 0) {
+  try {
+    const entries = await call('list', { path });
+    for (const e of entries) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.paddingLeft = (8 + depth * 12) + 'px';
+      row.textContent = (e.dir ? '▸ ' : '') + e.name;
+      row.title = e.path;
+      el.appendChild(row);
+      if (e.dir) {
+        const kids = document.createElement('div');
+        kids.style.display = 'none';
+        el.appendChild(kids);
+        let loaded = false;
+        row.onclick = async () => {
+          const open = kids.style.display === 'none';
+          kids.style.display = open ? 'block' : 'none';
+          row.textContent = (open ? '▾ ' : '▸ ') + e.name;
+          if (open && !loaded) { loaded = true; await loadTree(kids, e.path, depth + 1); }
+        };
+      } else {
+        row.onclick = () => openFile(e.path, lastChanges.some(c => c.path === e.path && c.status !== 'D'));
+      }
+    }
+  } catch (err) { status(String(err.message || err)); }
+}
+
+async function loadChanges() {
+  try {
+    const r = await call('changes');
+    if (!r.git) { $('changesBox').style.display = 'none'; return; }
+    diffBase = r.base;
+    lastChanges = r.files;
+    $('changesBox').style.display = 'block';
+    const el = $('changes');
+    el.innerHTML = '';
+    if (!r.files.length) { el.innerHTML = '<div class="row" style="color:var(--muted)">No changes</div>'; }
+    for (const c of r.files) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = '<span class="st st-' + (c.status === '?' ? 'A' : c.status) + '">' + c.status + '</span>';
+      row.appendChild(document.createTextNode(c.path));
+      row.title = c.path;
+      row.onclick = () => openFile(c.path, c.status !== 'D', c.status === 'D');
+      el.appendChild(row);
+    }
+  } catch (err) { status(String(err.message || err)); }
+}
+
+async function openFile(path, asDiff = false, deleted = false) {
+  const key = (asDiff ? 'diff:' : 'file:') + path;
+  let tab = tabs.find(t => t.key === key);
+  if (!tab) {
+    try {
+      tab = { key, path, diff: asDiff, dirty: false, stale: false };
+      const lang = language(path);
+      if (asDiff || deleted) {
+        const r = await call('diff', { path, base: diffBase });
+        tab.hash = r.hash;
+        tab.original = monacoRef.editor.createModel(r.original, lang);
+        tab.model = monacoRef.editor.createModel(r.content, lang);
+        tab.diff = true;
+      } else {
+        const r = await call('open', { path });
+        tab.hash = r.hash;
+        tab.model = monacoRef.editor.createModel(r.content, lang);
+      }
+      tab.saved = tab.model.getAlternativeVersionId();
+      tab.model.onDidChangeContent(() => { tab.dirty = tab.model.getAlternativeVersionId() !== tab.saved; renderTabs(); });
+      tabs.push(tab);
+    } catch (err) { status(String(err.message || err)); return; }
+  }
+  activate(tab);
+}
+
+function activate(tab) {
+  active = tab;
+  $('empty').style.display = 'none';
+  $('editor').style.display = tab.diff ? 'none' : 'block';
+  $('diff').style.display = tab.diff ? 'block' : 'none';
+  if (tab.diff) {
+    if (!diffEditor) {
+      diffEditor = monacoRef.editor.createDiffEditor($('diff'), { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, originalEditable: false, renderSideBySide: true });
+      diffEditor.getModifiedEditor().addCommand(window.__saveCmd, () => save());
+    }
+    diffEditor.setModel({ original: tab.original, modified: tab.model });
+    diffEditor.getModifiedEditor().focus();
+  } else {
+    editor.setModel(tab.model);
+    editor.focus();
+  }
+  renderTabs();
+  renderBar();
+  status(tab.path + (tab.diff ? '  ·  diff against ' + (diffBase || 'HEAD').slice(0, 8) : ''));
+}
+
+function renderTabs() {
+  const el = $('tabs');
+  el.innerHTML = '';
+  for (const t of tabs) {
+    const d = document.createElement('div');
+    d.className = 'tab' + (t === active ? ' active' : '');
+    const name = t.path.split('/').pop();
+    d.title = t.path;
+    d.appendChild(document.createTextNode((t.diff ? 'Δ ' : '') + name + (t.dirty ? ' ●' : '')));
+    const x = document.createElement('span');
+    x.className = 'x'; x.textContent = '×';
+    x.onclick = (ev) => { ev.stopPropagation(); closeTab(t); };
+    d.appendChild(x);
+    d.onclick = () => activate(t);
+    el.appendChild(d);
+  }
+}
+
+function closeTab(t) {
+  if (t.dirty && !confirm('Discard unsaved changes to ' + t.path + '?')) return;
+  tabs = tabs.filter(x => x !== t);
+  if (active === t) {
+    if (tabs.length) activate(tabs[tabs.length - 1]);
+    else { active = null; editor.setModel(null); if (diffEditor) diffEditor.setModel(null);
+           $('editor').style.display = 'none'; $('diff').style.display = 'none'; $('empty').style.display = 'flex'; renderTabs(); renderBar(); status(''); }
+  }
+  setTimeout(() => { t.model.dispose(); if (t.original) t.original.dispose(); }, 0);
+}
+
+function renderBar() {
+  const bar = $('bar');
+  if (!active || !active.stale) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  bar.innerHTML = '';
+  bar.appendChild(document.createTextNode('This file changed on disk (a thread may have edited it) while you have unsaved changes.'));
+  const reload = document.createElement('button'); reload.textContent = 'Reload from disk'; reload.onclick = () => reloadTab(active);
+  const keep = document.createElement('button'); keep.textContent = 'Keep mine'; keep.onclick = () => { active.stale = false; renderBar(); };
+  bar.appendChild(reload); bar.appendChild(keep);
+}
+
+async function reloadTab(t) {
+  try {
+    const r = t.diff ? await call('diff', { path: t.path, base: diffBase }) : await call('open', { path: t.path });
+    t.hash = r.hash;
+    t.model.setValue(r.content);
+    if (t.original) t.original.setValue(r.original);
+    t.saved = t.model.getAlternativeVersionId();
+    t.dirty = false; t.stale = false;
+    renderTabs(); renderBar();
+  } catch (err) { status(String(err.message || err)); }
+}
+
+async function save(force = false) {
+  const t = active;
+  if (!t) return;
+  try {
+    const r = await call('save', { path: t.path, content: t.model.getValue(), baseHash: t.hash || null, force });
+    if (r.saved) {
+      t.hash = r.hash; t.saved = t.model.getAlternativeVersionId(); t.dirty = false; t.stale = false;
+      renderTabs(); renderBar(); status('Saved ' + t.path);
+      if (t.diff) loadChanges();
+    } else if (r.conflict) {
+      if (confirm(t.path + ' changed on disk since you opened it. Overwrite it with your version?\n\nCancel keeps the file on disk; use “Reload from disk” to see it.')) save(true);
+      else { t.stale = true; renderBar(); }
+    }
+  } catch (err) { status('Could not save: ' + (err.message || err)); }
+}
+
+async function watch() {
+  if (!tabs.length) return;
+  try {
+    const paths = [...new Set(tabs.map(t => t.path))];
+    const hashes = await call('hashes', { paths });
+    let changed = false;
+    for (const t of tabs) {
+      const h = hashes[t.path];
+      if (h === undefined || h === t.hash) continue;
+      if (h === null) { t.hash = null; t.stale = t.dirty; renderBar(); status(t.path + ' was deleted on disk.'); changed = true; continue; }
+      changed = true;
+      if (!t.dirty) { await reloadTab(t); status(t.path + ' was changed on disk, reloaded.'); }
+      else if (!t.stale) { t.stale = true; renderBar(); }
+    }
+    if (changed) loadChanges();
+  } catch (err) { /* panel closing */ }
+}
+</script>
+</body>
+</html>
+"""#
+}

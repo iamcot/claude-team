@@ -25,9 +25,9 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 **M3 đang làm**
 - T08 (phần còn thiếu, vì chat thread ở cột phải, Done/Reopen đã có từ M2): nút Retry khi `failed`; tự dừng process thread khi idle (mặc định 30 phút, giữ session, tin mới thì `--resume`); mở lại app: thread có session bị ngắt thì Retry được, hoặc tự resume nếu bật setting; thread đang `queued` lúc tắt app thì báo phải nhờ orchestrator tạo lại (task chỉ có trong bộ nhớ); nút phóng to thread chiếm cả vùng chat.
 - T09: thông báo macOS (needs you / ready / failed, chỉ khi app không ở trước, bấm mở đúng thread); menu thread "Open in Terminal" (`claude --resume`, hỏi dừng process trong app trước), "Open in VS Code" (CLI `code` hoặc `vscode://`); cửa sổ Settings (⌘,): đường dẫn claude, model mặc định cho project mới, số thread tối đa, phút idle, tự resume, bật/tắt thông báo.
-- Còn lại: T15 Monaco.
+- T15: Monaco 0.52.2 (bản AMD) tải bằng `scripts/fetch_monaco.sh` vào `Resources/Monaco/` (không commit; `build-app.sh`/`run.sh` tự tải và chép vào `.app`). Tab "Code" ở cột phải (menu tên project → Open Code Editor; menu thread → Review Changes in Editor): cây file, tab, ⌘S lưu có kiểm hash (file đổi trên đĩa thì hỏi ghi đè), mục Changes = `git diff --name-status` từ merge-base với HEAD của project + file chưa track, mở thành diff sửa được, kiểm file đổi mỗi 2 giây (chưa sửa thì tự tải lại, đang sửa thì hiện thanh cảnh báo).
 
-**Tiếp theo:** xong T15 thì người dùng test M3, rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
+**Tiếp theo:** người dùng test M3 trên máy, rồi M4, rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
 
 ## Bảng tóm tắt
 
@@ -47,7 +47,7 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
 | T13 | M5 | 1 | Sonnet | Nút commit/push, xoá worktree, chi phí và tỉ lệ cache hit | T10 |
 | T14 | M5 | 1 | Sonnet | Kiểm tra hệ thống + gói chẩn đoán | T10 |
-| T15 | M3 | 2 | Opus | Monaco trong WKWebView: cây file, xem/sửa/lưu, diff worktree | T08 |
+| T15 | M3 | 2 | Opus | XONG (chờ test) · Monaco trong WKWebView: cây file, xem/sửa/lưu, diff worktree | T08 |
 | T16 | M5 | 1 | Opus | LSP cho Monaco: language server local (TS/Node, Java…) nối qua app | T15 + người dùng test M3 |
 
 Opus: T02, T05, T06, T08, T10, T15, T16 (7 task). Sonnet: 9 task.

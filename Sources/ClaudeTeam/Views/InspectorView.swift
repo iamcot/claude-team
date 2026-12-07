@@ -11,6 +11,17 @@ struct InspectorView: View {
                 HStack(spacing: 4) {
                     tabButton(.threads, "Threads", "list.bullet.rectangle")
                     tabButton(.context, "Context", "book")
+                    ForEach(app.openCode, id: \.self) { target in
+                        HStack(spacing: 4) {
+                            tabButton(.code(target), target.title, "chevron.left.forwardslash.chevron.right")
+                            Button { app.closeCode(target) } label: {
+                                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("Close tab")
+                        }
+                    }
                     ForEach(app.openFiles, id: \.self) { url in
                         HStack(spacing: 4) {
                             tabButton(.file(url), url.lastPathComponent, "doc.text")
@@ -27,10 +38,20 @@ struct InspectorView: View {
             }
             .frame(height: Chrome.headerHeight)
             Divider()
-            switch app.inspectorTab {
-            case .threads: ThreadsPanel(app: app)
-            case .context: ContextTab(app: app)
-            case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
+            ZStack {
+                switch app.inspectorTab {
+                case .threads: ThreadsPanel(app: app)
+                case .context: ContextTab(app: app)
+                case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
+                case .code: Color.clear
+                }
+                // Code panels stay alive while another tab is shown, so unsaved edits are not lost.
+                ForEach(app.openCode, id: \.self) { target in
+                    let shown = app.inspectorTab == .code(target)
+                    CodePanel(target: target)
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -206,6 +227,9 @@ struct ThreadChat: View {
                 .buttonStyle(.plain)
                 .help(app.threadExpanded ? "Show the orchestrator again" : "Expand this thread")
                 Menu {
+                    Button(thread.worktreePath != nil ? "Review Changes in Editor" : "Open Code Editor") {
+                        app.openThreadCode(thread)
+                    }
                     if session.sessionId ?? thread.sessionId != nil {
                         Button("Open in Terminal") { app.openInTerminal(thread) }
                     }

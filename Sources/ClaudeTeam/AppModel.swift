@@ -30,6 +30,14 @@ final class RuleBook: @unchecked Sendable {
 enum InspectorTab: Hashable {
     case threads, context
     case file(URL)
+    case code(CodeTarget)
+}
+
+/// A Monaco code panel: a folder, and for a thread's worktree the project folder it forked from (diff base).
+struct CodeTarget: Hashable {
+    let root: String
+    let title: String
+    let diffAgainst: String?
 }
 
 /// Trạng thái app ở M1: một project, một orchestrator.
@@ -47,6 +55,7 @@ final class AppModel: ObservableObject {
     @Published var showInspector = true
     @Published var inspectorTab: InspectorTab = .threads
     @Published private(set) var openFiles: [URL] = []
+    @Published private(set) var openCode: [CodeTarget] = []
     /// Child threads of the current project.
     @Published private(set) var threadManager: ThreadManager?
     /// Thread opened in the right column (nil = thread list).
@@ -199,6 +208,7 @@ final class AppModel: ObservableObject {
         selectedThreadId = nil
         project = p
         openFiles = []
+        openCode = []
         inspectorTab = .threads
         UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
         loadRules(projectId: p.id)
@@ -269,6 +279,36 @@ final class AppModel: ObservableObject {
         if !openFiles.contains(url) { openFiles.append(url) }
         inspectorTab = .file(url)
         showInspector = true
+    }
+
+    /// Code editor of the project folder.
+    func openProjectCode() {
+        guard let p = project else { return }
+        openCode(CodeTarget(root: p.folder, title: "Code", diffAgainst: nil))
+    }
+
+    /// Code editor of a thread: its worktree with changes against the project, or the project folder.
+    func openThreadCode(_ t: ChatThread) {
+        guard let p = project else { return }
+        if let w = t.worktreePath {
+            openCode(CodeTarget(root: w, title: t.title, diffAgainst: p.folder))
+        } else {
+            openProjectCode()
+        }
+    }
+
+    func openCode(_ target: CodeTarget) {
+        if !openCode.contains(target) { openCode.append(target) }
+        inspectorTab = .code(target)
+        threadExpanded = false
+        showInspector = true
+    }
+
+    func closeCode(_ target: CodeTarget) {
+        openCode.removeAll { $0 == target }
+        if inspectorTab == .code(target) {
+            inspectorTab = openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? .threads
+        }
     }
 
     func closeFile(_ url: URL) {

@@ -8,6 +8,8 @@ ROOT=$(pwd)
 NAME=ClaudeTeam
 BUNDLE_ID=dev.claudeteam.ClaudeTeam
 
+scripts/fetch_monaco.sh || echo "▸ Could not download Monaco: the code editor will be unavailable (run scripts/fetch_monaco.sh later)"
+
 echo "▸ Building release…"
 swift build -c release
 BIN_DIR=$(swift build -c release --show-bin-path)
@@ -17,6 +19,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$NAME" "$BIN_DIR/claudeteam-mcp" "$APP/Contents/MacOS/"
 cp "$ROOT/scripts/Info.plist" "$APP/Contents/Info.plist"
+[ -f "$ROOT/Resources/Monaco/vs/loader.js" ] && cp -R "$ROOT/Resources/Monaco" "$APP/Contents/Resources/Monaco"
 GIT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 /usr/libexec/PlistBuddy -c "Add :ClaudeTeamGitSHA string $GIT_SHA" "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
 

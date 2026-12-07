@@ -99,6 +99,7 @@ struct ProjectHeader: View {
                 .foregroundStyle(.secondary)
             Menu {
                 Button("Reveal in Finder") { app.revealInFinder() }
+                Button("Open Code Editor") { app.openProjectCode() }
                 Button("Open in VS Code") { app.openInVSCode() }
                 Divider()
                 Button("Open Another Folder…") { app.chooseFolder() }

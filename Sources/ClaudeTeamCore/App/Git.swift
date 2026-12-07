@@ -10,6 +10,14 @@ public enum Git {
     }
 
     public static func run(_ args: [String], cwd: String) -> Output {
+        var o = runRaw(args, cwd: cwd)
+        o.out = o.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        o.err = o.err.trimmingCharacters(in: .whitespacesAndNewlines)
+        return o
+    }
+
+    /// Like `run` but stdout is kept as is (file contents from `git show`).
+    public static func runRaw(_ args: [String], cwd: String) -> Output {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = ["git"] + args
@@ -25,8 +33,8 @@ public enum Git {
         let e = err.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return Output(status: p.terminationStatus,
-                      out: String(decoding: o, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
-                      err: String(decoding: e, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+                      out: String(decoding: o, as: UTF8.self),
+                      err: String(decoding: e, as: UTF8.self))
     }
 
     /// Root of the repository containing `dir`, or nil if it is not a git repository.
