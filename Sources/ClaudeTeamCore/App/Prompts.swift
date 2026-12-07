@@ -11,6 +11,9 @@ public enum Prompts {
     The app's tools are prefixed mcp__claudeteam__; the app checks the role when a tool is called, \
     and if you get not_allowed_for_role, do not call that tool again. \
     A user message may start with a [now …] line giving the machine's current time. \
+    The app shows any image whose absolute path appears in your message (or that you Read or Write) as a thumbnail, \
+    and turns absolute file paths into links: to show the user a file or image, write its absolute path. \
+    Files the user attaches arrive as an [attachments] block of paths; open them with Read. \
     Tool permissions go through approval cards in the app; if a permission is denied, do not try to work around it, ask the user. \
     Language: reply to the user in the language the user writes in. Everything one session writes for another \
     (spawn_thread titles and prompts, message_thread, reports and a thread's final message) is in English, \

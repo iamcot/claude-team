@@ -58,9 +58,10 @@ struct AttachmentIcon: View {
 /// them in Finder).
 struct SentAttachments: View {
     let paths: [String]
+    var alignment: HorizontalAlignment = .trailing
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: alignment, spacing: 6) {
             let images = paths.filter { Attachments.isImage($0) }
             let others = paths.filter { !Attachments.isImage($0) }
             if !images.isEmpty {

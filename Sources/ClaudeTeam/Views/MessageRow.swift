@@ -86,6 +86,12 @@ struct AssistantMessage: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
                 }
             }
+            if !item.streaming {
+                // Images the turn wrote, read or named: shown as thumbnails (click opens them).
+                let images = Attachments.images(text: item.text, toolCalls: item.toolCalls)
+                    .filter { FileManager.default.fileExists(atPath: $0) }
+                if !images.isEmpty { SentAttachments(paths: images, alignment: .leading) }
+            }
             if item.streaming && item.text.isEmpty && item.toolCalls.isEmpty {
                 ProgressView().controlSize(.small)
             }

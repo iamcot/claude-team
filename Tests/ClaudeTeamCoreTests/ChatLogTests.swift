@@ -58,6 +58,16 @@ final class ChatLogTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: stashed[1], encoding: .utf8), "hi")
     }
 
+    func testPathsAndImagesInText() {
+        let t = "Saved to /Users/me/Desktop/hello.png. See https://x.com/a/b.png and `~/notes/a.md`, or a/b.png."
+        let p = Attachments.paths(in: t)
+        XCTAssertEqual(p.first, "/Users/me/Desktop/hello.png")
+        XCTAssertTrue(p.contains((("~/notes/a.md") as NSString).expandingTildeInPath))
+        XCTAssertFalse(p.contains { $0.contains("x.com") || $0 == "/b.png" })
+        let calls = [ToolCallItem(id: "1", name: "Read", summary: "/tmp/shot.jpg")]
+        XCTAssertEqual(Attachments.images(text: t, toolCalls: calls), ["/Users/me/Desktop/hello.png", "/tmp/shot.jpg"])
+    }
+
     func testToolUseAndResultAndSecondMessage() {
         var log = ChatLog()
         log.appendUser("list")

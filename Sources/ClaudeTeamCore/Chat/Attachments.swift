@@ -65,3 +65,37 @@ public enum Attachments {
         imageExtensions.contains((path as NSString).pathExtension.lowercased())
     }
 }
+
+extension Attachments {
+    private static let pathPattern = try! NSRegularExpression(
+        pattern: #"(?:~|/)[^\s`'"()<>\[\]{}|,;]+"#, options: [])
+
+    /// Absolute (or ~) file paths written in a message, in order, without duplicates. Trailing punctuation is dropped.
+    public static func paths(in text: String) -> [String] {
+        var out: [String] = []
+        let ns = text as NSString
+        for m in pathPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            // Only at the start of a word (not the "/b" in "a/b" or in a URL).
+            if m.range.location > 0 {
+                let prev = ns.substring(with: NSRange(location: m.range.location - 1, length: 1))
+                if prev.rangeOfCharacter(from: .whitespacesAndNewlines) == nil && !"`'\"(<[*_".contains(prev) { continue }
+            }
+            var p = ns.substring(with: m.range)
+            while let last = p.last, ".:!?".contains(last) { p.removeLast() }
+            if p.hasPrefix("~") { p = (p as NSString).expandingTildeInPath }
+            guard p.count > 1, (p as NSString).pathComponents.count > 2 || p.hasPrefix(NSHomeDirectory()) else { continue }
+            if !out.contains(p) { out.append(p) }
+        }
+        return out
+    }
+
+    /// Images an assistant turn points at: paths in its text and files it read or wrote.
+    public static func images(text: String, toolCalls: [ToolCallItem]) -> [String] {
+        var out = paths(in: text).filter(isImage)
+        for c in toolCalls where ["Read", "Write", "Edit"].contains(c.name) && isImage(c.summary) {
+            let p = (c.summary as NSString).expandingTildeInPath
+            if !out.contains(p) { out.append(p) }
+        }
+        return out
+    }
+}

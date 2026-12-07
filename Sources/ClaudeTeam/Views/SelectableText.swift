@@ -82,6 +82,22 @@ struct SelectableText: NSViewRepresentable {
                   m.attribute(.link, at: match.range.location, effectiveRange: nil) == nil else { continue }
             m.addAttribute(.link, value: url, range: match.range)
         }
+        // Absolute paths of existing files open in their default app (folders in Finder).
+        let ns = m.string as NSString
+        for path in Attachments.paths(in: m.string) where FileManager.default.fileExists(atPath: path) {
+            var search = NSRange(location: 0, length: ns.length)
+            let shown: String = path.hasPrefix(NSHomeDirectory()) && !ns.contains(path)
+                ? "~" + String(path.dropFirst(NSHomeDirectory().count)) : path
+            while true {
+                let r = ns.range(of: shown, options: [], range: search)
+                guard r.location != NSNotFound else { break }
+                if m.attribute(.link, at: r.location, effectiveRange: nil) == nil {
+                    m.addAttribute(.link, value: URL(fileURLWithPath: path), range: r)
+                }
+                let next = r.location + r.length
+                search = NSRange(location: next, length: ns.length - next)
+            }
+        }
     }
 
     private static func styled(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
