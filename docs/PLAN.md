@@ -83,6 +83,11 @@ Ba tầng dùng lại cache trong ClaudeTeam:
    - Một danh sách tool tĩnh cho mọi phiên; giới hạn theo vai trò làm ở app và bằng permission rule có phạm vi (ví dụ `Bash(rm *)`), **không** dùng `--disallowedTools` tên trần khác nhau giữa các phiên (tên trần xoá định nghĩa tool khỏi request khi tool search tắt).
    - Thread con mặc định dùng cùng model với orchestrator của project. Chọn model khác cho một thread thì thread đó không dùng chung cache giữa các phiên (cache trong phiên vẫn có).
 
+   - Thread `research` chạy trong chính folder project nên dùng chung được cả phần CLAUDE.md đầu hội thoại; thread `code` ở worktree khác thư mục nên chỉ chung phần system prompt + tool.
+3. **Fork**: thread cần toàn bộ ngữ cảnh của orchestrator (bàn tiếp một chủ đề) có thể tạo bằng `--resume <orchestrator> --fork-session`, lượt đầu đọc gần hết cache của orchestrator. Chỉ dùng cho thread `research` cùng thư mục; spike test `cache` đo trường hợp này.
+
+Đo đạc: mỗi event `result` có `usage.cache_read_input_tokens`, `cache_creation_input_tokens`, `cache_creation.ephemeral_1h_input_tokens`. App cộng theo thread và project, hiện **tỉ lệ cache hit** = đọc cache / tổng đầu vào. Proxy/gateway công ty phải chuyển nguyên `cache_control` và header `anthropic-beta` (cho TTL 1h); nếu bỏ đi thì mọi lượt tính như đầu vào thường. Spike test `cache` kiểm tra điều này.
+
 ### Chọn model (giống deskbuddy)
 
 - Danh sách: Haiku (nhanh nhất), Sonnet (cân bằng), Opus (giỏi nhất), Fable (sáng tạo), dùng alias của `claude --model`; thêm ô nhập tên model đầy đủ cho model riêng của proxy.
@@ -90,10 +95,6 @@ Ba tầng dùng lại cache trong ClaudeTeam:
 - Header của mỗi thread (kể cả orchestrator) có badge tên model, bấm vào mở menu đổi model. Đổi model thì app dừng phiên rồi chạy lại `--resume <session> --model <mới>`; lịch sử giữ nguyên, lượt kế tiếp đọc lại toàn bộ lịch sử không có cache (ghi chú nhỏ ngay dưới menu).
 - Orchestrator chọn model cho từng thread con qua tham số `model` của `spawn_thread` (việc đơn giản giao Sonnet, việc khó giao Opus). Người dùng vẫn đổi được sau đó.
 - Model của từng thread lưu trong cột `threads.model`; thanh trạng thái hiện model đang chạy lấy từ event `system/init`.
-   - Thread `research` chạy trong chính folder project nên dùng chung được cả phần CLAUDE.md đầu hội thoại; thread `code` ở worktree khác thư mục nên chỉ chung phần system prompt + tool.
-3. **Fork**: thread cần toàn bộ ngữ cảnh của orchestrator (bàn tiếp một chủ đề) có thể tạo bằng `--resume <orchestrator> --fork-session`, lượt đầu đọc gần hết cache của orchestrator. Chỉ dùng cho thread `research` cùng thư mục; spike test `cache` đo trường hợp này.
-
-Đo đạc: mỗi event `result` có `usage.cache_read_input_tokens`, `cache_creation_input_tokens`, `cache_creation.ephemeral_1h_input_tokens`. App cộng theo thread và project, hiện **tỉ lệ cache hit** = đọc cache / tổng đầu vào. Proxy/gateway công ty phải chuyển nguyên `cache_control` và header `anthropic-beta` (cho TTL 1h); nếu bỏ đi thì mọi lượt tính như đầu vào thường. Spike test `cache` kiểm tra điều này.
 
 ## 3. UI
 
@@ -122,8 +123,8 @@ Biến mạng (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, mTLS, `ANTHROPI
 
 ## 5. Các mốc
 
-- **M0 Spike** (`spike/`): chạy trên máy công ty, gửi báo cáo. ← đang ở đây
-- **M1** Orchestrator một project: package Swift + CI macOS, SessionHost, socket + claudeteam-mcp, SQLite, cửa sổ chat, thẻ quyền.
+- **M0 Spike** (`spike/`): đã chạy trên máy công ty (2026-12-07), kết quả trong `docs/DECISIONS.md`.
+- **M1** Orchestrator một project (← đang chờ người dùng test): package Swift + CI macOS, SessionHost, socket + claudeteam-mcp, SQLite, cửa sổ chat, thẻ quyền.
 - **M2** Thread con: spawn_thread, worktree, báo cáo về orchestrator, navigator theo trạng thái, giới hạn song song.
 - **M3** Split view, Done/Reopen, idle stop + auto resume, khôi phục sau khi mở lại app, thông báo macOS, Mở trong Terminal / VS Code, xem và sửa code bằng Monaco + diff.
 - **M4** Nhiều project, memory và hướng dẫn theo project, handoff orchestrator, Settings theo project.

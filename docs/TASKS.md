@@ -84,7 +84,7 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/AppSocketServer.swift`, `deskbuddy/Sou
 
 Tham khảo: `deskbuddy/Sources/DeskBuddy/MeetingStore.swift` (migrate), `TranscriptLoader.swift`.
 
-## T05 · Opus · Cửa sổ orchestrator (hoàn tất M1)
+## T05 · Opus · Cửa sổ orchestrator (hoàn tất M1) · XONG 2026-12-07
 
 Nối T02–T04 thành app chạy được cho **một** project:
 - Lần đầu: chọn folder project (NSOpenPanel), lưu vào `projects`.
