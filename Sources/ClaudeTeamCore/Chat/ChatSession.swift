@@ -49,7 +49,9 @@ public final class ChatSession: ObservableObject {
         self.sessionId = sessionId
         self.model = model
         self.rolePrompt = rolePrompt
-        self.needsRole = sessionId == nil && rolePrompt != nil
+        // Also on resume: the role may have changed since the session started (new app version), and the
+        // newest <claudeteam-role> block wins. Costs one role block per launch.
+        self.needsRole = rolePrompt != nil
         self.makeConfig = makeConfig
         self.log = ChatLog(history: history)
         self.items = log.items

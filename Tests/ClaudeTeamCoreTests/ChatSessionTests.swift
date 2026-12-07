@@ -99,12 +99,12 @@ final class ChatSessionTests: XCTestCase {
         s.stop()
         _ = await waitUntil { s.state == .stopped }
 
-        // Mở lại: resume đúng phiên, không gửi lại vai trò.
+        // Mở lại: resume đúng phiên, gửi lại vai trò (vai trò có thể đã đổi theo bản app mới).
         let s2 = makeSession(sessionId: sid)
         s2.send("What were your two previous replies?")
         let resumed = await waitUntil { self.assistantTexts(s2) == ["one two"] }
         XCTAssertTrue(resumed, "\(s2.items)")
-        XCTAssertFalse(storedUserTexts(sessionId: sid)[2].contains("claudeteam-role"))
+        XCTAssertTrue(storedUserTexts(sessionId: sid)[2].contains("claudeteam-role"))
         s2.stop()
     }
 
