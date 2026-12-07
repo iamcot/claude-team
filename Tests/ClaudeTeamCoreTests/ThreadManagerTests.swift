@@ -24,11 +24,16 @@ final class ThreadManagerTests: XCTestCase {
         if let home { try? FileManager.default.removeItem(at: home) }
     }
 
-    private func makeManager() throws -> ThreadManager {
+    private func makeDB() throws -> Database {
         let db = try Database(path: ":memory:")
         try db.migrate(Schema.migrations)
+        try ProjectStore(db: db).insert(Project(id: "p1", name: "demo", folder: repo.path))
+        return db
+    }
+
+    private func makeManager(db existing: Database? = nil) throws -> ThreadManager {
+        let db = try existing ?? makeDB()
         let project = Project(id: "p1", name: "demo", folder: repo.path)
-        try ProjectStore(db: db).insert(project)
         let homePath = home.path
         return ThreadManager(project: project, store: ThreadStore(db: db), directory: ThreadDirectory()) { t, model in
             var c = SessionConfig(executable: "/usr/bin/env", cwd: t.worktreePath ?? project.folder)
@@ -109,6 +114,64 @@ final class ThreadManagerTests: XCTestCase {
         XCTAssertEqual(reports, 1)
         XCTAssertEqual(m.existingSession(for: id)?.items.filter { $0.kind == .user }.count, 1)
         m.stopAll()
+    }
+
+    func testIdleStopKeepsSessionAndNextMessageResumes() async throws {
+        let m = try makeManager()
+        m.idleTimeout = 0.3
+        var reports = 0
+        m.onReport = { _, _, _ in reports += 1 }
+        let r = m.spawn(["title": "Look", "prompt": "Reply with exactly: one", "mode": "research"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        let stopped = await waitUntil { m.existingSession(for: id)?.state == .stopped }
+        XCTAssertTrue(stopped, "state: \(String(describing: m.existingSession(for: id)?.state))")
+        XCTAssertEqual(m.thread(id)?.status, .reviewReady)
+        XCTAssertNotNil(m.thread(id)?.sessionId)
+        _ = m.message(["thread_id": .string(id), "text": "Reply with exactly: two"])
+        let again = await waitUntil { reports == 2 && m.thread(id)?.status == .reviewReady }
+        XCTAssertTrue(again)
+        XCTAssertEqual(m.existingSession(for: id)?.lastAssistantText, "two")
+        m.stopAll()
+    }
+
+    func testInterruptedThreadsAfterRestartCanRetry() async throws {
+        let db = try makeDB()
+        let m1 = try makeManager(db: db)
+        m1.maxRunning = 1
+        let r = m1.spawn(["title": "A", "prompt": "Reply with exactly: a", "mode": "research"])
+        guard case .success(let v) = r, let id = v["thread_id"]?.stringValue else { return XCTFail("spawn lỗi: \(r)") }
+        let ok = await waitUntil { m1.thread(id)?.status == .reviewReady && m1.thread(id)?.sessionId != nil }
+        XCTAssertTrue(ok)
+        // Simulate the app quitting mid-turn, with another thread still queued.
+        let store = ThreadStore(db: db)
+        try store.setStatus(id: id, status: .running)
+        let queued = ChatThread(id: "q1", projectId: "p1", title: "Q", mode: .research, status: .queued)
+        try store.insert(queued)
+        m1.stopAll()
+
+        let m2 = try makeManager(db: db)
+        XCTAssertEqual(m2.thread(id)?.status, .failed)
+        XCTAssertEqual(m2.thread("q1")?.status, .failed)
+        XCTAssertEqual(m2.interruptedIds, [id])
+        XCTAssertFalse(m2.retry("q1"), "no session: nothing to resume")
+        XCTAssertTrue(m2.retry(id))
+        let resumed = await waitUntil { m2.thread(id)?.status == .reviewReady }
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(m2.existingSession(for: id)?.items.last(where: { $0.kind == .user })?.text,
+                       ThreadManager.retryMessage.trimmingCharacters(in: .whitespacesAndNewlines))
+        XCTAssertTrue(m2.interruptedIds.isEmpty)
+        m2.stopAll()
+    }
+
+    func testExternalToolsQuoting() {
+        XCTAssertEqual(ExternalTools.shellQuote("it's"), #"'it'\''s'"#)
+        XCTAssertEqual(ExternalTools.resumeCommand(cwd: "/a b", claudePath: "/bin/claude", sessionId: "s1"),
+                       "cd '/a b' && '/bin/claude' --resume 's1'")
+        XCTAssertEqual(ExternalTools.appleScriptString(#"say "hi" \ ok"#), #""say \"hi\" \\ ok""#)
+        XCTAssertTrue(ExternalTools.terminalScript(command: "ls").contains(#"do script "ls""#))
+        XCTAssertEqual(ExternalTools.vsCodeCLI { $0 == "/opt/homebrew/bin/code" }, "/opt/homebrew/bin/code")
+        XCTAssertNil(ExternalTools.vsCodeCLI { _ in false })
+        XCTAssertEqual(ExternalTools.vsCodeURL(path: "/My Docs/x")?.absoluteString, "vscode://file/My%20Docs/x")
     }
 
     func testQueueLimit() async throws {

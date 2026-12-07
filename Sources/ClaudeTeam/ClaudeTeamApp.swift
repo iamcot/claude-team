@@ -29,5 +29,9 @@ struct ClaudeTeamApp: App {
                     .keyboardShortcut("o", modifiers: [.command])
             }
         }
+
+        Settings {
+            SettingsView(app: app)
+        }
     }
 }

@@ -8,7 +8,15 @@ public final class ThreadManager: ObservableObject {
     @Published public private(set) var threads: [ChatThread] = []
 
     public let project: Project
-    public var maxRunning = 3
+    /// Most threads running at once; raising it starts queued threads.
+    public var maxRunning = 3 { didSet { if maxRunning > oldValue { schedule() } } }
+    /// Stop a thread's process after this long without a turn (nil or 0 = never). Its session is kept:
+    /// the next message resumes it with `--resume`.
+    public var idleTimeout: TimeInterval? = 30 * 60
+    /// Threads that were working when the app last quit and can be resumed (they have a claude session).
+    public private(set) var interruptedIds: [String] = []
+    /// A thread changed status (app: notifications).
+    public var onStatusChange: ((ChatThread) -> Void)?
     /// Report for the orchestrator: raw message, header attributes, body.
     public var onReport: ((_ raw: String, _ attributes: [String: String], _ body: String) -> Void)?
     /// A session was created for a thread (app wires permission cancelling).
@@ -24,6 +32,13 @@ public final class ThreadManager: ObservableObject {
     private var awaitingFirstTurn: Set<String> = []
     /// Threads already nudged once after an announcement-only first turn.
     private var nudged: Set<String> = []
+    private var idleTasks: [String: Task<Void, Never>] = [:]
+
+    /// Sent by Retry (failed thread, or one interrupted when the app quit).
+    public static let retryMessage = """
+    [from app] Your previous turn did not finish (it failed or the app quit). Check what is already done, \
+    continue the task where you left off and finish it in this turn, then end with your report.
+    """
 
     /// Sent to a work thread whose first turn ended with only a short message and no tool call
     /// (e.g. "OK, let me write it now!"): that turn did not do the task, so it is not reported.
@@ -44,13 +59,21 @@ public final class ThreadManager: ObservableObject {
         self.makeConfig = makeConfig
         var loaded = (try? store.list(projectId: project.id)) ?? []
         // Threads that were working when the app quit: their process is gone.
+        var interrupted: [String] = []
         for i in loaded.indices where [ThreadStatus.running, .queued, .needsYou].contains(loaded[i].status) {
             loaded[i].status = .failed
-            loaded[i].lastSummary = "Interrupted when the app quit. Send a message to resume it."
+            if loaded[i].sessionId != nil {
+                loaded[i].lastSummary = "Interrupted when the app quit. Retry to resume it."
+                interrupted.append(loaded[i].id)
+            } else {
+                // Queued, never started: its task was only in memory (chat content is not kept in the DB).
+                loaded[i].lastSummary = "The app quit before this thread started. Ask the orchestrator to start it again."
+            }
             try? store.setStatus(id: loaded[i].id, status: .failed)
             try? store.setLastSummary(id: loaded[i].id, summary: loaded[i].lastSummary)
         }
         threads = loaded
+        interruptedIds = interrupted
         for t in loaded { directory.register(threadId: t.id, projectId: project.id, mode: t.mode) }
     }
 
@@ -179,10 +202,31 @@ public final class ThreadManager: ObservableObject {
 
     /// User marks the thread done in the UI, or the orchestrator calls close_thread.
     public func markDone(_ id: String, note: String? = nil) {
+        idleTasks.removeValue(forKey: id)?.cancel()
         sessions[id]?.stop()
         setStatus(id, .done)
         if let note, !note.isEmpty { setSummary(id, note) }
         schedule()
+    }
+
+    /// Resume a failed or interrupted thread: send it `retryMessage` (resumes its claude session).
+    @discardableResult
+    public func retry(_ id: String) -> Bool {
+        guard let t = thread(id), t.status == .failed, t.sessionId != nil || sessions[id] != nil,
+              let s = session(for: id) else { return false }
+        interruptedIds.removeAll { $0 == id }
+        if runningCount >= maxRunning {
+            pendingPrompts[id] = Self.retryMessage
+            setStatus(id, .queued)
+            return true
+        }
+        s.send(Self.retryMessage)
+        return true
+    }
+
+    /// Setting "resume interrupted threads at launch".
+    public func resumeInterrupted() {
+        for id in interruptedIds { retry(id) }
     }
 
     public func reopen(_ id: String) {
@@ -198,7 +242,28 @@ public final class ThreadManager: ObservableObject {
     }
 
     public func stopAll() {
+        for task in idleTasks.values { task.cancel() }
+        idleTasks.removeAll()
         for s in sessions.values { s.stop() }
+    }
+
+    /// Apply a new idle timeout: re-arm the timer of every idle thread process.
+    public func setIdleTimeout(_ t: TimeInterval?) {
+        idleTimeout = t
+        for (id, s) in sessions where !s.isBusy && s.state.isRunning { armIdleStop(id) }
+    }
+
+    private func armIdleStop(_ id: String) {
+        idleTasks[id]?.cancel()
+        idleTasks[id] = nil
+        guard let timeout = idleTimeout, timeout > 0 else { return }
+        idleTasks[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.idleTasks[id] = nil
+            guard let s = self.sessions[id], !s.isBusy, self.thread(id)?.status != .needsYou else { return }
+            s.stop()
+        }
     }
 
     private var runningCount: Int { threads.filter { $0.status == .running || $0.status == .needsYou }.count }
@@ -209,7 +274,7 @@ public final class ThreadManager: ObservableObject {
             let prompt = pendingPrompts.removeValue(forKey: next.id) ?? ""
             guard let s = session(for: next.id) else { break }
             setStatus(next.id, .running)
-            awaitingFirstTurn.insert(next.id)
+            if next.sessionId == nil { awaitingFirstTurn.insert(next.id) }
             s.send(prompt)
         }
     }
@@ -233,7 +298,10 @@ public final class ThreadManager: ObservableObject {
             self?.update(id) { $0.model = m }
         }
         s.onDeliver = { [weak self] in
-            guard let self, let t = self.thread(id), t.status != .needsYou, t.status != .running else { return }
+            guard let self else { return }
+            self.idleTasks[id]?.cancel()
+            self.idleTasks[id] = nil
+            guard let t = self.thread(id), t.status != .needsYou, t.status != .running else { return }
             // A message to a finished/failed thread starts it again (counts as running, not queued).
             self.setStatus(id, .running)
         }
@@ -257,6 +325,7 @@ public final class ThreadManager: ObservableObject {
         setStatus(id, ok ? .reviewReady : .failed)
         setSummary(id, Self.truncate(body.replacingOccurrences(of: "\n", with: " "), 200))
         sendReport(thread(id) ?? t, status: ok ? "review_ready" : "failed", body: body)
+        armIdleStop(id)
         schedule()
     }
 
@@ -284,6 +353,7 @@ public final class ThreadManager: ObservableObject {
             $0.resolvedAt = s == .done ? Date() : nil
             $0.updatedAt = Date()
         }
+        if let changed = thread(id) { onStatusChange?(changed) }
     }
 
     private func setSummary(_ id: String, _ text: String) {

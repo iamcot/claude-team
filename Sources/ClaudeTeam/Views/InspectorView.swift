@@ -187,6 +187,11 @@ struct ThreadChat: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
+                if thread.status == .failed && (thread.sessionId != nil || session.sessionId != nil) {
+                    Button("Retry") { manager.retry(thread.id) }
+                        .controlSize(.small)
+                        .help("Resume the thread and ask it to finish the task")
+                }
                 if thread.status == .done {
                     Button("Reopen") { manager.reopen(thread.id) }
                         .controlSize(.small)
@@ -195,14 +200,21 @@ struct ThreadChat: View {
                         .buttonStyle(.plain)
                         .help("Mark done")
                 }
+                Button { app.threadExpanded.toggle() } label: {
+                    Image(systemName: app.threadExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(.plain)
+                .help(app.threadExpanded ? "Show the orchestrator again" : "Expand this thread")
                 Menu {
-                    if let w = thread.worktreePath {
-                        Button("Reveal Worktree in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: w)])
-                        }
-                        Button("Open Worktree in VS Code") {
-                            if let u = URL(string: "vscode://file" + w) { NSWorkspace.shared.open(u) }
-                        }
+                    if session.sessionId ?? thread.sessionId != nil {
+                        Button("Open in Terminal") { app.openInTerminal(thread) }
+                    }
+                    let folder = thread.worktreePath ?? manager.project.folder
+                    Button(thread.worktreePath != nil ? "Open Worktree in VS Code" : "Open Folder in VS Code") {
+                        AppModel.openInVSCode(path: folder)
+                    }
+                    Button(thread.worktreePath != nil ? "Reveal Worktree in Finder" : "Reveal Folder in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: folder)])
                     }
                     if let sid = session.sessionId {
                         Button("Copy Session ID") {

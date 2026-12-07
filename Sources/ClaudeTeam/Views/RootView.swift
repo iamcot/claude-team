@@ -73,11 +73,16 @@ struct SplitDetail<Center: View>: View {
     var body: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
-                center()
-                if app.showInspector {
-                    Divider()
+                if app.showInspector && app.threadExpanded && app.selectedThreadId != nil {
+                    // Expanded thread: it takes the whole area; the orchestrator keeps running behind it.
                     InspectorView(app: app)
-                        .frame(width: max(280, (geo.size.width / 2).rounded()))
+                } else {
+                    center()
+                    if app.showInspector {
+                        Divider()
+                        InspectorView(app: app)
+                            .frame(width: max(280, (geo.size.width / 2).rounded()))
+                    }
                 }
             }
         }

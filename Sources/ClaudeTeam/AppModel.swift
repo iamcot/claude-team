@@ -50,7 +50,13 @@ final class AppModel: ObservableObject {
     /// Child threads of the current project.
     @Published private(set) var threadManager: ThreadManager?
     /// Thread opened in the right column (nil = thread list).
-    @Published var selectedThreadId: String?
+    @Published var selectedThreadId: String? {
+        didSet { if selectedThreadId == nil { threadExpanded = false } }
+    }
+    /// The open thread takes the whole detail area (orchestrator chat hidden).
+    @Published var threadExpanded = false
+
+    let notifier: Notifier
 
     let broker: PermissionBroker
     private let router: AppRouter
@@ -64,8 +70,18 @@ final class AppModel: ObservableObject {
 
     static let claudePathKey = "claudeteam.claudePath"
     static let lastProjectKey = "claudeteam.lastProjectId"
+    static let defaultModelKey = "claudeteam.defaultModel"
+    static let maxThreadsKey = "claudeteam.maxThreads"
+    static let idleMinutesKey = "claudeteam.idleMinutes"
+    static let autoResumeKey = "claudeteam.autoResume"
+    static let notificationsKey = "claudeteam.notifications"
+
+    private static func intSetting(_ key: String, _ fallback: Int) -> Int {
+        UserDefaults.standard.object(forKey: key) as? Int ?? fallback
+    }
 
     init() {
+        notifier = Notifier()
         let book = RuleBook()
         ruleBook = book
         let dir = ThreadDirectory()
@@ -94,6 +110,12 @@ final class AppModel: ObservableObject {
         broker.onResolved = { ask, outcome in
             DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.current?.resolve(ask, outcome) } }
         }
+        notifier.onOpenThread = { [weak self] pid, tid in
+            guard let self else { return }
+            if self.project?.id != pid, let p = self.projectList.first(where: { $0.id == pid }) { self.open(p) }
+            self.openThread(tid)
+        }
+        notifier.setUp()
         bootstrap()
     }
 
@@ -153,7 +175,8 @@ final class AppModel: ObservableObject {
         panel.prompt = "Choose"
         panel.message = "Choose the project folder (repository)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let p = Project(name: url.lastPathComponent, folder: url.path, model: ModelChoice.defaultAlias)
+        let model = UserDefaults.standard.string(forKey: Self.defaultModelKey) ?? ModelChoice.defaultAlias
+        let p = Project(name: url.lastPathComponent, folder: url.path, model: model)
         do {
             try projects?.insert(p)
             reloadProjects()
@@ -219,7 +242,11 @@ final class AppModel: ObservableObject {
                 let cid = child.threadId
                 child.onTurnAborted = { broker.cancelAll(threadId: cid) }
             }
+            let notifier = self.notifier
+            m.onStatusChange = { t in notifier.threadChanged(t, projectName: p.name) }
             threadManager = m
+            applyThreadSettings()
+            if UserDefaults.standard.bool(forKey: Self.autoResumeKey) { m.resumeInterrupted() }
         }
     }
 
@@ -257,8 +284,55 @@ final class AppModel: ObservableObject {
     }
 
     func openInVSCode() {
-        guard let p = project, let url = URL(string: "vscode://file" + p.folder) else { return }
-        NSWorkspace.shared.open(url)
+        guard let p = project else { return }
+        Self.openInVSCode(path: p.folder)
+    }
+
+    /// `code <path>` when the CLI is installed, else the vscode:// URL.
+    static func openInVSCode(path: String) {
+        if let cli = ExternalTools.vsCodeCLI() {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: cli)
+            proc.arguments = [path]
+            if (try? proc.run()) != nil { return }
+        }
+        if let url = ExternalTools.vsCodeURL(path: path) { NSWorkspace.shared.open(url) }
+    }
+
+    /// Open the thread in Terminal with `claude --resume`. If the app is still running that session, offer to stop
+    /// it first: two processes on one session would interleave the transcript.
+    func openInTerminal(_ t: ChatThread) {
+        guard let claude = claudePath, let m = threadManager else { return }
+        let session = m.existingSession(for: t.id)
+        guard let sid = session?.sessionId ?? t.sessionId else { return }
+        if let s = session, s.state.isRunning {
+            let alert = NSAlert()
+            alert.messageText = "“\(t.title)” is running in ClaudeTeam"
+            alert.informativeText = "Two claude processes on the same session would mix up its history. "
+                + "Stop it in the app and continue in Terminal?"
+            alert.addButton(withTitle: "Stop and Open in Terminal")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            s.stop()
+        }
+        let cmd = ExternalTools.resumeCommand(cwd: t.worktreePath ?? m.project.folder, claudePath: claude, sessionId: sid)
+        var err: NSDictionary?
+        NSAppleScript(source: ExternalTools.terminalScript(command: cmd))?.executeAndReturnError(&err)
+        if let err {
+            let alert = NSAlert()
+            alert.messageText = "Could not open Terminal"
+            alert.informativeText = (err[NSAppleScript.errorMessage] as? String ?? "\(err)")
+                + "\n\nAllow ClaudeTeam to control Terminal in System Settings → Privacy & Security → Automation, or run:\n" + cmd
+            alert.runModal()
+        }
+    }
+
+    /// Settings → thread limits and idle stop, applied to the open project.
+    func applyThreadSettings() {
+        guard let m = threadManager else { return }
+        m.maxRunning = max(1, Self.intSetting(Self.maxThreadsKey, 3))
+        let minutes = Self.intSetting(Self.idleMinutesKey, 30)
+        m.setIdleTimeout(minutes > 0 ? TimeInterval(minutes * 60) : nil)
     }
 
     func setClaudePath(_ path: String) {

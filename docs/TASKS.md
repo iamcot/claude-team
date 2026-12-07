@@ -22,7 +22,12 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 
 **Chưa test trên máy:** hai lỗi vừa sửa ở trên, chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` trong thư mục không phải git, test `ThreadManagerTests` trên CI.
 
-**Tiếp theo:** M3 (T08 vòng đời thread, T09 thông báo + Settings, T15 Monaco), rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
+**M3 đang làm**
+- T08 (phần còn thiếu, vì chat thread ở cột phải, Done/Reopen đã có từ M2): nút Retry khi `failed`; tự dừng process thread khi idle (mặc định 30 phút, giữ session, tin mới thì `--resume`); mở lại app: thread có session bị ngắt thì Retry được, hoặc tự resume nếu bật setting; thread đang `queued` lúc tắt app thì báo phải nhờ orchestrator tạo lại (task chỉ có trong bộ nhớ); nút phóng to thread chiếm cả vùng chat.
+- T09: thông báo macOS (needs you / ready / failed, chỉ khi app không ở trước, bấm mở đúng thread); menu thread "Open in Terminal" (`claude --resume`, hỏi dừng process trong app trước), "Open in VS Code" (CLI `code` hoặc `vscode://`); cửa sổ Settings (⌘,): đường dẫn claude, model mặc định cho project mới, số thread tối đa, phút idle, tự resume, bật/tắt thông báo.
+- Còn lại: T15 Monaco.
+
+**Tiếp theo:** xong T15 thì người dùng test M3, rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
 
 ## Bảng tóm tắt
 
@@ -35,8 +40,8 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T05 | M1 | 3 | Opus | XONG · Cửa sổ chat orchestrator + thẻ quyền, nối mọi phần M1 | T02, T03, T04 + báo cáo spike M0 |
 | T06 | M2 | 1 | Opus | XONG · `ThreadManager`: spawn_thread, worktree, báo cáo về orchestrator | T05 + người dùng test M1 |
 | T07 | M2 | 2 | Sonnet | XONG · Navigator thread theo trạng thái + thẻ báo cáo | T06 |
-| T08 | M3 | 1 | Opus | Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
-| T09 | M3 | 1 | Sonnet | Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
+| T08 | M3 | 1 | Opus | XONG (chờ test) · Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
+| T09 | M3 | 1 | Sonnet | XONG (chờ test) · Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
 | T10 | M4 | 1 | Opus | Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
 | T11 | M4 | 1 | Sonnet | UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
 | T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
