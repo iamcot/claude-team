@@ -62,9 +62,11 @@ public enum SessionFactory {
         "Bash(git add:*)", "Bash(git commit:*)",
     ]
 
-    public static func child(_ ctx: LaunchContext, project: Project, thread: ChatThread, model: String?) -> SessionConfig {
+    /// `askBeforeEdits` (project setting): work threads ask before each file edit instead of `acceptEdits`.
+    public static func child(_ ctx: LaunchContext, project: Project, thread: ChatThread, model: String?,
+                             askBeforeEdits: Bool = false) -> SessionConfig {
         var c = base(ctx, cwd: thread.worktreePath ?? project.folder, threadId: thread.id, model: model)
-        c.permissionMode = thread.mode == .code ? "acceptEdits" : "default"
+        c.permissionMode = thread.mode == .code && !askBeforeEdits ? "acceptEdits" : "default"
         c.allowedTools = thread.mode == .code ? childAllowedTools : orchestratorAllowedTools
         return c
     }

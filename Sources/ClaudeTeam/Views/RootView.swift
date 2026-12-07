@@ -27,6 +27,7 @@ struct RootView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
+        .sheet(item: $app.settingsProject) { p in ProjectSettingsView(app: app, project: p) }
     }
 
     @ViewBuilder
@@ -106,6 +107,7 @@ struct ProjectHeader: View {
                 .foregroundStyle(.secondary)
             Menu {
                 Button("Reveal in Finder") { app.revealInFinder() }
+                Button("Project Settings…") { app.settingsProject = project }
                 Button("Open Code Editor") { app.openProjectCode() }
                 Button("Open in VS Code") { app.openInVSCode() }
                 Divider()
@@ -179,6 +181,12 @@ struct ProjectSidebar: View {
                     }
                     .buttonStyle(.plain)
                     .help(p.folder)
+                    .contextMenu {
+                        Button("Project Settings…") { app.settingsProject = p }
+                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.folder)]) }
+                        Divider()
+                        Button("Remove from ClaudeTeam…") { app.confirmRemoveProject(p) }
+                    }
                 }
                 Button { app.chooseFolder() } label: {
                     Label("New project…", systemImage: "plus")

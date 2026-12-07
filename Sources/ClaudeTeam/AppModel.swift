@@ -219,6 +219,56 @@ final class AppModel: ObservableObject {
         open(p)
     }
 
+    /// Project whose settings sheet is open.
+    @Published var settingsProject: Project?
+
+    func renameProject(_ id: String, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        try? projects?.rename(id: id, name: n)
+        reloadProjects()
+        if project?.id == id { project = projectList.first { $0.id == id } }
+    }
+
+    func setProjectModel(_ id: String, _ model: String?) {
+        if let rt = runtimes[id] {
+            rt.session.changeModel(model)  // saves through onModelChange
+        } else {
+            try? projects?.setModel(id: id, model: model)
+            reloadProjects()
+        }
+    }
+
+    func confirmRemoveProject(_ p: Project) {
+        let alert = NSAlert()
+        alert.messageText = "Remove “\(p.name)” from ClaudeTeam?"
+        alert.informativeText = "Its orchestrator and threads stop and disappear from the app. The folder, worktrees, branches and notes stay on disk."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { removeProject(p.id) }
+    }
+
+    /// Removes the project from the app only: its folder, worktrees, branches and notes stay on disk.
+    func removeProject(_ id: String) {
+        if let rt = runtimes.removeValue(forKey: id) {
+            rt.session.stop()
+            rt.threads.stopAll()
+        }
+        try? projects?.delete(id: id)
+        needsYouByProject[id] = nil
+        reloadProjects()
+        if project?.id == id {
+            project = nil
+            session = nil
+            threadManager = nil
+            selectedThreadId = nil
+            openFiles = []
+            openCode = []
+            projectChanges = []
+            if let next = projectList.last { open(next) }
+        }
+    }
+
     func reloadProjects() {
         projectList = (try? projects?.list()) ?? []
     }
@@ -286,7 +336,8 @@ final class AppModel: ObservableObject {
         s.onTurnAborted = { broker.cancelAll(threadId: tid) }
 
         let m = ThreadManager(project: p, store: store, directory: directory) { thread, model in
-            SessionFactory.child(ctx, project: p, thread: thread, model: model)
+            SessionFactory.child(ctx, project: p, thread: thread, model: model,
+                                 askBeforeEdits: ProjectPrefs.askBeforeEdits(pid))
         }
         m.onReport = { [weak s] raw, attributes, body in
             s?.deliverReport(raw: raw, attributes: attributes, body: body)
@@ -480,8 +531,8 @@ final class AppModel: ObservableObject {
     /// Settings → thread limits and idle stop, applied to the open project.
     func applyThreadSettings() {
         let minutes = Self.intSetting(Self.idleMinutesKey, 30)
-        for rt in runtimes.values {
-            rt.threads.maxRunning = max(1, Self.intSetting(Self.maxThreadsKey, 3))
+        for (pid, rt) in runtimes {
+            rt.threads.maxRunning = max(1, ProjectPrefs.maxThreads(pid) ?? Self.intSetting(Self.maxThreadsKey, 3))
             rt.threads.setIdleTimeout(minutes > 0 ? TimeInterval(minutes * 60) : nil)
             rt.handoff.threshold = max(20_000, Self.intSetting(Self.handoffTokensKey, 150_000))
         }

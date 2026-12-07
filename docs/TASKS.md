@@ -26,9 +26,9 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 
 **M4 đang làm**
 - T10 (chờ test): mỗi project một runtime (orchestrator + threads + memory + handoff) chạy song song, chuyển project không dừng project khác; badge số thread "needs you" ở sidebar; memory `~/.claudeteam/projects/<id>/memory/*.md` qua `memory_read`/`memory_write`; `instructions.md` + danh sách note nối vào vai trò orchestrator; handoff khi lượt cuối > 150k token đầu vào (Settings) hoặc tin đầu của ngày mới: xin tóm tắt `[SUMMARY_DONE]`, ghi `daily/YYYY-MM-DD.md`, mở phiên mới với `[handoff]` (tóm tắt + thread chưa done) rồi gửi tin của người dùng. Tab Context có mục Project memory và nút sửa instructions.
-- Còn: T11 (UI quản lý project, Settings theo project).
+- T11 (chờ test): chuột phải project ở sidebar → Project Settings… / Reveal in Finder / Remove from ClaudeTeam… (chỉ gỡ khỏi app, không xoá folder/worktree/note); sheet Project Settings: tên, model mặc định, giới hạn thread riêng, "Ask before work threads edit files", sửa instructions. Lưu theo project trong UserDefaults (`claudeteam.project.<id>.*`).
 
-**Tiếp theo:** T11, rồi người dùng test M4, rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
+**Tiếp theo:** người dùng test M4, rồi M5 (T12 ký/DMG, T13 commit/push + chi phí, T14 chẩn đoán, T16 LSP), rồi M4–M5 (nhiều project, ký và notarize cho team, LSP).
 
 ## Bảng tóm tắt
 
@@ -44,7 +44,7 @@ Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi
 | T08 | M3 | 1 | Opus | XONG (chờ test) · Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
 | T09 | M3 | 1 | Sonnet | XONG (chờ test) · Thông báo macOS, Mở trong Terminal / VS Code, cửa sổ Settings | T07 + người dùng test M2 |
 | T10 | M4 | 1 | Opus | XONG (chờ test) · Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
-| T11 | M4 | 1 | Sonnet | UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
+| T11 | M4 | 1 | Sonnet | XONG (chờ test) · UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
 | T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
 | T13 | M5 | 1 | Sonnet | Nút commit/push, xoá worktree, chi phí và tỉ lệ cache hit | T10 |
 | T14 | M5 | 1 | Sonnet | Kiểm tra hệ thống + gói chẩn đoán | T10 |

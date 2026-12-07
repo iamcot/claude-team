@@ -1,0 +1,113 @@
+import SwiftUI
+import ClaudeTeamCore
+
+/// Per-project preferences kept in UserDefaults (no DB migration needed).
+enum ProjectPrefs {
+    private static func key(_ id: String, _ name: String) -> String { "claudeteam.project.\(id).\(name)" }
+
+    /// Threads running at once for this project; nil = the app setting.
+    static func maxThreads(_ id: String) -> Int? {
+        let v = UserDefaults.standard.integer(forKey: key(id, "maxThreads"))
+        return v > 0 ? v : nil
+    }
+    static func setMaxThreads(_ id: String, _ v: Int?) { UserDefaults.standard.set(v ?? 0, forKey: key(id, "maxThreads")) }
+
+    /// Work threads ask before each file edit (permission mode default instead of acceptEdits).
+    static func askBeforeEdits(_ id: String) -> Bool { UserDefaults.standard.bool(forKey: key(id, "askBeforeEdits")) }
+    static func setAskBeforeEdits(_ id: String, _ v: Bool) { UserDefaults.standard.set(v, forKey: key(id, "askBeforeEdits")) }
+}
+
+/// Sheet: name, default model, thread limit, file-edit approvals, instructions, remove.
+struct ProjectSettingsView: View {
+    @ObservedObject var app: AppModel
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var model = ""
+    @State private var customLimit = false
+    @State private var limit = 3
+    @State private var askBeforeEdits = false
+    @State private var instructions = ""
+    @State private var confirmRemove = false
+
+    private var memory: ProjectMemory { ProjectMemory(projectId: project.id) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("Project") {
+                    TextField("Name", text: $name)
+                    LabeledContent("Folder") {
+                        Text(project.folder).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                    Picker("Default model", selection: $model) {
+                        ForEach(ModelChoice.builtIn) { m in Text(m.label).tag(m.alias) }
+                        if !model.isEmpty && !ModelChoice.builtIn.contains(where: { $0.alias == model }) {
+                            Text(model).tag(model)
+                        }
+                        Text("Claude default").tag("")
+                    }
+                }
+                Section("Threads") {
+                    Toggle("Own limit of threads running at once", isOn: $customLimit)
+                    if customLimit {
+                        Stepper("At most \(limit) running at once", value: $limit, in: 1...10)
+                    }
+                    Toggle("Ask before work threads edit files", isOn: $askBeforeEdits)
+                    Text("Off: work threads edit files in their own worktree without asking (commands still ask). Applies to threads started or resumed after the change.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Instructions for the orchestrator") {
+                    TextEditor(text: $instructions)
+                        .font(.system(size: 12))
+                        .frame(minHeight: 120)
+                    Text("Standing rules for this project (language, conventions, what to avoid). Used from the orchestrator's next start or handoff.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Section {
+                    Button("Remove Project from ClaudeTeam…", role: .destructive) { confirmRemove = true }
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") { save(); dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+        }
+        .frame(width: 520, height: 600)
+        .onAppear(perform: load)
+        .confirmationDialog("Remove “\(project.name)” from ClaudeTeam?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) { dismiss(); app.removeProject(project.id) }
+        } message: {
+            Text("Its orchestrator and threads stop and disappear from the app. The folder, worktrees, branches and notes stay on disk.")
+        }
+    }
+
+    private func load() {
+        name = project.name
+        model = project.model ?? ""
+        let own = ProjectPrefs.maxThreads(project.id)
+        customLimit = own != nil
+        limit = own ?? 3
+        askBeforeEdits = ProjectPrefs.askBeforeEdits(project.id)
+        instructions = memory.instructions
+    }
+
+    private func save() {
+        if name != project.name { app.renameProject(project.id, to: name) }
+        if model != (project.model ?? "") { app.setProjectModel(project.id, model.isEmpty ? nil : model) }
+        ProjectPrefs.setMaxThreads(project.id, customLimit ? limit : nil)
+        ProjectPrefs.setAskBeforeEdits(project.id, askBeforeEdits)
+        if instructions.trimmingCharacters(in: .whitespacesAndNewlines) != memory.instructions {
+            try? memory.setInstructions(instructions)
+        }
+        app.applyThreadSettings()
+    }
+}
