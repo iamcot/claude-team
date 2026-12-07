@@ -1,0 +1,31 @@
+# DECISIONS
+
+Đọc trước khi sửa. Muốn làm khác thì hỏi người dùng trước. Thêm mục mới khi có quyết định hoặc bài học.
+
+## Kiến trúc (2026-12-07)
+
+- **SwiftUI native + `claude` CLI stream-json**, không Electron/TUI. Tauri + Agent SDK TS chỉ là phương án dự phòng nếu cần đa nền tảng.
+- **App tự quản process thread con**, không dựa vào agent teams (experimental, không tạo teammate ở chế độ `-p`) hay agent view / `claude --bg` daemon (research preview). `claude agents`/`attach` chỉ để tham khảo.
+- **Thread con không nói chuyện trực tiếp với nhau hay với orchestrator**; báo cáo đi qua app (`[thread-report]`). Không dùng `SendMessage` làm kênh chính.
+- **MCP server không giữ dữ liệu**, chuyển lời gọi qua Unix socket có token (mẫu từ deskbuddy). Không dùng URL scheme để lấy dữ liệu.
+- **Không dùng `--bare`.** `--bare` bỏ qua OAuth/keychain và đòi `ANTHROPIC_API_KEY`/`apiKeyHelper`; công ty có cơ chế auth riêng, nên chạy chế độ thường để dùng đúng đăng nhập của CLI. Giới hạn những gì repo nạp vào bằng `--strict-mcp-config` và `--allowedTools`/`--disallowedTools`.
+- **Mỗi thread `code` một git worktree + branch `claude-team/<slug>`.** Thread con được commit và push branch của nó (người dùng đồng ý 2026-12-07).
+- **App được gọi mạng bình thường** (người dùng bỏ quy tắc cấm mạng 2026-12-07). Mọi lưu lượng AI vẫn đi qua `claude` CLI.
+- **Phát cho team**: cần ký Developer ID + notarize (M5).
+- **Proxy không giới hạn kết nối/quota theo người** (người dùng xác nhận 2026-12-07); vẫn giữ giới hạn thread song song để tiết kiệm.
+
+## Bài học mang từ deskbuddy
+
+- `ENABLE_TOOL_SEARCH=false` cho phiên có tool MCP của app, nếu không tool bị deferred và model trả lời từ trí nhớ. Đã kiểm lại 2026-12-07 trên Claude Code 2.1.337: không đặt thì `system/init.tools` không có `mcp__claudeteam__*`; đặt `false` thì có.
+- Mỗi tin gửi phiên dài hạn có dòng `[now <giờ địa phương có offset> <thứ> <múi giờ>]`; UI bỏ dòng này khi hiển thị.
+- Không bảo Claude tự sửa `settings.json` để cấp quyền (vòng lặp restart). Quyền đi qua `--permission-prompt-tool`. Bash chỉ khớp theo từ đầu, không tự khớp lệnh ghép (`;`, `&&`, `|`, `$(`).
+- Chỉ gửi vào phiên khi idle; không gửi khi đang bận hoặc chờ quyền.
+- Handoff khi xoá ngữ cảnh: xin tóm tắt, app tự ghi file, gửi `[handoff]…[/handoff]` vào phiên mới; UI hiện thành thẻ.
+- Chat SwiftUI: không dùng `.textSelection` trong bong bóng (nhấp nháy, mất Markdown); dùng NSTextView chỉ đọc. Không có menu Edit thì ⌘C/V/A/X/Z phải đi qua responder chain.
+- Ký app bằng chứng chỉ cố định để build lại không mất quyền macOS.
+- `--resume` vào session-id không còn → process thoát sớm; bỏ id cũ và mở phiên mới.
+- Log qua một hàm duy nhất, không ghi nội dung chat.
+
+## Bài học mới
+
+- (2026-12-07) Event `result` có thể `subtype: "success"` nhưng `is_error: true` (ví dụ lỗi đăng nhập). Phải xét cả hai.

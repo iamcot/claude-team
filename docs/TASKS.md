@@ -1,0 +1,159 @@
+# TASKS
+
+Mỗi task là một thread riêng. Model đề xuất: **Opus** cho phần lõi khó (process, đồng thời, giao thức, điều phối), **Sonnet** cho phần rõ đặc tả (khung, UI theo mẫu, script). Mỗi task push thẳng lên `main` của `iamcot/claude-team`.
+
+**Cổng test:** sau mỗi mốc (M1, M2, M3…) dừng để người dùng chạy thử trên Mac thật, rồi mới mở task của mốc sau. Trong một mốc, các task cùng "đợt" chạy song song được.
+
+## Phần chung, dán vào đầu mọi prompt
+
+> Repo `iamcot/claude-team` (nhánh `main`, push thẳng lên main, người dùng đã đồng ý). Đọc `CLAUDE.md`, `docs/PLAN.md`, `docs/DECISIONS.md` trước khi làm. Repo `iamcot/deskbuddy` chỉ để tham khảo cách làm (file cụ thể được nêu trong task), không sửa repo đó. Môi trường cloud không có Swift/macOS: build và test chạy trên GitHub Actions (`.github/workflows/ci.yml`, runner `macos-15`). Sau khi push, đọc kết quả check run của commit qua `gh api repos/iamcot/claude-team/commits/<sha>/check-runs`; đỏ thì đọc log, sửa, push lại tới khi xanh. Trước khi push: `git fetch origin main && git rebase origin/main` vì có thể có thread khác vừa push. Chuỗi cho người dùng bằng tiếng Việt. Có quyết định hoặc bài học mới thì ghi vào `docs/DECISIONS.md`. Xong thì báo: đã làm gì, commit nào, CI xanh chưa, người dùng cần test gì.
+
+## Bảng tóm tắt
+
+| ID | Mốc | Đợt | Model | Việc | Phụ thuộc |
+| --- | --- | --- | --- | --- | --- |
+| T01 | M1 | 1 | Sonnet | Khung Swift package + CI macOS | không (chạy song song với M0) |
+| T02 | M1 | 2 | Opus | `StreamEvent` parser + `SessionHost` | T01 |
+| T03 | M1 | 2 | Sonnet | Socket server + `claudeteam-mcp` bằng Swift | T01 |
+| T04 | M1 | 2 | Sonnet | SQLite store + `TranscriptLoader` | T01 |
+| T05 | M1 | 3 | Opus | Cửa sổ chat orchestrator + thẻ quyền, nối mọi phần M1 | T02, T03, T04 + báo cáo spike M0 |
+| T06 | M2 | 1 | Opus | `ThreadManager`: spawn_thread, worktree, báo cáo về orchestrator | T05 + người dùng test M1 |
+| T07 | M2 | 2 | Sonnet | Navigator thread theo trạng thái + thẻ báo cáo | T06 |
+| T08 | M3 | 1 | Opus | Split view, Done/Reopen, idle stop, khôi phục khi mở lại app | T07 + người dùng test M2 |
+| T09 | M3 | 1 | Sonnet | Thông báo macOS, Mở trong Terminal, cửa sổ Settings | T07 + người dùng test M2 |
+| T10 | M4 | 1 | Opus | Nhiều project, memory, handoff orchestrator | T08 + người dùng test M3 |
+| T11 | M4 | 1 | Sonnet | UI thêm/xoá project, Settings theo project | T08 + người dùng test M3 |
+| T12 | M5 | 1 | Sonnet | Ký Developer ID, notarize, DMG, hướng dẫn cài cho team | T10 |
+| T13 | M5 | 1 | Sonnet | Xem diff worktree, nút commit/push, chi phí theo thread | T10 |
+| T14 | M5 | 1 | Sonnet | Kiểm tra hệ thống + gói chẩn đoán | T10 |
+
+Opus: T02, T05, T06, T08, T10 (5 task). Sonnet: 9 task.
+
+---
+
+## T01 · Sonnet · Khung Swift package + CI
+
+Tạo Swift package ở gốc repo, `swift-tools-version: 5.10`, `platforms: [.macOS(.v14)]`:
+- Library `ClaudeTeamCore` (`Sources/ClaudeTeamCore/`): Foundation only, không import SwiftUI/AppKit, để test được. Thêm file `Version.swift` với `public enum ClaudeTeamCore { public static let version = "0.1.0" }`.
+- Executable `ClaudeTeam` (`Sources/ClaudeTeam/`): app SwiftUI tối thiểu (`@main struct ClaudeTeamApp: App` với `WindowGroup` hiện "ClaudeTeam" + version từ Core). Gọi `NSApplication.shared.setActivationPolicy(.regular)` để chạy được từ `swift run`.
+- Executable `claudeteam-mcp` (`Sources/ClaudeTeamMCP/`): `main.swift` tạm in phiên bản rồi thoát; T03 sẽ viết thật.
+- Test target `ClaudeTeamCoreTests` (XCTest) với một test cho version.
+- Thư mục `Tests/Fixtures/` chép `spike/tests/fake_claude.py` vào làm claude giả cho test sau này (giữ bản trong spike).
+- `.github/workflows/ci.yml`: chạy khi push và pull_request. Job `swift` trên `macos-15`: `swift build` và `swift test`. Job `spike` trên `ubuntu-latest`: `python3 -m unittest discover -s spike/tests`.
+- `scripts/run.sh`: `swift build && .build/debug/ClaudeTeam` cho người dùng chạy thử.
+- Cập nhật README phần "Build".
+
+Xong khi: CI xanh cả hai job.
+
+## T02 · Opus · StreamEvent parser + SessionHost
+
+Trong `ClaudeTeamCore`:
+- `StreamEvent`: enum giải mã từng dòng stdout của `claude -p --output-format stream-json --verbose --include-partial-messages`: `systemInit(sessionId, model, tools, mcpServers, capabilities)`, `assistant(message)`, `user(message)`, `streamDelta(text)`, `result(subtype, isError, text, totalCostUSD, sessionId, usage)`, `apiRetry(attempt, maxRetries, delayMs, errorStatus, error)`, `other(type, subtype, raw)`. Field lạ thì bỏ qua, không throw. Content block: text, tool_use (id, name, input JSON), tool_result. Lưu ý `result` có thể `subtype: "success"` nhưng `is_error: true`.
+- `SessionConfig`: đường dẫn claude, cwd, model, resume/sessionId, mcpConfig JSON, permissionPromptTool, permissionMode, allowed/disallowed tools, appendSystemPrompt, env thêm (luôn có `ENABLE_TOOL_SEARCH=false`). Hàm `arguments()` dựng đúng cờ như `docs/PLAN.md` mục "Cờ khi chạy claude". Không dùng `--bare`.
+- `SessionHost` (actor hoặc class có queue riêng): `start()`, `send(text)` (ghi `{"type":"user","message":{"role":"user","content":...}}` + `\n`), `interrupt()` (SIGINT), `stop()` (đóng stdin, chờ, rồi SIGTERM), luồng event ra ngoài qua `AsyncStream<StreamEvent>` hoặc callback, `state`: `starting | busy | idle | stopped | failed(reason)`. Có hàng đợi: gửi khi đang busy thì xếp hàng, gửi tiếp khi có `result`. Process chết bất thường thì `failed`; `restart()` dùng `--resume <sessionId>`; nếu resume thoát ngay (session-id không còn) thì báo lỗi rõ để caller mở phiên mới (bài học deskbuddy). Đọc stdout theo dòng, chịu được dòng rất dài.
+- `ClaudeLocator`: dò binary `claude` (setting → `~/.local/bin/claude` → `~/.claude/local/claude` → `/opt/homebrew/bin/claude` → `/usr/local/bin/claude`).
+- `NowStamp.make(date, tz)` → `[now 2026-12-07T19:53:00+07:00 Mon Asia/Ho_Chi_Minh]`, và `NowStamp.strip(text)`.
+- Test: parser với các dòng JSON mẫu (chép từ output thật trong `spike/`), SessionHost chạy với `Tests/Fixtures/fake_claude.py` (gọi qua `/usr/bin/env python3`): 3 lượt, hàng đợi khi busy, resume, process chết.
+
+Tham khảo: `deskbuddy/Sources/DeskBuddy/BrainSession.swift`, `BrainEvent.swift`.
+
+## T03 · Sonnet · Socket server + claudeteam-mcp
+
+Port `spike/claudeteam_mcp.py` và `FakeApp` trong `spike/spike.py` sang Swift, giữ đúng giao thức:
+- `ClaudeTeamCore/AppSocket/`: `SocketProtocol` (Codable `Request{id, token, method, params: JSON, thread_id}`, `Response{id, ok, result?, error?}`, kiểu `JSONValue`), `AppSocketServer` (Unix socket bằng POSIX `socket/bind/listen/accept`, tạo `~/.claudeteam/run/` 0700, socket 0600, token ngẫu nhiên ghi `~/.claudeteam/run/token` 0600, xoá socket cũ khi khởi động, mỗi kết nối đọc một dòng → `dispatcher(method, params, threadId) async -> Result` → ghi một dòng; sai token trả `bad_token`), `AppSocketClient` (dùng trong MCP).
+- `Sources/ClaudeTeamMCP/main.swift`: MCP stdio (JSON-RPC 2.0 từng dòng): `initialize` (trả protocolVersion client gửi, `capabilities.tools`), `tools/list`, `tools/call` → chuyển sang app qua `AppSocketClient`, `ping`; bỏ qua notification. Danh sách tool lấy từ app qua method `tools.list` khi `initialize` (app quyết định thread nào có tool nào theo `CLAUDETEAM_THREAD_ID`); app không trả lời được thì dùng danh sách rỗng. `permission_prompt` trả text là JSON `{"behavior":"allow","updatedInput":…}` hoặc `{"behavior":"deny","message":…}`. Lỗi app → `isError: true`, không làm chết server.
+- Test: server + client khứ hồi, sai token, quyền file socket; chạy binary `claudeteam-mcp` với stdin giả lập initialize/tools/list/tools/call qua một server test.
+
+Tham khảo: `deskbuddy/Sources/DeskBuddy/AppSocketServer.swift`, `deskbuddy/Sources/DeskBuddyMCP/main.swift`.
+
+## T04 · Sonnet · SQLite store + TranscriptLoader
+
+- `ClaudeTeamCore/Store/Database.swift`: wrapper mỏng trên `import SQLite3` của hệ thống (không thêm dependency), WAL, prepared statement, migration theo `schema_version`.
+- Schema v1:
+  - `projects(id TEXT PK, name, folder, orchestrator_session_id, model, created_at, updated_at)`
+  - `threads(id TEXT PK, project_id, title, mode 'code'|'research', status 'queued'|'running'|'needs_you'|'review_ready'|'done'|'failed', session_id, worktree_path, branch, created_at, updated_at, resolved_at, last_summary)`
+  - `thread_events(id INTEGER PK, thread_id, at, kind, payload_json)` (spawn, report, status_change, permission; không lưu nội dung chat)
+  - `permissions(project_id, tool_pattern, decision, created_at)` cho "Luôn cho phép"
+- `ProjectStore`, `ThreadStore`: CRUD, mỗi thao tác ghi đúng một hàng. Model Swift `Project`, `ChatThread` (tránh tên `Thread`), `ThreadStatus`.
+- `TranscriptLoader`: tìm `~/.claude/projects/*/<sessionId>.jsonl` (tên thư mục = cwd với mọi ký tự không phải chữ/số thay bằng `-`; tên dài quá 200 ký tự thì bị cắt + hash, nên tìm bằng glob theo sessionId), đọc thành `[TranscriptEntry(role, text, toolUses, timestamp)]`, bỏ dòng `[now …]` đầu tin người dùng, nhận diện `[thread-report …]` và `[handoff]` thành loại riêng. Dòng hỏng thì bỏ qua.
+- Test với DB tạm và file JSONL mẫu.
+
+Tham khảo: `deskbuddy/Sources/DeskBuddy/MeetingStore.swift` (migrate), `TranscriptLoader.swift`.
+
+## T05 · Opus · Cửa sổ orchestrator (hoàn tất M1)
+
+Nối T02–T04 thành app chạy được cho **một** project:
+- Lần đầu: chọn folder project (NSOpenPanel), lưu vào `projects`.
+- Khởi động `AppSocketServer` và orchestrator `SessionHost`: cwd = folder project; `--append-system-prompt` vai trò orchestrator (viết ngắn trong `Resources/orchestrator_prompt.md`: điều phối, việc sửa code giao cho thread con, câu hỏi nhanh thì tự trả lời, trả lời tiếng Việt); tool chỉ đọc + `mcp__claudeteam__*`; `--permission-prompt-tool mcp__claudeteam__permission_prompt`; resume `orchestrator_session_id`.
+- Cửa sổ: sidebar trái (tên project, chỗ trống cho thread), chat ở giữa. Bong bóng người dùng/assistant, Markdown, streaming từ `streamDelta`, hiện tool call gọn (tên + tóm tắt tham số), ô nhập (Enter gửi, Shift+Enter xuống dòng), nút Dừng (interrupt). Chữ chọn được bằng NSTextView chỉ đọc, không dùng `.textSelection` (xem DECISIONS). ⌘C/V/A qua responder chain.
+- Mở lại app: hiện lịch sử từ `TranscriptLoader`, tiếp tục đúng session.
+- `PermissionBroker`: method socket `permission_prompt` → thẻ trong chat "Cho phép / Luôn cho phép / Từ chối" với tên tool + tham số; "Luôn cho phép" lưu bảng `permissions` theo project và áp dụng ngay lần sau (Bash khớp theo từ đầu, không tự khớp lệnh ghép `;` `&&` `|` `$(`).
+- Thanh trạng thái: model, trạng thái phiên, chi phí lượt cuối. Lỗi khởi động (không thấy claude, lỗi đăng nhập/proxy từ `result.is_error` hay `api_retry`) hiện rõ kèm gợi ý sửa.
+- Tool tạm `ping_app` để kiểm tra. Các tool thread (`spawn_thread`…) chưa có ở M1.
+
+Xong khi: CI xanh; ghi trong báo cáo các bước người dùng test M1 (chat nhiều lượt, duyệt quyền Bash, tắt mở lại app vẫn tiếp tục).
+
+Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swift`, `SelectableText.swift`, `PermissionBroker.swift`, `PermissionRules.swift`, `PermissionCardView.swift`.
+
+## T06 · Opus · ThreadManager (M2 lõi)
+
+- Tool cho orchestrator qua socket: `spawn_thread`, `list_threads`, `message_thread`, `read_thread`, `close_thread` đúng đặc tả `docs/PLAN.md`. Thread con có `report`, `memory_read`, `permission_prompt`. Danh sách tool theo `CLAUDETEAM_THREAD_ID` (`tools.list`).
+- `spawn_thread(mode: code)`: `git worktree add <project>/.claude-team/worktrees/<slug> -b claude-team/<slug> <base_branch|HEAD>`; thêm `.claude-team/` vào `.git/info/exclude` của repo. `research`: cwd = folder project, tool chỉ đọc. Thread `code`: `--permission-mode acceptEdits`, Bash qua thẻ duyệt, được commit và push branch của nó, không push main/master, không force push (ghi vào system prompt của thread con, `Resources/thread_prompt.md`).
+- Giới hạn 3 thread chạy cùng lúc (setting), dư thì `queued`.
+- Khi thread con có `result` và idle: status `review_ready` (hoặc `failed` nếu `is_error`), lưu `last_summary`, gửi vào orchestrator `[thread-report id=… title=… status=…]` + kết quả cuối ≤1500 ký tự. Orchestrator đang busy thì gom các báo cáo, gửi một tin khi idle. `report()` từ con gửi ngay theo cùng cách. Báo cáo là dữ liệu, không bao giờ là sự đồng ý của người dùng.
+- Quyền của thread con hiện trong thread con, status `needs_you`.
+- Mô hình quan sát được (ObservableObject/@Observable) cho UI T07. Tạm thời một danh sách thread đơn giản ở sidebar để test.
+- Test lõi bằng fake claude: spawn, queue, báo cáo, gom báo cáo, close.
+
+## T07 · Sonnet · Navigator + thẻ báo cáo (hoàn tất M2)
+
+- Sidebar: thread của project nhóm theo Đang chạy / Cần bạn / Chờ review / Xong (thu gọn), badge số thread `needs_you`, spinner cho `running`, dòng `last_summary`.
+- Trong chat orchestrator: tin `[thread-report …]` hiện thành thẻ (tiêu đề thread, trạng thái, tóm tắt, nút "Mở thread"), không phải bong bóng người dùng. Tương tự thẻ `[handoff]`.
+- Bấm thread: tạm mở transcript chỉ đọc trong sheet (T08 thay bằng split view).
+- Xong khi CI xanh; ghi các bước người dùng test M2 (yêu cầu "sửa bug A và viết test cho B" sinh 2 thread song song, cả hai tự báo về).
+
+## T08 · Opus · Split view và vòng đời thread (M3 lõi)
+
+- Cột phải: chat trực tiếp với thread con (cùng view chat như orchestrator), mở từ sidebar hoặc thẻ báo cáo; đóng/mở không ảnh hưởng process.
+- Header: Done (dừng process, giữ transcript, status `done`, ghi `resolved_at`), Reopen (resume session, status `review_ready`), Thử lại khi `failed`.
+- Idle 30 phút (setting) → dừng process, giữ session_id; gửi tin mới thì tự `--resume`.
+- Mở lại app: khôi phục mọi thread; thread đang `running` lúc tắt → `failed` có nút Thử lại (resume) hoặc tự resume nếu bật setting.
+- Test lõi bằng fake claude.
+
+## T09 · Sonnet · Thông báo, Terminal, Settings (M3)
+
+- `UNUserNotificationCenter`: thông báo khi thread sang `needs_you`, `review_ready`, `failed` (chỉ khi app không ở trước). Bấm thông báo mở đúng thread.
+- Nút "Mở trong Terminal": mở Terminal.app chạy `cd <worktree> && claude --resume <session_id>` (AppleScript qua `NSAppleScript`, escape đường dẫn). Cảnh báo nếu thread đang chạy trong app (hai process cùng session).
+- Cửa sổ Settings: đường dẫn claude (nút Dò lại), model mặc định, số thread tối đa, phút idle, tự resume khi mở app.
+
+## T10 · Opus · Nhiều project, memory, handoff (M4 lõi)
+
+- Mỗi project một orchestrator SessionHost riêng, chỉ chạy khi project được mở hoặc có thread đang chạy.
+- Memory: `~/.claudeteam/projects/<id>/memory/*.md`, tool `memory_read(path?)` (không path thì liệt kê), `memory_write(path, content)` (chỉ orchestrator). Hướng dẫn project: `instructions.md` nối vào system prompt.
+- Handoff: khi usage của orchestrator vượt ngưỡng (setting, mặc định 150k token input) hoặc sang ngày mới lúc người dùng gửi tin đầu: xin tóm tắt + `[SUMMARY_DONE]`, app ghi `~/.claudeteam/projects/<id>/daily/YYYY-MM-DD.md`, mở phiên mới, gửi `[handoff]…[/handoff]` kèm danh sách thread chưa done.
+- Test lõi.
+
+## T11 · Sonnet · UI nhiều project (M4)
+
+- Navigator: danh sách project, thêm (chọn folder, đặt tên), đổi tên, xoá (chỉ xoá khỏi app, không xoá folder/worktree), badge `needs_you` theo project.
+- Settings theo project: model, số thread tối đa, permission mode mặc định cho thread `code`, sửa `instructions.md`.
+- Khi thêm project: kiểm tra là git repo; nhắc chạy `claude` một lần trong folder để chấp nhận trust nếu cần.
+
+## T12 · Sonnet · Phát cho team (M5)
+
+- `scripts/release.sh`: build Release (`swift build -c release`), dựng `ClaudeTeam.app` (Info.plist, icon, nhúng `claudeteam-mcp` trong `Contents/MacOS`), ký Developer ID (`codesign --options runtime`), notarize (`xcrun notarytool submit --wait`), staple, đóng DMG. Biến cho team ID, keychain profile; không commit bí mật.
+- Workflow GitHub tuỳ chọn chạy khi có tag, dùng secret.
+- `docs/INSTALL.md` cho đồng nghiệp: yêu cầu, cài, cấu hình proxy trong `~/.claude/settings.json`, xử lý lỗi thường gặp.
+
+## T13 · Sonnet · Diff, commit/push, chi phí (M5)
+
+- Nút "Xem diff" ở header thread `code`: `git diff` của worktree so với base branch, hiển thị theo file, tô màu.
+- Nút "Commit & push" (hỏi message, mặc định gợi ý từ title thread) và "Xoá worktree" (khi done, cảnh báo nếu còn thay đổi chưa commit).
+- Chi phí: cộng `total_cost_usd` và token từ event `result` theo thread và theo project, hiện trên header và trong Settings.
+
+## T14 · Sonnet · Chẩn đoán (M5)
+
+- "Kiểm tra hệ thống": claude tìm thấy + phiên bản, một lượt `claude -p` ngắn (đăng nhập + proxy), socket, DB, quyền thư mục `~/.claudeteam`, cảnh báo nếu nằm trong thư mục iCloud/Dropbox. Mỗi bước có cách sửa.
+- "Tạo gói chẩn đoán": zip ra Desktop gồm phiên bản, kết quả kiểm tra, log (`~/.claudeteam/logs/`, xoay vòng 2 MB, không ghi nội dung chat), cấu hình đã che bí mật.
+
+Tham khảo: `deskbuddy/Sources/DeskBuddy/Diagnostics.swift`, `DiagLog.swift`.
