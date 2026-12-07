@@ -8,6 +8,8 @@ struct SelectableText: NSViewRepresentable {
     var font: NSFont = .systemFont(ofSize: 13)
     /// Markdown inline (đậm, nghiêng, `code`, link); giữ nguyên xuống dòng.
     var markdown: Bool = false
+    /// true: always take the full proposed width (assistant messages, cards). false: shrink to the text (user bubbles).
+    var fillWidth: Bool = false
 
     final class WrappingTextView: NSTextView {
         override func setFrameSize(_ newSize: NSSize) {
@@ -52,7 +54,7 @@ struct SelectableText: NSViewRepresentable {
         tc.containerSize = NSSize(width: maxW, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
         let used = lm.usedRect(for: tc)
-        let w = min(maxW, ceil(used.width) + 1)
+        let w = fillWidth ? maxW : min(maxW, ceil(used.width) + 1)
         tc.containerSize = NSSize(width: w, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
         return CGSize(width: w, height: ceil(lm.usedRect(for: tc).height))

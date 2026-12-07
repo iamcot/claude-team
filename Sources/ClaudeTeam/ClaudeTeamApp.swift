@@ -22,7 +22,7 @@ struct ClaudeTeamApp: App {
         }
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Chọn folder project…") { app.chooseFolder() }
+                Button("Open Project Folder…") { app.chooseFolder() }
                     .keyboardShortcut("o", modifiers: [.command])
             }
         }

@@ -89,7 +89,7 @@ final class AppModel: ObservableObject {
             projects = ProjectStore(db: db)
             permissions = PermissionStore(db: db)
         } catch {
-            setupError = "Không mở được ~/.claudeteam/app.db: \(error)"
+            setupError = "Could not open ~/.claudeteam/app.db: \(error)"
             return
         }
         do {
@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
             try srv.start()
             server = srv
         } catch {
-            setupError = "Không mở được socket ~/.claudeteam/run/app.sock: \(error.localizedDescription)"
+            setupError = "Could not open socket ~/.claudeteam/run/app.sock: \(error.localizedDescription)"
             return
         }
         locateClaude()
@@ -124,14 +124,14 @@ final class AppModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Chọn"
-        panel.message = "Chọn folder (repo) của project"
+        panel.prompt = "Choose"
+        panel.message = "Choose the project folder (repository)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let p = Project(name: url.lastPathComponent, folder: url.path, model: ModelChoice.defaultAlias)
         do {
             try projects?.insert(p)
         } catch {
-            setupError = "Không lưu được project: \(error)"
+            setupError = "Could not save the project: \(error)"
             return
         }
         open(p)
@@ -150,7 +150,7 @@ final class AppModel: ObservableObject {
             return
         }
         guard let mcp = mcpBinaryPath, let srv = server else {
-            setupError = "Không thấy claudeteam-mcp cạnh file chạy của app. Chạy `swift build` để build cả hai."
+            setupError = "claudeteam-mcp was not found next to the app executable. Run scripts/run.sh to build both."
             return
         }
         let ctx = LaunchContext(claudePath: claude, mcpBinaryPath: mcp, socketPath: srv.socketPath, token: srv.token)
@@ -185,7 +185,7 @@ final class AppModel: ObservableObject {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.showsHiddenFiles = true
-        panel.message = "Chọn file chạy claude (thường ở ~/.local/bin/claude)"
+        panel.message = "Choose the claude executable (usually ~/.local/bin/claude)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         setClaudePath(url.path)
     }

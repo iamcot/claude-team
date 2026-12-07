@@ -9,7 +9,7 @@ enum SocketIO {
         addr.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
         let capacity = MemoryLayout.size(ofValue: addr.sun_path)
-        guard bytes.count < capacity else { throw AppSocketError("Đường dẫn socket quá dài (\(bytes.count) ≥ \(capacity))") }
+        guard bytes.count < capacity else { throw AppSocketError("Socket path too long (\(bytes.count) ≥ \(capacity))") }
         withUnsafeMutablePointer(to: &addr.sun_path) { p in
             p.withMemoryRebound(to: CChar.self, capacity: capacity) { dst in
                 for (i, b) in bytes.enumerated() { dst[i] = CChar(bitPattern: b) }
@@ -21,7 +21,7 @@ enum SocketIO {
 
     static func makeSocket() throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw AppSocketError("socket() lỗi: \(String(cString: strerror(errno)))") }
+        guard fd >= 0 else { throw AppSocketError("socket() failed: \(String(cString: strerror(errno)))") }
         #if canImport(Darwin)
         var one: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
@@ -44,7 +44,7 @@ enum SocketIO {
             if n < 0 {
                 if errno == EINTR { continue }
                 if errno == EAGAIN || errno == EWOULDBLOCK { throw AppSocketError("timeout") }
-                throw AppSocketError("read() lỗi: \(String(cString: strerror(errno)))")
+                throw AppSocketError("read() failed: \(String(cString: strerror(errno)))")
             }
             if n == 0 { return data.isEmpty ? nil : data }
             if let nl = buf[0..<n].firstIndex(of: 0x0A) {
@@ -52,7 +52,7 @@ enum SocketIO {
                 return data
             }
             data.append(contentsOf: buf[0..<n])
-            if data.count > maxLineBytes { throw AppSocketError("Dòng quá dài") }
+            if data.count > maxLineBytes { throw AppSocketError("Line too long") }
         }
     }
 
@@ -64,7 +64,7 @@ enum SocketIO {
                 let n = write(fd, base + sent, data.count - sent)
                 if n < 0 {
                     if errno == EINTR { continue }
-                    throw AppSocketError("write() lỗi: \(String(cString: strerror(errno)))")
+                    throw AppSocketError("write() failed: \(String(cString: strerror(errno)))")
                 }
                 sent += n
             }

@@ -32,7 +32,7 @@ public final class AppSocketServer: @unchecked Sendable {
         token = Self.randomToken()
         try? fm.removeItem(atPath: tokenPath)
         guard fm.createFile(atPath: tokenPath, contents: Data(token.utf8), attributes: [.posixPermissions: 0o600]) else {
-            throw AppSocketError("Không ghi được file token")
+            throw AppSocketError("Could not write the token file")
         }
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenPath)
 
@@ -46,12 +46,12 @@ public final class AppSocketServer: @unchecked Sendable {
         }
         guard bindResult == 0 else {
             let msg = String(cString: strerror(errno)); close(fd)
-            throw AppSocketError("bind() lỗi: \(msg)")
+            throw AppSocketError("bind() failed: \(msg)")
         }
         chmod(socketPath, 0o600)
         guard listen(fd, 16) == 0 else {
             let msg = String(cString: strerror(errno)); close(fd)
-            throw AppSocketError("listen() lỗi: \(msg)")
+            throw AppSocketError("listen() failed: \(msg)")
         }
         listenFD = fd
         running = true

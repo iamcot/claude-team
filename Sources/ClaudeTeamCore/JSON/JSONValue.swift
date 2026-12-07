@@ -83,7 +83,7 @@ extension JSONValue: Codable {
         } else if let o = try? c.decode([String: JSONValue].self) {
             self = .object(o)
         } else {
-            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Không phải JSON")
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Not JSON")
         }
     }
 

@@ -19,7 +19,7 @@ public enum ThreadIdentity {
     /// Chính sách theo vai trò cho `PermissionBroker`.
     public static func rolePolicy(threadId: String, toolName: String) -> String? {
         if isOrchestrator(threadId), fileEditTools.contains(toolName) {
-            return "Orchestrator không sửa file. Hãy giao việc sửa code cho một thread con bằng spawn_thread, hoặc nói người dùng biết cần sửa gì."
+            return "The orchestrator does not edit files. Delegate code changes to a child thread with spawn_thread, or tell the user what needs to change."
         }
         return nil
     }

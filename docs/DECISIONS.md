@@ -56,3 +56,7 @@
 - (2026-12-07, T05) Chat hiện Markdown bằng `AttributedString` inline + tách khối ``` (không thêm thư viện MarkdownUI như deskbuddy, để package không có dependency ngoài). Ô nhập là NSTextView: Enter gửi, Shift/Option+Enter xuống dòng, không bắt Enter khi đang có marked text (bộ gõ tiếng Việt).
 - (2026-12-07, T05) Model mặc định của project mới là `sonnet` (giống deskbuddy). Phiên mới dùng `--session-id <uuid>`; `session_id` chỉ lưu DB sau `result` đầu tiên. Resume báo không còn phiên → mở phiên mới một lần và gửi lại tin vừa rồi.
 - (2026-12-07, T05) `AppRouter.dispatcher` giữ router mạnh: bản đầu dùng `[weak self]`, router bị giải phóng nên mọi lời gọi MCP trả `app_unavailable`.
+- (2026-12-07, người dùng test M1) App hoàn toàn bằng tiếng Anh: UI, thông báo, lỗi, mô tả tool MCP, prompt. Docs và commit vẫn tiếng Việt.
+- (2026-12-07, test M1) `SelectableText` co theo bề rộng chữ làm tin assistant đang stream bị kẹt ở cột hẹp (chữ vỡ từng từ). Tin assistant, code, thẻ dùng `fillWidth: true` (luôn lấy đủ bề rộng được đề xuất); chỉ bong bóng người dùng co theo chữ.
+- (2026-12-07, test M1) Ô nhập NSTextView phải đặt frame/minSize/maxSize/containerSize theo `contentSize` của NSScrollView, nếu không chữ không xuống dòng; ô cao 1 dòng, tự giãn tới 8 dòng.
+- (2026-12-07, test M1) Chạy file thực thi trần (không .app) làm macOS log liên tục `getApplicationProperty: called with invalid property`. `scripts/run.sh` gói thành `.build/ClaudeTeam.app` (Info.plist ở `scripts/`), `claudeteam-mcp` nằm cạnh trong `Contents/MacOS`.

@@ -27,11 +27,11 @@ public enum PermissionOutcome: Sendable, Equatable {
 
     public var label: String {
         switch self {
-        case .allowed: return "Đã cho phép"
-        case .allowedAlways: return "Đã cho phép luôn"
-        case .denied: return "Đã từ chối"
-        case .timedOut: return "Hết giờ chờ, đã từ chối"
-        case .cancelled: return "Đã huỷ"
+        case .allowed: return "Allowed"
+        case .allowedAlways: return "Always allowed"
+        case .denied: return "Denied"
+        case .timedOut: return "Timed out, denied"
+        case .cancelled: return "Cancelled"
         }
     }
 }
@@ -87,11 +87,11 @@ public final class PermissionBroker: @unchecked Sendable {
         case .allowed, .allowedAlways:
             return Self.allow(input)
         case .timedOut:
-            return Self.deny("Người dùng chưa trả lời yêu cầu quyền. Nói ngắn gọn bạn cần làm gì để họ thử lại.")
+            return Self.deny("The user did not answer the permission request. Briefly say what you need so they can try again.")
         case .cancelled:
-            return Self.deny("Lượt đã bị dừng, yêu cầu quyền bị huỷ.")
+            return Self.deny("The turn was stopped; the permission request was cancelled.")
         case .denied:
-            return Self.deny("Người dùng đã từ chối quyền dùng \(toolName). Đừng tìm cách khác để vượt qua; hỏi họ muốn làm thế nào.")
+            return Self.deny("The user denied permission to use \(toolName). Do not try to work around it; ask them how they want to proceed.")
         }
     }
 

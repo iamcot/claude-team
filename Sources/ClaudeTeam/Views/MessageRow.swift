@@ -25,17 +25,17 @@ struct MessageRow: View {
                 PermissionCard(ask: ask, outcome: item.permissionOutcome, onDecide: onDecide)
             }
         case .threadReport:
-            NoticeBox(icon: "doc.text", title: "Báo cáo từ thread \(item.attributes["title"] ?? "")",
+            NoticeBox(icon: "doc.text", title: "Report from thread \(item.attributes["title"] ?? "")",
                       text: item.text, tint: .blue)
         case .handoff:
-            NoticeBox(icon: "arrow.triangle.2.circlepath", title: "Chuyển phiên", text: item.text, tint: .purple)
+            NoticeBox(icon: "arrow.triangle.2.circlepath", title: "Session handoff", text: item.text, tint: .purple)
         case .info:
             Text(item.text)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
         case .error:
-            NoticeBox(icon: "exclamationmark.triangle.fill", title: "Lỗi", text: item.text, tint: .orange)
+            NoticeBox(icon: "exclamationmark.triangle.fill", title: "Error", text: item.text, tint: .orange)
         }
     }
 }
@@ -52,10 +52,10 @@ struct AssistantMessage: View {
             ForEach(MarkdownSegment.split(item.text)) { seg in
                 switch seg.kind {
                 case .text:
-                    SelectableText(text: seg.content, markdown: true)
+                    SelectableText(text: seg.content, markdown: true, fillWidth: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 case .code:
-                    SelectableText(text: seg.content, font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+                    SelectableText(text: seg.content, font: .monospacedSystemFont(ofSize: 12, weight: .regular), fillWidth: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
@@ -128,24 +128,24 @@ struct PermissionCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield")
-                Text("Claude xin quyền dùng \(ask.toolName)")
+                Text("Claude wants to use \(ask.toolName)")
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
             }
             if !ask.summary.isEmpty {
-                SelectableText(text: ask.summary, font: .monospacedSystemFont(ofSize: 11, weight: .regular))
+                SelectableText(text: ask.summary, font: .monospacedSystemFont(ofSize: 11, weight: .regular), fillWidth: true)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let outcome {
                 Text(outcome.label).font(.caption).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 8) {
-                    Button("Cho phép") { onDecide(ask.id, .allowOnce) }
+                    Button("Allow") { onDecide(ask.id, .allowOnce) }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
-                    Button("Luôn cho phép \(ask.rule.label)") { onDecide(ask.id, .allowAlways) }
+                    Button("Always allow \(ask.rule.label)") { onDecide(ask.id, .allowAlways) }
                         .buttonStyle(.bordered)
-                    Button("Từ chối") { onDecide(ask.id, .deny) }
+                    Button("Deny") { onDecide(ask.id, .deny) }
                         .buttonStyle(.bordered)
                         .tint(.red)
                 }
@@ -170,7 +170,7 @@ struct NoticeBox: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(tint)
             if !text.isEmpty {
-                SelectableText(text: text, markdown: true)
+                SelectableText(text: text, markdown: true, fillWidth: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -196,6 +196,6 @@ struct CopyButton: View {
                 .foregroundStyle(copied ? Color.green : Color.secondary)
         }
         .buttonStyle(.plain)
-        .help("Copy cả tin")
+        .help("Copy message")
     }
 }

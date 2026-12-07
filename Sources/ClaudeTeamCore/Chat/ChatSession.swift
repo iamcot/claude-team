@@ -77,7 +77,7 @@ public final class ChatSession: ObservableObject {
             try h.start()
         } catch {
             host = nil
-            note(.error, "Không chạy được claude (\(cfg.executable)): \(error.localizedDescription)")
+            note(.error, "Could not start claude (\(cfg.executable)): \(error.localizedDescription)")
         }
     }
 
@@ -114,7 +114,7 @@ public final class ChatSession: ObservableObject {
             state = .stopped
             onTurnAborted?()
         }
-        note(.info, "Đã đổi model sang \(normalized ?? "mặc định"). Lượt kế tiếp đọc lại lịch sử, không dùng cache.")
+        note(.info, "Switched model to \(normalized ?? "claude default"). The next turn re-reads the history without cache.")
     }
 
     public func addPermission(_ ask: PermissionAsk) {
@@ -144,7 +144,7 @@ public final class ChatSession: ObservableObject {
             try h.send(NowStamp.prefix(payload))
         } catch {
             if usedRole { needsRole = true }
-            note(.error, "Không gửi được tin: \(error)")
+            note(.error, "Could not send the message: \(error)")
         }
     }
 
@@ -154,7 +154,7 @@ public final class ChatSession: ObservableObject {
         case .systemInit(let info):
             runningModel = info.model
         case .apiRetry(let r):
-            var s = "API lỗi, đang thử lại lần \(r.attempt)/\(r.maxRetries)"
+            var s = "API error, retrying \(r.attempt)/\(r.maxRetries)"
             if let code = r.errorStatus { s += " (HTTP \(code))" }
             statusNote = s + "…"
         case .result(let r):
@@ -188,17 +188,17 @@ public final class ChatSession: ObservableObject {
             onSessionId?(nil)
             needsRole = rolePrompt != nil
             if triedFreshAfterResumeFailure {
-                note(.error, "Không mở được phiên \(sid).")
+                note(.error, "Could not open session \(sid).")
             } else {
                 triedFreshAfterResumeFailure = true
-                note(.info, "Không tìm thấy phiên cũ (\(sid.prefix(8))…), đã mở phiên mới.")
+                note(.info, "Previous session (\(sid.prefix(8))…) not found, started a new session.")
                 if let again = lastDelivered { deliver(again) } else { start() }
             }
         case .exited(let code, let tail):
             let detail = tail.isEmpty ? "" : "\n\(tail)"
-            note(.error, "claude đã thoát (mã \(code)). Gửi tin tiếp để chạy lại.\(detail)")
+            note(.error, "claude exited (code \(code)). Send another message to restart it.\(detail)")
         case .launch(let msg):
-            note(.error, "Không chạy được claude: \(msg)")
+            note(.error, "Could not start claude: \(msg)")
         }
     }
 

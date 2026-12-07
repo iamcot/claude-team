@@ -29,7 +29,7 @@ struct RootView: View {
                     .padding(.vertical, 2)
                 }
                 Section("Thread") {
-                    Text("Chưa có thread con (có ở M2)")
+                    Text("No child threads yet (coming in M2)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -38,8 +38,8 @@ struct RootView: View {
         .listStyle(.sidebar)
         .toolbar {
             ToolbarItem {
-                Button { app.chooseFolder() } label: { Label("Chọn folder project", systemImage: "folder.badge.plus") }
-                    .help("Chọn folder project khác")
+                Button { app.chooseFolder() } label: { Label("Open project folder", systemImage: "folder.badge.plus") }
+                    .help("Open another project folder")
             }
         }
     }
@@ -47,22 +47,22 @@ struct RootView: View {
     @ViewBuilder
     private var detail: some View {
         if let err = app.setupError {
-            MessageScreen(icon: "exclamationmark.triangle", title: "Không khởi động được", detail: err) {
-                Button("Thử chọn lại folder") { app.chooseFolder() }
+            MessageScreen(icon: "exclamationmark.triangle", title: "Could not start", detail: err) {
+                Button("Choose a folder again") { app.chooseFolder() }
             }
         } else if app.project == nil {
-            MessageScreen(icon: "folder.badge.plus", title: "Chào mừng tới ClaudeTeam",
-                          detail: "Chọn folder (repo) của project để bắt đầu chat với orchestrator.") {
-                Button("Chọn folder…") { app.chooseFolder() }
+            MessageScreen(icon: "folder.badge.plus", title: "Welcome to ClaudeTeam",
+                          detail: "Choose a project folder (repository) to start chatting with its orchestrator.") {
+                Button("Choose Folder…") { app.chooseFolder() }
                     .buttonStyle(.borderedProminent)
             }
         } else if app.claudePath == nil {
-            MessageScreen(icon: "questionmark.folder", title: "Không thấy claude",
-                          detail: "Đã tìm ở ~/.local/bin, ~/.claude/local, /opt/homebrew/bin, /usr/local/bin. Cài Claude Code hoặc chọn file chạy claude.") {
+            MessageScreen(icon: "questionmark.folder", title: "claude not found",
+                          detail: "Looked in ~/.local/bin, ~/.claude/local, /opt/homebrew/bin and /usr/local/bin. Install Claude Code or choose the claude executable.") {
                 HStack {
-                    Button("Chọn file claude…") { app.chooseClaudeBinary() }
+                    Button("Choose claude…") { app.chooseClaudeBinary() }
                         .buttonStyle(.borderedProminent)
-                    Button("Dò lại") { app.locateClaude(); if let p = app.project { app.open(p) } }
+                    Button("Search Again") { app.locateClaude(); if let p = app.project { app.open(p) } }
                 }
             }
         } else if let s = app.session, let p = app.project {

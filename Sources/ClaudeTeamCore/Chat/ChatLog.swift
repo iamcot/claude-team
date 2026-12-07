@@ -109,9 +109,9 @@ public struct ChatLog: Sendable {
             if !r.isSuccess {
                 let detail = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if r.subtype == "error_during_execution" && detail.isEmpty {
-                    items.append(ChatItem(kind: .info, text: "Lượt đã dừng."))
+                    items.append(ChatItem(kind: .info, text: "Turn stopped."))
                 } else {
-                    items.append(ChatItem(kind: .error, text: detail.isEmpty ? "Lượt kết thúc với lỗi: \(r.subtype)" : detail))
+                    items.append(ChatItem(kind: .error, text: detail.isEmpty ? "Turn ended with an error: \(r.subtype)" : detail))
                 }
             }
 

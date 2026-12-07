@@ -16,7 +16,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if session.items.isEmpty {
-                            Text("Bắt đầu bằng một câu hỏi hoặc một việc cần làm trong project.")
+                            Text("Start with a question or a task for this project.")
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
@@ -83,15 +83,15 @@ struct ModelBadge: View {
                 }
             }
             Divider()
-            Button("Tên model khác…") {
+            Button("Other model…") {
                 custom = current ?? ""
                 showCustom = true
             }
-            Button("Mặc định của claude") { onSelect(nil) }
+            Button("claude default") { onSelect(nil) }
             Divider()
-            Text("Đổi model thì lượt kế tiếp không dùng cache")
+            Text("Switching models skips the cache for the next turn")
         } label: {
-            Text(current ?? "mặc định")
+            Text(current ?? "default")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
         }
         .menuStyle(.borderlessButton)
@@ -99,17 +99,17 @@ struct ModelBadge: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
-        .help(running.map { "Đang chạy: \($0). Bấm để đổi model." } ?? "Bấm để đổi model")
+        .help(running.map { "Running: \($0). Click to switch models." } ?? "Click to switch models")
         .popover(isPresented: $showCustom) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Tên model (alias hoặc tên đầy đủ)").font(.caption)
-                TextField("vd: claude-sonnet-5-5", text: $custom)
+                Text("Model name (alias or full name)").font(.caption)
+                TextField("e.g. claude-sonnet-5-5", text: $custom)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 260)
                 HStack {
                     Spacer()
-                    Button("Huỷ") { showCustom = false }
-                    Button("Dùng") {
+                    Button("Cancel") { showCustom = false }
+                    Button("Use") {
                         onSelect(custom)
                         showCustom = false
                     }
@@ -137,14 +137,14 @@ struct StatusBar: View {
             }
             Spacer()
             if let c = session.lastCostUSD {
-                Text(String(format: "Lượt cuối $%.4f", c))
+                Text(String(format: "Last turn $%.4f", c))
             }
             if session.totalCostUSD > 0 {
-                Text(String(format: "Tổng $%.3f", session.totalCostUSD))
+                Text(String(format: "Total $%.3f", session.totalCostUSD))
             }
             if let r = session.lastUsage?.cacheHitRatio {
                 Text("Cache \(Int((r * 100).rounded()))%")
-                    .help("Tỉ lệ đọc từ cache của lượt cuối (đọc cache / tổng đầu vào)")
+                    .help("Cache hit rate of the last turn (cache reads / total input)")
             }
         }
         .font(.system(size: 11))
@@ -156,12 +156,12 @@ struct StatusBar: View {
 
     private var stateText: String {
         switch session.state {
-        case .notStarted: return "Chưa chạy"
-        case .starting: return "Đang khởi động"
-        case .idle: return "Sẵn sàng"
-        case .busy: return "Đang trả lời…"
-        case .stopped: return "Đã dừng"
-        case .failed: return "Lỗi"
+        case .notStarted: return "Not started"
+        case .starting: return "Starting"
+        case .idle: return "Ready"
+        case .busy: return "Responding…"
+        case .stopped: return "Stopped"
+        case .failed: return "Error"
         }
     }
 

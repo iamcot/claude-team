@@ -1,32 +1,39 @@
 import AppKit
 import SwiftUI
 
-/// Ô nhập: Enter gửi, Shift+Enter xuống dòng. Dùng NSTextView để không cắt ngang bộ gõ tiếng Việt (marked text).
+/// Input box: Enter sends, Shift+Enter inserts a new line. NSTextView so input methods (marked text) are not cut off.
+/// Grows with the text from 1 to 8 lines, then scrolls.
 struct Composer: View {
     @Binding var text: String
     let busy: Bool
     let onSend: () -> Void
     let onStop: () -> Void
+    @State private var height: CGFloat = ComposerTextView.minHeight
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             ZStack(alignment: .topLeading) {
+                ComposerTextView(text: $text, height: $height, onSubmit: onSend)
+                    .frame(height: height)
                 if text.isEmpty {
-                    Text("Nhắn cho orchestrator… (Enter gửi, Shift+Enter xuống dòng)")
+                    Text("Message the orchestrator… (Enter to send, Shift+Enter for a new line)")
+                        .font(.system(size: 13))
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 5)
-                        .padding(.top, 1)
+                        .padding(.top, ComposerTextView.inset)
                         .allowsHitTesting(false)
                 }
-                ComposerTextView(text: $text, onSubmit: onSend)
             }
-            .frame(minHeight: 40, maxHeight: 140)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
             if busy {
-                Button("Dừng", action: onStop)
+                Button("Stop", action: onStop)
                     .keyboardShortcut(".", modifiers: [.command])
-                    .help("Dừng lượt đang chạy (⌘.)")
+                    .help("Stop the running turn (⌘.)")
             }
-            Button("Gửi", action: onSend)
+            Button("Send", action: onSend)
                 .buttonStyle(.borderedProminent)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -36,7 +43,14 @@ struct Composer: View {
 
 struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
+    @Binding var height: CGFloat
     let onSubmit: () -> Void
+
+    static let font = NSFont.systemFont(ofSize: 13)
+    static let inset: CGFloat = 4
+    static var lineHeight: CGFloat { ceil(font.ascender - font.descender + font.leading) }
+    static var minHeight: CGFloat { lineHeight + inset * 2 }
+    static var maxHeight: CGFloat { lineHeight * 8 + inset * 2 }
 
     final class InputTextView: NSTextView {
         var onSubmit: (() -> Void)?
@@ -55,47 +69,72 @@ struct ComposerTextView: NSViewRepresentable {
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
+        var parent: ComposerTextView
+        init(_ parent: ComposerTextView) { self.parent = parent }
+
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
-            text.wrappedValue = tv.string
+            parent.text = tv.string
+            recalcHeight(tv)
+        }
+
+        func recalcHeight(_ tv: NSTextView) {
+            guard let lm = tv.layoutManager, let tc = tv.textContainer else { return }
+            lm.ensureLayout(for: tc)
+            let content = ceil(lm.usedRect(for: tc).height) + ComposerTextView.inset * 2
+            let h = min(max(content, ComposerTextView.minHeight), ComposerTextView.maxHeight)
+            if abs(h - parent.height) > 0.5 {
+                DispatchQueue.main.async { self.parent.height = h }
+            }
         }
     }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        let tv = InputTextView()
-        tv.isRichText = false
-        tv.allowsUndo = true
-        tv.font = .systemFont(ofSize: 13)
-        tv.drawsBackground = false
-        tv.isAutomaticQuoteSubstitutionEnabled = false
-        tv.isAutomaticDashSubstitutionEnabled = false
-        tv.textContainerInset = NSSize(width: 0, height: 2)
+
+        let contentSize = scroll.contentSize
+        let tv = InputTextView(frame: NSRect(origin: .zero, size: contentSize))
+        tv.minSize = NSSize(width: 0, height: contentSize.height)
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = false
         tv.autoresizingMask = [.width]
+        tv.textContainer?.containerSize = NSSize(width: contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         tv.textContainer?.widthTracksTextView = true
+        tv.textContainer?.lineFragmentPadding = 5
+        tv.textContainerInset = NSSize(width: 0, height: Self.inset)
+
+        tv.isRichText = false
+        tv.allowsUndo = true
+        tv.font = Self.font
+        tv.textColor = .labelColor
+        tv.drawsBackground = false
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticTextReplacementEnabled = false
         tv.delegate = context.coordinator
         tv.onSubmit = onSubmit
         tv.string = text
+
         scroll.documentView = tv
         DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
         guard let tv = scroll.documentView as? InputTextView else { return }
         tv.onSubmit = onSubmit
         if tv.string != text && !tv.hasMarkedText() {
             tv.string = text
+            context.coordinator.recalcHeight(tv)
         }
     }
 }

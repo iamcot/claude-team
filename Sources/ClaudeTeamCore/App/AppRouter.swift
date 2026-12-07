@@ -36,7 +36,7 @@ public final class AppRouter: @unchecked Sendable {
             return .success(result)
         default:
             if ClaudeTeamTools.names.contains(method) {
-                return .failure(AppSocketError("\(method) chưa có ở bản này (M1). Nói người dùng biết việc cần làm."))
+                return .failure(AppSocketError("\(method) is not available in this version (M1). Tell the user what needs to be done."))
             }
             return .failure(AppSocketError("unknown_method: \(method)"))
         }

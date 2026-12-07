@@ -65,7 +65,7 @@ public final class Database {
         var handle: OpaquePointer?
         let rc = sqlite3_open_v2(path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
         guard rc == SQLITE_OK, let h = handle else {
-            let msg = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "không mở được"
+            let msg = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open"
             if let handle { sqlite3_close(handle) }
             throw DatabaseError(message: msg, sql: "open \(path)")
         }

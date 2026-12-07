@@ -61,7 +61,7 @@ public final class MCPServer {
 
     private func callTool(name: String, arguments: JSONValue) -> JSONValue {
         guard let client else {
-            return Self.textResult("error: \(clientError ?? "chưa cấu hình")", isError: true)
+            return Self.textResult("error: \(clientError ?? "not configured")", isError: true)
         }
         do {
             let result = try client.call(name, params: arguments)

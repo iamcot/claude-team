@@ -65,10 +65,10 @@ public struct ModelChoice: Equatable, Sendable, Identifiable {
     public var id: String { alias }
 
     public static let builtIn: [ModelChoice] = [
-        ModelChoice(alias: "haiku", label: "Haiku (nhanh nhất)"),
-        ModelChoice(alias: "sonnet", label: "Sonnet (cân bằng)"),
-        ModelChoice(alias: "opus", label: "Opus (giỏi nhất)"),
-        ModelChoice(alias: "fable", label: "Fable (sáng tạo)"),
+        ModelChoice(alias: "haiku", label: "Haiku (fastest)"),
+        ModelChoice(alias: "sonnet", label: "Sonnet (balanced)"),
+        ModelChoice(alias: "opus", label: "Opus (most capable)"),
+        ModelChoice(alias: "fable", label: "Fable (creative)"),
     ]
 
     /// Model mặc định cho project mới (giống deskbuddy: rẻ, đủ cho điều phối).
