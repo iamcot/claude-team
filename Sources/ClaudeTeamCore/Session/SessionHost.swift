@@ -245,11 +245,9 @@ public final class SessionHost: @unchecked Sendable {
         case .result(let r):
             _lastResult = r
             _usage = _usage + r.tokens
-            if pending.isEmpty {
-                if _state == .busy { _setState(.idle) }
-            } else {
-                _flushPending()
-            }
+            // Lượt xong: về idle rồi gửi tin đang xếp hàng (nếu có).
+            if _state == .busy { _setState(.idle) }
+            _flushPending()
         case .assistant, .streamDelta:
             // Lượt do claude tự mở (ví dụ thông báo task nền) khi đang idle.
             if _state == .idle { _setState(.busy) }
