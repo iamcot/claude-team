@@ -10,6 +10,7 @@ jobs:
       - run: swift --version
       - run: swift build
       - run: swift test
+      - run: NO_LAUNCH=1 scripts/build-app.sh && ls -la ~/Applications/ClaudeTeam.app/Contents/MacOS ~/Applications/ClaudeTeam.app/Contents/Resources
   spike:
     runs-on: ubuntu-latest
     steps:
