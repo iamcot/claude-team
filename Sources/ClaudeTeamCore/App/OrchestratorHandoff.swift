@@ -81,7 +81,7 @@ public final class OrchestratorHandoff {
         var summary = text
         if let range = summary.range(of: Self.marker, options: .backwards) { summary = String(summary[..<range.lowerBound]) }
         summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        try? memory.appendDaily(summary, at: now(), timeZone: timeZone)
+        _ = try? memory.appendDaily(summary, at: now(), timeZone: timeZone)
 
         session.rolePrompt = role()
         session.startFresh()
