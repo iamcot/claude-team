@@ -8,7 +8,7 @@ Trạng thái: **M1 xong, chờ test trên máy thật**: một project, chat v�
 
 ## Test M1
 
-1. `git pull`, rồi `scripts/run.sh` (build cả `ClaudeTeam` và `claudeteam-mcp`, mở app).
+1. `git pull`, rồi `scripts/build-app.sh`: build bản release, cài vào `~/Applications/ClaudeTeam.app` (thay bản cũ, tự thoát bản đang chạy) và mở. Mở lại sau này bằng Spotlight. `scripts/run.sh` là bản debug, log in ra terminal.
 2. Chọn folder một repo. Gõ một câu hỏi về repo (Enter gửi, Shift+Enter xuống dòng); câu trả lời hiện dần, tool call hiện gọn phía trên.
 3. Nhờ chạy một lệnh Bash chưa được cho phép trong settings (ví dụ `npm --version` hoặc `ls -la /tmp`): thẻ vàng hiện với Allow / Always allow / Deny. Thử cả ba; "Always allow" thì lần sau lệnh cùng từ đầu không hỏi nữa.
 4. Nhờ sửa một file: orchestrator bị app từ chối (việc sửa để cho thread con ở M2).
@@ -28,7 +28,8 @@ Yêu cầu: macOS 14+, Claude Code CLI đã đăng nhập và chạy được qu
 ```
 swift build        # build tất cả target
 swift test         # chạy test ClaudeTeamCore
-scripts/run.sh     # build, đóng gói .app tối giản (có icon) và chạy
+scripts/run.sh       # bản debug, mở .app tạm trong .build, log in ra terminal
+scripts/build-app.sh # bản release có icon, cài vào ~/Applications và mở
 ```
 
 Cloud không có Swift nên CI (`.github/workflows/ci.yml`, `macos-15`) là nơi build/test chính. Spike Python: `python3 -m unittest discover -s spike/tests`.

@@ -9,12 +9,13 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             ProjectSidebar(app: app)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
         } detail: {
             center
+                .frame(minWidth: 440)
                 .inspector(isPresented: $showInspector) {
                     InspectorView(app: app)
-                        .inspectorColumnWidth(min: 300, ideal: 420, max: 720)
+                        .inspectorColumnWidth(min: 280, ideal: 340, max: 720)
                 }
         }
         .toolbar {
@@ -50,7 +51,7 @@ struct RootView: View {
             VStack(spacing: 0) {
                 ProjectHeader(app: app, project: p)
                 Divider()
-                ChatView(session: s, placeholder: "Ask the orchestrator a question or start a task…") { id, choice in
+                ChatView(session: s, placeholder: "Ask a question or start a task…") { id, choice in
                     app.decide(id, choice)
                 }
             }
@@ -73,13 +74,15 @@ struct ProjectHeader: View {
                 Divider()
                 Button("Open Another Folder…") { app.chooseFolder() }
             } label: {
-                Text(project.name).font(.system(size: 15, weight: .semibold))
+                Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             Text("Orchestrator")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
             Spacer()
         }
         .padding(.horizontal, 20)

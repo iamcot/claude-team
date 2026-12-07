@@ -22,6 +22,8 @@ struct Composer: View {
                     Text(placeholder)
                         .font(.system(size: 13))
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .padding(.leading, 5)
                         .padding(.top, ComposerTextView.inset)
                         .allowsHitTesting(false)

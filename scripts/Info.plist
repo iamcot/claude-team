@@ -8,6 +8,8 @@
     <string>ClaudeTeam</string>
     <key>CFBundleDisplayName</key>
     <string>ClaudeTeam</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>ClaudeTeam</string>
     <key>CFBundlePackageType</key>

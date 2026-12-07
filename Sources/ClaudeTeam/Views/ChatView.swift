@@ -24,7 +24,7 @@ struct ChatView: View {
                         }
                         Color.clear.frame(height: 1).id(Self.bottomId)
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 16)
                     .frame(maxWidth: 860)
                     .frame(maxWidth: .infinity)
@@ -39,7 +39,7 @@ struct ChatView: View {
                          onStop: { session.interrupt() })
                 ComposerFooter(session: session)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 18)
             .padding(.top, 6)
             .padding(.bottom, 10)
             .frame(maxWidth: 860)
