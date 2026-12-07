@@ -12,7 +12,9 @@ public enum Prompts {
     and if you get not_allowed_for_role, do not call that tool again. \
     A user message may start with a [now …] line giving the machine's current time. \
     Tool permissions go through approval cards in the app; if a permission is denied, do not try to work around it, ask the user. \
-    Reply in the language the user writes in.
+    Language: reply to the user in the language the user writes in. Everything one session writes for another \
+    (spawn_thread titles and prompts, message_thread, reports and a thread's final message) is in English, \
+    whatever language the user uses.
     """
 
     public static let orchestratorRole = """
