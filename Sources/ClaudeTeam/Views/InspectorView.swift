@@ -59,6 +59,7 @@ struct InspectorView: View {
             }
             .padding(.trailing, 14)
             .frame(height: Chrome.headerHeight)
+            .titleBarArea()
             Divider()
             ZStack {
                 switch app.inspectorTab {

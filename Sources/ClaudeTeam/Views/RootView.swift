@@ -132,6 +132,7 @@ struct ProjectHeader: View {
         .padding(.leading, sidebarHidden ? Chrome.windowButtonsWidth : 14)
         .padding(.trailing, 14)
         .frame(height: Chrome.headerHeight)
+        .titleBarArea()
     }
 }
 
