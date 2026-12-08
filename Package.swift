@@ -10,8 +10,9 @@ let package = Package(
         .executable(name: "claudeteam-mcp", targets: ["ClaudeTeamMCP"]),
     ],
     dependencies: [
-        // In-app terminal panel. Pinned below 1.99 (that line needs swift-tools 6.2 and extra packages).
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm", .upToNextMinor(from: "1.21.0")),
+        // In-app terminal panel. Pinned to 1.10.1: from 1.13 SwiftTerm has Metal shaders (needs the Metal toolchain
+        // component in Xcode) and later lines need newer swift-tools and more packages.
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.10.1"),
     ],
     targets: [
         .target(name: "ClaudeTeamCore"),
