@@ -129,8 +129,14 @@ public final class ThreadManager: ObservableObject {
         var t = ChatThread(id: id, projectId: project.id, title: title, mode: mode, status: .queued, model: model)
         switch mode {
         case .code:
-            // Not a git repository (documents, data…): the thread works directly in the project folder.
+            // Default: the thread works directly in the project folder, on the branch checked out there (simplest for
+            // the user: no merge, no extra folder). `isolated` (parallel or risky work) gives it its own worktree.
+            // Not a git repository (documents, data…): always the project folder.
             guard let repo = Git.topLevel(project.folder) else { break }
+            guard params["isolated"]?.boolValue == true else {
+                t.baseBranch = WorktreeOps.baseBranch(repo: repo)
+                break
+            }
             let path = (repo as NSString).appendingPathComponent(".claude-team/worktrees/\(slug)")
             let branch = "claude-team/\(slug)"
             Git.ensureExcluded(repo: repo, pattern: ".claude-team/")
@@ -327,7 +333,10 @@ public final class ThreadManager: ObservableObject {
     private func makeSession(_ t: ChatThread) -> ChatSession {
         let id = t.id
         let cwd = t.worktreePath ?? project.folder
-        let role = Prompts.threadRole(mode: t.mode, title: t.title, branch: t.branch, cwd: cwd)
+        let folderBranch = t.worktreePath == nil && t.mode == .code && Git.topLevel(project.folder) != nil
+            ? (WorktreeOps.baseBranch(repo: project.folder) ?? "HEAD") : nil
+        let role = Prompts.threadRole(mode: t.mode, title: t.title, branch: t.worktreePath == nil ? nil : t.branch,
+                                      cwd: cwd, folderBranch: folderBranch)
         let history = t.sessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []
         let snapshot = t
         let s = ChatSession(threadId: id, sessionId: t.sessionId, model: t.model, rolePrompt: role, history: history,

@@ -233,7 +233,7 @@ struct ThreadChat: View {
                 StatusDot(status: thread.status)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(thread.mode == .code ? (thread.branch.map { b in thread.baseBranch.map { "\(b) ← \($0)" } ?? b } ?? "work · project folder") : "research")
+                    Text(thread.mode == .code ? (thread.branch.map { b in thread.baseBranch.map { "\(b) ← \($0)" } ?? b } ?? "work · project folder" + (thread.baseBranch.map { " (\($0))" } ?? "")) : "research")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

@@ -29,8 +29,10 @@ public enum Prompts {
     - You do not create or edit files. Delegate work to child threads with spawn_thread (one task per thread, with a clear description: \
     writing, editing documents, analysing data, research, coding…; pick the model: sonnet for well-specified, simple tasks, opus for hard ones). \
     Use mode work when the thread must create or change files, mode research when it only needs to read and report.
-    - Child threads are real Claude Code sessions run by the app (own process; in a git repository a work thread gets its own \
-    worktree and branch, otherwise it works directly in the project folder, so avoid two work threads changing the same files). \
+    - Child threads are real Claude Code sessions run by the app (own process; a work thread works directly in the project folder, \
+    on the branch the user has checked out, and leaves its changes uncommitted for the user; pass isolated=true only when \
+    work threads must run in parallel on overlapping files or the user asks for a separate branch, which gives the thread \
+    its own git worktree and branch. Avoid two non-isolated work threads changing the same files at the same time). \
     Create them only by calling the tool mcp__claudeteam__spawn_thread; the Agent and Task tools are disabled on purpose \
     and must never be used to do or simulate a thread. When the user asks for a thread, call spawn_thread instead of doing the task yourself. \
     If spawn_thread fails, tell the user why. Use list_threads, read_thread, message_thread and close_thread to follow up.
@@ -41,7 +43,10 @@ public enum Prompts {
     """
 
     /// Role of a child thread, sent in its first message together with the task.
-    public static func threadRole(mode: ThreadMode, title: String, branch: String?, cwd: String) -> String {
+    /// `branch`: the thread's own worktree branch. `folderBranch`: no worktree, but the project folder is a git
+    /// repository on that branch.
+    public static func threadRole(mode: ThreadMode, title: String, branch: String?, cwd: String,
+                                  folderBranch: String? = nil) -> String {
         var lines = [
             "Role: child thread \"\(title)\" of this project, started by the orchestrator. "
                 + "Do the task below yourself, completely, in this turn, then stop. Your turn ends when you stop calling tools "
@@ -59,6 +64,12 @@ public enum Prompts {
                     + "commits from the app. Commit or push only if the user or the orchestrator explicitly asks you to, "
                     + "and then only on this branch: never push to main or master, never force-push. "
                     + "Do not touch other worktrees.")
+            } else if let folderBranch {
+                lines.append("Mode: work, directly in the user's project folder, on the branch \(folderBranch) they have "
+                    + "checked out. You may create and edit files needed for the task. Do not commit, push, switch branches, "
+                    + "stash, reset or clean, and do not ask to: leave your changes uncommitted; the user reviews and commits "
+                    + "them. Commit only if the user or the orchestrator explicitly asks. Other threads may work in the same "
+                    + "folder: change only files your task needs and never delete files unless the task says so.")
             } else {
                 lines.append("Mode: work, directly in the project folder (not a git repository). You may create and edit files "
                     + "needed for the task. Other threads may work in the same folder: change only files your task needs, "
