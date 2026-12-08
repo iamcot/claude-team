@@ -31,6 +31,23 @@ enum MonacoPage {
   .row .st { display:inline-block; width:14px; font-weight:600; font-family:ui-monospace,monospace; }
   .st-M { color:#c48a00 } .st-A, .st-\? { color:#2a9d3a } .st-D { color:#d03030 } .st-R { color:#3a7bd5 }
   #status { padding:3px 10px; border-top:1px solid var(--line); color:var(--muted); min-height:16px; }
+  #tabrow { display:flex; align-items:stretch; border-bottom:1px solid var(--line); }
+  #tabrow #tabs { flex:1; border-bottom:none; }
+  #mdToggle { display:none; margin:3px 8px; font-size:11px; }
+  #preview { flex:1; min-height:0; overflow:auto; padding:18px 32px 40px; font:14px/1.6 -apple-system, system-ui, sans-serif; }
+  #preview > :first-child { margin-top:0; }
+  #preview h1, #preview h2 { border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  #preview h1 { font-size:1.8em; } #preview h2 { font-size:1.4em; } #preview h3 { font-size:1.15em; }
+  #preview code { font:12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--side); padding:.15em .35em; border-radius:4px; }
+  #preview pre { background:var(--side); padding:10px 12px; border-radius:6px; overflow:auto; }
+  #preview pre code { background:none; padding:0; }
+  #preview blockquote { margin:0; padding:0 1em; color:var(--muted); border-left:3px solid var(--line); }
+  #preview table { border-collapse:collapse; margin:8px 0; }
+  #preview th, #preview td { border:1px solid var(--line); padding:4px 10px; }
+  #preview th { background:var(--side); }
+  #preview img { max-width:100%; }
+  #preview a { color:#0a84ff; }
+  #preview hr { border:none; border-top:1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -41,14 +58,17 @@ enum MonacoPage {
     <div id="tree"></div></div>
   </div>
   <div id="main">
-    <div id="tabs"></div>
+    <div id="tabrow"><div id="tabs"></div><button id="mdToggle" title="Switch between the rendered view and the source"></button></div>
     <div id="bar"></div>
     <div id="editor" style="display:none"></div>
+    <div id="preview" style="display:none"></div>
     <div id="diff" style="display:none"></div>
     <div id="empty">Open a file from the list on the left.<br>Changed files open as a diff; ⌘S saves.</div>
     <div id="status"></div>
   </div>
 </div>
+<!-- Before the AMD loader, so marked's UMD build sets window.marked instead of registering an AMD module. -->
+<script src="vs/ext/marked.umd.js"></script>
 <script src="vs/loader.js"></script>
 <script>
 const call = async (op, args = {}) => JSON.parse(await window.webkit.messageHandlers.bridge.postMessage({ op, args }));
@@ -92,6 +112,29 @@ require(['vs/editor/editor.main'], function () {
   loadChanges();
   $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
   $('refreshChanges').onclick = loadChanges;
+  $('mdToggle').onclick = () => { if (active) setPreview(active, !active.preview); };
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyV, () => {
+    if (active && isMarkdown(active.path) && !active.diff) setPreview(active, true);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.metaKey && ev.shiftKey && ev.key.toLowerCase() === 'v' && active && active.preview) {
+      ev.preventDefault(); setPreview(active, false);
+    }
+  });
+  $('preview').addEventListener('click', (ev) => {
+    const a = ev.target.closest('a');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (/^(https?:|mailto:)/i.test(href)) return;  // the app opens these in the browser
+    ev.preventDefault();
+    if (href.startsWith('#')) {
+      const el = document.getElementById(decodeURIComponent(href.slice(1)));
+      if (el) el.scrollIntoView();
+      return;
+    }
+    const target = active && resolveLink(active.path, href.split('#')[0]);
+    if (target) openFile(target);
+  });
   setInterval(watch, 2000);
   if (window.__pendingOpen) { const [p, d] = window.__pendingOpen; window.__pendingOpen = null; window.openPath(p, d); }
 });
@@ -104,6 +147,54 @@ window.openPath = (p, diff = false) => {
   if (monacoRef) { diff ? loadChanges().then(() => openFile(p, true)) : openFile(p); }
   else window.__pendingOpen = [p, diff];
 };
+
+// Markdown files open rendered (read view); the toolbar button or ⌘⇧V switches to the source to edit.
+const isMarkdown = (p) => /\.(md|markdown|mdown|mkd)$/i.test(p);
+const escapeHTML = (s) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// The page can call the bridge (save files), so rendered HTML from a file must not run anything.
+function sanitize(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script,iframe,frame,object,embed,style,link,meta,base,form,input,button,textarea,select')
+    .forEach(e => e.remove());
+  for (const e of doc.body.querySelectorAll('*')) {
+    for (const a of [...e.attributes]) {
+      const n = a.name.toLowerCase(), v = a.value.trim().toLowerCase();
+      const badURL = (n === 'href' || n === 'src' || n === 'xlink:href' || n === 'action' || n === 'formaction')
+        && /^(javascript|vbscript|data):/.test(v) && !(n === 'src' && v.startsWith('data:image/'));
+      if (n.startsWith('on') || n === 'style' || n === 'srcdoc' || badURL) e.removeAttribute(a.name);
+    }
+  }
+  return doc.body.innerHTML;
+}
+
+function renderPreview(tab) {
+  const src = tab.model.getValue();
+  const html = window.marked ? window.marked.parse(src, { gfm: true }) : '<pre>' + escapeHTML(src) + '</pre>';
+  $('preview').innerHTML = sanitize(html);
+}
+
+// Path of a relative link from the file at `from` ("docs/a.md" + "../b.md" → "b.md"); "/x" is from the root.
+function resolveLink(from, href) {
+  const parts = href.startsWith('/') ? [] : from.split('/').slice(0, -1);
+  for (const seg of href.replace(/^\//, '').split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(decodeURIComponent(seg));
+  }
+  return parts.join('/');
+}
+
+function updateMdToggle() {
+  const b = $('mdToggle');
+  const show = active && !active.diff && isMarkdown(active.path);
+  b.style.display = show ? 'block' : 'none';
+  if (show) b.textContent = active.preview ? 'Edit Source' : 'Preview';
+}
+
+function setPreview(tab, on) {
+  tab.preview = on;
+  if (tab === active) activate(tab);
+}
 
 // New files (A, untracked ?) open as plain files: a diff against nothing is just one big green block.
 const isModified = (s) => s === 'M' || s === 'R';
@@ -171,7 +262,7 @@ async function openFile(path, asDiff = false, deleted = false) {
   let tab = tabs.find(t => t.key === key);
   if (!tab) {
     try {
-      tab = { key, path, diff: asDiff, dirty: false, stale: false };
+      tab = { key, path, diff: asDiff, dirty: false, stale: false, preview: !asDiff && !deleted && isMarkdown(path) };
       const lang = language(path);
       if (asDiff || deleted) {
         const r = await call('diff', { path, base: diffBase });
@@ -185,7 +276,10 @@ async function openFile(path, asDiff = false, deleted = false) {
         tab.model = monacoRef.editor.createModel(r.content, lang);
       }
       tab.saved = tab.model.getAlternativeVersionId();
-      tab.model.onDidChangeContent(() => { tab.dirty = tab.model.getAlternativeVersionId() !== tab.saved; renderTabs(); });
+      tab.model.onDidChangeContent(() => {
+        tab.dirty = tab.model.getAlternativeVersionId() !== tab.saved; renderTabs();
+        if (tab === active && tab.preview) renderPreview(tab);
+      });
       tabs.push(tab);
     } catch (err) { status(String(err.message || err)); return; }
   }
@@ -195,9 +289,15 @@ async function openFile(path, asDiff = false, deleted = false) {
 function activate(tab) {
   active = tab;
   $('empty').style.display = 'none';
-  $('editor').style.display = tab.diff ? 'none' : 'block';
+  const preview = !tab.diff && tab.preview;
+  $('editor').style.display = tab.diff || preview ? 'none' : 'block';
   $('diff').style.display = tab.diff ? 'block' : 'none';
-  if (tab.diff) {
+  $('preview').style.display = preview ? 'block' : 'none';
+  updateMdToggle();
+  if (preview) {
+    editor.setModel(tab.model);
+    renderPreview(tab);
+  } else if (tab.diff) {
     if (!diffEditor) {
       diffEditor = monacoRef.editor.createDiffEditor($('diff'), { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, originalEditable: false, renderSideBySide: true,
         renderMarginRevertIcon: false, renderGutterMenu: false });
@@ -238,7 +338,8 @@ function closeTab(t) {
   if (active === t) {
     if (tabs.length) activate(tabs[tabs.length - 1]);
     else { active = null; editor.setModel(null); if (diffEditor) diffEditor.setModel(null);
-           $('editor').style.display = 'none'; $('diff').style.display = 'none'; $('empty').style.display = 'flex'; renderTabs(); renderBar(); status(''); }
+           $('editor').style.display = 'none'; $('diff').style.display = 'none'; $('preview').style.display = 'none';
+           $('empty').style.display = 'flex'; updateMdToggle(); renderTabs(); renderBar(); status(''); }
   }
   setTimeout(() => { t.model.dispose(); if (t.original) t.original.dispose(); }, 0);
 }

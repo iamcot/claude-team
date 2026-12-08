@@ -138,6 +138,19 @@ struct MonacoView: NSViewRepresentable {
             web.evaluateJavaScript("window.openPath(\(arg), \(diff))", completionHandler: nil)
         }
 
+        /// The page never navigates away: links in a Markdown preview open in the browser (http, https, mailto);
+        /// anything else is cancelled (relative links are handled in the page).
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = navigationAction.request.url else { return decisionHandler(.cancel) }
+            let scheme = url.scheme?.lowercased() ?? ""
+            if scheme == MonacoSchemeHandler.scheme && navigationAction.navigationType != .linkActivated {
+                return decisionHandler(.allow)
+            }
+            if ["http", "https", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
+            decisionHandler(.cancel)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
             if let next = pending { pending = nil; open(next.0, diff: next.1) }
