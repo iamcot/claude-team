@@ -16,6 +16,10 @@ public final class ChatSession: ObservableObject {
     @Published public private(set) var runningModel: String?
     @Published public private(set) var usage = TokenUsage()
     @Published public private(set) var lastUsage: TokenUsage?
+    /// Context size of the current claude session: input (incl. cache) + output of the last main-chain API call.
+    /// nil until the first turn of a session. Used for the handoff threshold (not `lastUsage`, which sums every API
+    /// call of a turn).
+    @Published public private(set) var contextTokens: Int?
     @Published public private(set) var lastCostUSD: Double?
     /// Cost of this app run's turns (stored totals: `UsageStore`).
     @Published public private(set) var totalCostUSD: Double = 0
@@ -54,6 +58,8 @@ public final class ChatSession: ObservableObject {
     private var costMeter: CostMeter
     private var turnsThisProcess = 0
     private var lastResultAt: Date?
+    /// Context size seen on an assistant message during the current turn.
+    private var turnContext: Int?
 
     public init(threadId: String, sessionId: String?, model: String?, rolePrompt: String?,
                 history: [TranscriptEntry] = [], costBaseline: Double = 0, makeConfig: @escaping (_ model: String?) -> SessionConfig) {
@@ -144,6 +150,8 @@ public final class ChatSession: ObservableObject {
         onSessionId?(nil)
         needsRole = rolePrompt != nil
         lastUsage = nil
+        contextTokens = nil
+        turnContext = nil
         cacheLow = false
         costMeter = CostMeter()
         triedFreshAfterResumeFailure = false
@@ -237,6 +245,10 @@ public final class ChatSession: ObservableObject {
         switch ev {
         case .systemInit(let info):
             runningModel = info.model
+        case .assistant(let m):
+            if m.parentToolUseId == nil, let u = m.usage, u.totalInput > 0 {
+                turnContext = u.totalInput + u.outputTokens
+            }
         case .apiRetry(let r):
             var s = "API error, retrying \(r.attempt)/\(r.maxRetries)"
             if let code = r.errorStatus { s += " (HTTP \(code))" }
@@ -249,6 +261,13 @@ public final class ChatSession: ObservableObject {
             totalCostUSD += cost
             lastUsage = r.tokens
             usage = usage + r.tokens
+            if let c = turnContext {
+                contextTokens = c
+            } else if r.tokens.totalInput > 0 {
+                // No per-message usage (old claude): average over the API calls of the turn.
+                contextTokens = r.tokens.totalInput / max(1, r.numTurns ?? 1) + r.tokens.outputTokens / max(1, r.numTurns ?? 1)
+            }
+            turnContext = nil
             turnsThisProcess += 1
             let now = Date()
             cacheLow = CacheCheck.isLow(turnsThisProcess: turnsThisProcess, last: r.tokens,
@@ -286,6 +305,7 @@ public final class ChatSession: ObservableObject {
         switch f {
         case .resumeNotFound(let sid):
             sessionId = nil
+            contextTokens = nil
             onSessionId?(nil)
             needsRole = rolePrompt != nil
             if triedFreshAfterResumeFailure {

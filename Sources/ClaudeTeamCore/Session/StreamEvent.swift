@@ -47,6 +47,9 @@ public struct MessageEvent: Equatable, Sendable {
     /// nil = cuộc chat chính; khác nil = message của subagent.
     public var parentToolUseId: String?
     public var sessionId: String?
+    /// `message.usage` của một lần gọi API (chỉ message assistant). Khác `result.usage` (cộng mọi lần gọi trong lượt),
+    /// đây là kích thước context thật ở lần gọi đó.
+    public var usage: TokenUsage? = nil
 
     /// Ghép mọi khối text.
     public var text: String {
@@ -81,7 +84,8 @@ public struct ResultEvent: Equatable, Sendable {
     public var numTurns: Int?
     public var usage: JSONValue?
 
-    /// Token và cache của cả lượt.
+    /// Token và cache của cả lượt: cộng mọi lần gọi API trong lượt (mỗi tool call là một lần gọi), nên lớn hơn nhiều
+    /// so với context thật khi lượt có nhiều tool call. Kích thước context: `ChatSession.contextTokens`.
     public var tokens: TokenUsage { TokenUsage(usage) }
 
     /// Lượt thành công thật sự.
@@ -211,7 +215,8 @@ public enum StreamEvent: Equatable, Sendable {
                                  model: msg?["model"]?.stringValue,
                                  content: content,
                                  parentToolUseId: v["parent_tool_use_id"]?.stringValue,
-                                 sessionId: sid)
+                                 sessionId: sid,
+                                 usage: msg?["usage"]?.objectValue == nil ? nil : TokenUsage(msg?["usage"]))
             return type == "assistant" ? .assistant(m) : .user(m)
         case ("stream_event", _):
             let delta = v["event"]?["delta"]

@@ -76,6 +76,31 @@ final class ProjectMemoryTests: XCTestCase {
         s.stop()
     }
 
+    /// A turn with many tool calls: `result.usage` adds up every API call (1,755 here), but the context is only the
+    /// last call's (~300). The handoff must look at the context, not the sum.
+    func testHandoffIgnoresSummedTurnUsage() async throws {
+        let homePath = home.path
+        let project = Project(id: "p1", name: "demo", folder: homePath)
+        let s = ChatSession(threadId: ThreadIdentity.orchestrator(projectId: "p1"), sessionId: nil, model: nil, rolePrompt: "ROLE") { model in
+            var c = SessionConfig(executable: "/usr/bin/env", cwd: project.folder)
+            c.launchPrefix = ["python3", ChatSessionTests.fixture]
+            c.environment = ["HOME": homePath]
+            return c
+        }
+        let memory = ProjectMemory(projectId: "p1", home: home)
+        let handoff = OrchestratorHandoff(session: s, memory: memory, role: { "ROLE" }, openThreads: { "" })
+        handoff.threshold = 1_000
+        handoff.attach()
+
+        s.send("TOOL LOOP. Reply with exactly: one")
+        let first = await waitUntil { s.sessionId != nil && !s.isBusy && s.lastAssistantText == "one" }
+        XCTAssertTrue(first)
+        XCTAssertEqual(s.lastUsage?.totalInput, 1_755)
+        XCTAssertEqual(s.contextTokens, 300)
+        XCTAssertFalse(handoff.isDue())
+        s.stop()
+    }
+
     private func waitUntil(_ timeout: TimeInterval = 20, _ cond: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {

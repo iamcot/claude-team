@@ -1,7 +1,7 @@
 import Foundation
 
-/// Hands the orchestrator over to a fresh claude session when its context gets large (last turn's input above
-/// `threshold` tokens) or when the user writes on a new day. Steps, on the user's message:
+/// Hands the orchestrator over to a fresh claude session when its context gets large (`ChatSession.contextTokens`
+/// above `threshold`; not the turn's `result.usage`, which adds up every tool call of the turn) or when the user writes on a new day. Steps, on the user's message:
 /// 1. hold the message, ask the old session for a summary ending with `[SUMMARY_DONE]`;
 /// 2. save the summary to `daily/YYYY-MM-DD.md`, start a new session;
 /// 3. send `[handoff]` (summary + open threads) to it, then the user's message.
@@ -49,7 +49,7 @@ public final class OrchestratorHandoff {
     /// Whether the next user message should first hand the session over.
     public func isDue() -> Bool {
         guard session.sessionId != nil else { return false }
-        if let input = session.lastUsage?.totalInput, input > threshold { return true }
+        if let context = session.contextTokens, context > threshold { return true }
         if let last = session.lastActivity {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = timeZone

@@ -83,6 +83,16 @@ for line in sys.stdin:
     history.append({"u": text, "a": a})
     with open(store, "a") as f:
         f.write(json.dumps({"u": text, "a": a}) + "\n")
+    if "TOOL LOOP" in text:
+        # One turn with 6 API calls: each assistant message has its own usage (context ~300), result.usage sums them.
+        for i in range(6):
+            emit({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": a if i == 5 else ""}],
+                  "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 280 + i,
+                            "cache_creation_input_tokens": 0}}})
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": a, "total_cost_usd": 0.0, "num_turns": 6,
+              "usage": {"input_tokens": 60, "output_tokens": 30, "cache_read_input_tokens": 1695,
+                        "cache_creation_input_tokens": 0}})
+        continue
     emit({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": a}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": a, "total_cost_usd": 0.0,
           "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 900,
