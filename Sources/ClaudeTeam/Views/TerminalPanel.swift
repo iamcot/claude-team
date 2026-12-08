@@ -108,8 +108,9 @@ final class TerminalStore: ObservableObject {
 
 /// SwiftTerm 1.10.1 ignores IME composition (`setMarkedText` does nothing, `hasMarkedText` is always false) and
 /// drops text committed as an attributed string, so Vietnamese Telex/VNI from the macOS input sources showed
-/// nothing while typing and sometimes lost letters. This keeps the marked text, shows it underlined at the cursor,
-/// and commits it as plain text. (Newer SwiftTerm fixes this but needs the Metal toolchain to build.)
+/// nothing while typing and sometimes lost letters. This keeps the marked text,
+/// shows it at the cursor like normal text (no underline, as in Terminal and Safari), and
+/// commits it as plain text. (Newer SwiftTerm fixes this but needs the Metal toolchain to build.)
 final class IMETerminalView: LocalProcessTerminalView {
     private var marked: String?
     private var overlay: NSTextField?
@@ -161,7 +162,6 @@ final class IMETerminalView: LocalProcessTerminalView {
         field.attributedStringValue = NSAttributedString(string: m, attributes: [
             .font: font,
             .foregroundColor: NSColor.textColor,
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
         ])
         field.sizeToFit()
         // Caret position: firstRect gives it in screen coordinates.
