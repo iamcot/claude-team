@@ -138,7 +138,7 @@ private struct FolderChildren: View {
         Group {
             if let entries {
                 if entries.isEmpty && depth == 0 {
-                    Text("Empty folder").font(.caption).foregroundStyle(.secondary)
+                    Text("Empty folder").scaledFont(size: 10).foregroundStyle(.secondary)
                 }
                 ForEach(entries) { e in
                     if e.isDirectory {
@@ -172,7 +172,7 @@ private struct FolderRow: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .scaledFont(size: 9, weight: .semibold)
                     .frame(width: 10)
                     .foregroundStyle(.secondary)
                 Image(systemName: "folder")
@@ -186,7 +186,7 @@ private struct FolderRow: View {
         .buttonStyle(.plain)
         RowMoreButton(visible: hovering) { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
         }
-        .font(.system(size: 12))
+        .scaledFont(size: 12)
         .onHover { hovering = $0 }
         .contextMenu { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
         // Creating inside a folder opens it so the new item is visible.
@@ -224,7 +224,7 @@ private struct FileRow: View {
             RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
         }
         }
-        .font(.system(size: 12))
+        .scaledFont(size: 12)
         .onHover { hovering = $0 }
         .contextMenu {
             RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
@@ -242,7 +242,7 @@ struct FileViewer: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(relativePath)
-                    .font(.system(size: 11, design: .monospaced))
+                    .scaledFont(size: 11, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.head)

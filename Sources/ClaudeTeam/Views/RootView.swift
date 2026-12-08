@@ -123,12 +123,12 @@ struct ProjectHeader: View {
                 Divider()
                 Button("Open Another Folder…") { app.chooseFolder() }
             } label: {
-                Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text(project.name).scaledFont(size: 15, weight: .semibold).lineLimit(1)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             Text("Orchestrator")
-                .font(.caption)
+                .scaledFont(size: 10)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
@@ -192,7 +192,7 @@ struct ProjectSidebar: View {
                         Button { app.openChange(c) } label: {
                             HStack(spacing: 6) {
                                 Text(c.status)
-                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .scaledFont(size: 11, weight: .semibold, design: .monospaced)
                                     .foregroundStyle(Self.changeColor(c.status))
                                     .frame(width: 12)
                                 Text((c.path as NSString).lastPathComponent).lineLimit(1)
@@ -245,7 +245,7 @@ struct ProjectSidebar: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(.caption)
+            .scaledFont(size: 10)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -262,8 +262,8 @@ struct MessageScreen<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 36)).foregroundStyle(.secondary)
-            Text(title).font(.title2)
+            Image(systemName: icon).scaledFont(size: 36).foregroundStyle(.secondary)
+            Text(title).scaledFont(size: 17)
             Text(detail)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -286,7 +286,7 @@ struct SectionToggle: View {
         Button { expanded.toggle() } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .scaledFont(size: 9, weight: .semibold)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .frame(width: 10)
                 Text(title)
@@ -315,7 +315,7 @@ struct ProjectRow: View {
             Spacer(minLength: 4)
             if let n = app.needsYouByProject[project.id], n > 0 {
                 Text("\(n)")
-                    .font(.system(size: 10, weight: .semibold))
+                    .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)

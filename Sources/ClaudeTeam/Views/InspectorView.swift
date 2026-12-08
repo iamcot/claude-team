@@ -25,7 +25,7 @@ struct InspectorView: View {
                         HStack(spacing: 4) {
                             tabButton(.code(target), target.title, "chevron.left.forwardslash.chevron.right")
                             Button { app.closeCode(target) } label: {
-                                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                                Image(systemName: "xmark").scaledFont(size: 9, weight: .semibold)
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
@@ -36,7 +36,7 @@ struct InspectorView: View {
                         HStack(spacing: 4) {
                             tabButton(.file(url), url.lastPathComponent, "doc.text")
                             Button { app.closeFile(url) } label: {
-                                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                                Image(systemName: "xmark").scaledFont(size: 9, weight: .semibold)
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
@@ -111,12 +111,12 @@ struct EmptyThreads: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "list.bullet.rectangle")
-                .font(.system(size: 28))
+                .scaledFont(size: 28)
                 .foregroundStyle(.tertiary)
             Text("No threads yet")
-                .font(.headline)
+                .scaledFont(size: 13, weight: .semibold)
             Text("Ask the orchestrator for a task. It starts a child thread for each task; threads appear here and open in this panel so you can steer them.")
-                .font(.caption)
+                .scaledFont(size: 10)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 280)
@@ -173,16 +173,16 @@ struct ThreadsTab: View {
             HStack(alignment: .top, spacing: 8) {
                 StatusDot(status: t.status).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Text(t.title).scaledFont(size: 13, weight: .medium).lineLimit(1)
                     HStack(spacing: 6) {
                         Text(t.mode == .code ? (t.branch ?? "work") : "research")
                         if let m = t.model { Text("· \(m)") }
                     }
-                    .font(.system(size: 10, design: .monospaced))
+                    .scaledFont(size: 10, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     if let s = t.lastSummary, !s.isEmpty {
-                        Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(s).scaledFont(size: 10).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
                 Spacer(minLength: 0)
@@ -200,11 +200,11 @@ struct StatusDot: View {
     var body: some View {
         switch status {
         case .running: ProgressView().controlSize(.mini).frame(width: 10, height: 10)
-        case .queued: Image(systemName: "clock").font(.system(size: 9)).foregroundStyle(.secondary)
+        case .queued: Image(systemName: "clock").scaledFont(size: 9).foregroundStyle(.secondary)
         case .needsYou: Circle().fill(Color.orange).frame(width: 8, height: 8)
         case .reviewReady: Circle().fill(Color.green).frame(width: 8, height: 8)
         case .failed: Circle().fill(Color.red).frame(width: 8, height: 8)
-        case .done: Image(systemName: "checkmark").font(.system(size: 9)).foregroundStyle(.secondary)
+        case .done: Image(systemName: "checkmark").scaledFont(size: 9).foregroundStyle(.secondary)
         }
     }
 }
@@ -221,7 +221,7 @@ struct ThreadChat: View {
             HStack(spacing: 8) {
                 Button { app.selectedThreadId = nil } label: {
                     Label("Threads", systemImage: "chevron.left")
-                        .font(.system(size: 12, weight: .medium))
+                        .scaledFont(size: 12, weight: .medium)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
                         .contentShape(Rectangle())
@@ -232,9 +232,9 @@ struct ThreadChat: View {
                 .help("Back to threads (⌘[)")
                 StatusDot(status: thread.status)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(thread.title).scaledFont(size: 13, weight: .semibold).lineLimit(1)
                     Text(thread.mode == .code ? (thread.branch.map { b in thread.baseBranch.map { "\(b) ← \($0)" } ?? b } ?? "work · project folder" + (thread.baseBranch.map { " (\($0))" } ?? "")) : "research")
-                        .font(.system(size: 10, design: .monospaced))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -328,12 +328,12 @@ struct ContextTab: View {
                 factSection("Always allowed") {
                     if app.rules.isEmpty {
                         Text("Nothing yet. Choose “Always allow” on a permission card to add a rule.")
-                            .font(.caption)
+                            .scaledFont(size: 10)
                             .foregroundStyle(.secondary)
                     }
                     ForEach(app.rules, id: \.self) { r in
                         HStack {
-                            Text(r.label).font(.system(size: 12, design: .monospaced))
+                            Text(r.label).scaledFont(size: 12, design: .monospaced)
                             Spacer()
                             Button { app.removeRule(r) } label: { Image(systemName: "xmark.circle") }
                                 .buttonStyle(.plain)
@@ -367,7 +367,7 @@ struct SessionFacts: View {
 func factSection<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
     VStack(alignment: .leading, spacing: 6) {
         Text(title.uppercased())
-            .font(.system(size: 10, weight: .semibold))
+            .scaledFont(size: 10, weight: .semibold)
             .foregroundStyle(.secondary)
         content()
     }
@@ -383,7 +383,7 @@ func factRow(_ label: String, _ value: String) -> some View {
             .truncationMode(.middle)
             .textSelection(.enabled)
     }
-    .font(.system(size: 12))
+    .scaledFont(size: 12)
 }
 
 /// Context tab: the project's notes (written by the orchestrator) and the user's instructions file.
@@ -396,12 +396,12 @@ struct MemoryFacts: View {
         factSection("Project memory") {
             if notes.isEmpty {
                 Text("No notes yet. The orchestrator keeps durable facts here (memory_write).")
-                    .font(.caption)
+                    .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
             }
             ForEach(notes, id: \.self) { n in
                 Button { open(memory.memoryDir.appendingPathComponent(n)) } label: {
-                    Label(n, systemImage: "note.text").font(.system(size: 12))
+                    Label(n, systemImage: "note.text").scaledFont(size: 12)
                 }
                 .buttonStyle(.plain)
             }
@@ -411,7 +411,7 @@ struct MemoryFacts: View {
                 }
                 NSWorkspace.shared.open(memory.instructionsURL)
             } label: {
-                Label("Edit project instructions…", systemImage: "square.and.pencil").font(.system(size: 12))
+                Label("Edit project instructions…", systemImage: "square.and.pencil").scaledFont(size: 12)
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)
@@ -449,7 +449,7 @@ struct UsageLabel: View {
 
     var body: some View {
         Text(prefix + totals.costText)
-            .font(.system(size: 11, design: .monospaced))
+            .scaledFont(size: 11, design: .monospaced)
             .foregroundStyle(.secondary)
             .help(Self.tooltip(totals))
     }
@@ -468,7 +468,7 @@ struct CacheWarning: View {
     var body: some View {
         let pct = session.lastUsage?.cacheHitRatio.map { Int(($0 * 100).rounded()) } ?? 0
         Label("Cache \(pct)%", systemImage: "exclamationmark.triangle.fill")
-            .font(.system(size: 10, weight: .medium))
+            .scaledFont(size: 10, weight: .medium)
             .foregroundStyle(.orange)
             .help(CacheCheck.hint)
     }

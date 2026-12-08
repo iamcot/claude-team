@@ -214,10 +214,10 @@ struct CodePanel: View {
                        showTree: target.diffAgainst != nil, openRequest: openRequest, target: target)
         } else {
             VStack(spacing: 10) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 28)).foregroundStyle(.secondary)
-                Text("Code editor not installed").font(.headline)
+                Image(systemName: "chevron.left.forwardslash.chevron.right").scaledFont(size: 28).foregroundStyle(.secondary)
+                Text("Code editor not installed").scaledFont(size: 13, weight: .semibold)
                 Text("Run scripts/fetch_monaco.sh in the ClaudeTeam folder, then rebuild with scripts/build-app.sh.")
-                    .font(.caption)
+                    .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)

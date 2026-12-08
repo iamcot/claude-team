@@ -26,8 +26,8 @@ struct PendingAttachmentChip: View {
     var body: some View {
         HStack(spacing: 5) {
             AttachmentIcon(path: url.path, size: 18)
-            Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
-            Button(action: onRemove) { Image(systemName: "xmark.circle.fill").font(.system(size: 11)) }
+            Text(url.lastPathComponent).scaledFont(size: 11).lineLimit(1).truncationMode(.middle)
+            Button(action: onRemove) { Image(systemName: "xmark.circle.fill").scaledFont(size: 11) }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Remove")
@@ -76,7 +76,7 @@ struct SentAttachments: View {
                 } label: {
                     HStack(spacing: 6) {
                         AttachmentIcon(path: p, size: 22)
-                        Text((p as NSString).lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                        Text((p as NSString).lastPathComponent).scaledFont(size: 12).lineLimit(1).truncationMode(.middle)
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
@@ -173,12 +173,12 @@ struct ImageViewer: View {
                         .help("Close (Esc)")
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 15, weight: .semibold))
+                .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.9))
                 .padding(16)
                 Spacer()
                 Text((path as NSString).lastPathComponent + (many ? "  ·  \(state.index + 1) / \(state.paths.count)" : ""))
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(.bottom, 18)
             }
@@ -202,7 +202,7 @@ struct ImageViewer: View {
     private func arrow(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .semibold))
+                .scaledFont(size: 20, weight: .semibold)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.white.opacity(0.15)))
                 .foregroundStyle(.white)

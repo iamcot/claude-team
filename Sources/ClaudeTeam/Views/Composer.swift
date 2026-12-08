@@ -33,7 +33,7 @@ struct Composer: View {
                     .frame(height: height)
                 if text.isEmpty {
                     Text(placeholder)
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -45,7 +45,7 @@ struct Composer: View {
             if busy && !canSend {
                 Button(action: onStop) {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(Color.primary.opacity(0.85)))
                         .foregroundStyle(Color(nsColor: .textBackgroundColor))
@@ -56,7 +56,7 @@ struct Composer: View {
             } else {
                 Button(action: onSend) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 12, weight: .bold))
+                        .scaledFont(size: 12, weight: .bold)
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(canSend ? Color.accentColor : Color.secondary.opacity(0.25)))
                         .foregroundStyle(.white)
@@ -90,7 +90,8 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var height: CGFloat
     let onSubmit: () -> Void
 
-    static let font = NSFont.systemFont(ofSize: 13)
+    @Environment(\.textScale) var scale
+    static var font: NSFont { NSFont.systemFont(ofSize: (13 * TextScale.current).rounded()) }
     static let inset: CGFloat = 4
     static var lineHeight: CGFloat { ceil(font.ascender - font.descender + font.leading) }
     static var minHeight: CGFloat { lineHeight + inset * 2 }
@@ -184,6 +185,10 @@ struct ComposerTextView: NSViewRepresentable {
         context.coordinator.parent = self
         guard let tv = scroll.documentView as? InputTextView else { return }
         tv.onSubmit = onSubmit
+        if tv.font?.pointSize != Self.font.pointSize {
+            tv.font = Self.font
+            context.coordinator.recalcHeight(tv)
+        }
         if tv.string != text && !tv.hasMarkedText() {
             tv.string = text
             context.coordinator.recalcHeight(tv)

@@ -35,7 +35,7 @@ struct MessageRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Report from \(item.attributes["title"] ?? "thread")", systemImage: "doc.text")
-                        .font(.system(size: 12, weight: .semibold))
+                        .scaledFont(size: 12, weight: .semibold)
                         .foregroundStyle(.secondary)
                     if !item.text.isEmpty {
                         SelectableText(text: item.text, markdown: true)
@@ -56,7 +56,7 @@ struct MessageRow: View {
             NoticeBox(icon: "arrow.triangle.2.circlepath", title: "Session handoff", text: item.text, tint: .purple)
         case .info:
             Text(item.text)
-                .font(.caption)
+                .scaledFont(size: 10)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
         case .error:
@@ -120,7 +120,7 @@ struct ToolCallsView: View {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     Text("\(calls.count) tool")
                 }
-                .font(.caption)
+                .scaledFont(size: 10)
                 .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -129,9 +129,9 @@ struct ToolCallsView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         statusIcon(c.status)
                         Text(ToolSummary.displayName(c.name))
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .scaledFont(size: 11, weight: .semibold, design: .monospaced)
                         Text(c.summary)
-                            .font(.system(size: 11, design: .monospaced))
+                            .scaledFont(size: 11, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -147,8 +147,8 @@ struct ToolCallsView: View {
     private func statusIcon(_ s: ToolCallItem.Status) -> some View {
         switch s {
         case .running: ProgressView().controlSize(.mini)
-        case .done: Image(systemName: "checkmark.circle").foregroundStyle(.green).font(.caption)
-        case .error: Image(systemName: "xmark.circle").foregroundStyle(.red).font(.caption)
+        case .done: Image(systemName: "checkmark.circle").foregroundStyle(.green).scaledFont(size: 10)
+        case .error: Image(systemName: "xmark.circle").foregroundStyle(.red).scaledFont(size: 10)
         }
     }
 }
@@ -163,7 +163,7 @@ struct PermissionCard: View {
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield")
                 Text("Claude wants to use \(ask.toolName)")
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                 Spacer()
             }
             if !ask.summary.isEmpty {
@@ -171,7 +171,7 @@ struct PermissionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let outcome {
-                Text(outcome.label).font(.caption).foregroundStyle(.secondary)
+                Text(outcome.label).scaledFont(size: 10).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 8) {
                     Button("Allow") { onDecide(ask.id, .allowOnce) }
@@ -201,7 +201,7 @@ struct NoticeBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(tint)
             if !text.isEmpty {
                 SelectableText(text: text, markdown: true, fillWidth: true)
@@ -226,7 +226,7 @@ struct CopyButton: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .font(.system(size: 11))
+                .scaledFont(size: 11)
                 .foregroundStyle(copied ? Color.green : Color.secondary)
         }
         .buttonStyle(.plain)

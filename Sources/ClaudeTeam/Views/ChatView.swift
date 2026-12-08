@@ -72,7 +72,7 @@ struct ComposerFooter: View {
         HStack(spacing: 12) {
             if let onAttach {
                 Button(action: onAttach) {
-                    Image(systemName: "plus").font(.system(size: 14, weight: .medium))
+                    Image(systemName: "plus").scaledFont(size: 14, weight: .medium)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.primary)
@@ -103,7 +103,7 @@ struct ComposerFooter: View {
                     .help(session.state == .idle ? "Ready" : "Not running")
             }
         }
-        .font(.system(size: 11))
+        .scaledFont(size: 11)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 4)
     }
@@ -136,14 +136,14 @@ struct ModelBadge: View {
             Text("Switching models skips the cache for the next turn")
         } label: {
             Text(current ?? "default")
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .scaledFont(size: 11, weight: .medium, design: .monospaced)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help(running.map { "Running: \($0). Click to switch models." } ?? "Click to switch models")
         .popover(isPresented: $showCustom) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Model name (alias or full name)").font(.caption)
+                Text("Model name (alias or full name)").scaledFont(size: 10)
                 TextField("e.g. claude-sonnet-5-5", text: $custom)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 260)

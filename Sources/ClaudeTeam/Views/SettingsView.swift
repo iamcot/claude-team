@@ -28,6 +28,7 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.autoResumeKey) private var autoResume = false
     @AppStorage(AppModel.notificationsKey) private var notifications = true
     @AppStorage(AppModel.handoffTokensKey) private var handoffTokens = 150_000
+    @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
     @AppStorage(TerminalFont.sizeKey) private var terminalFontSize = 12.0
     @State private var monoFamilies: [String] = []
@@ -63,10 +64,21 @@ struct GeneralSettings: View {
                     Text("Never").tag(0)
                 }
                 Text("A stopped thread keeps its session; sending it a message resumes it.")
-                    .font(.caption)
+                    .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
                 Toggle("Resume interrupted threads when the app opens", isOn: $autoResume)
                 Toggle("Notify when a thread needs me, is ready or failed", isOn: $notifications)
+            }
+            Section("Appearance") {
+                Picker("Text size", selection: Binding(get: { (textScale * 10).rounded() / 10 },
+                                                       set: { TextScale.set($0) })) {
+                    ForEach([0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 2.0], id: \.self) { v in
+                        Text("\(Int((v * 100).rounded()))%").tag(v)
+                    }
+                }
+                Text("Also ⌘+ / ⌘- / ⌘0 anywhere in the app. The code editor and the terminal have their own font sizes.")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
             }
             Section("Terminal") {
                 Picker("Font", selection: $terminalFont) {
@@ -76,7 +88,7 @@ struct GeneralSettings: View {
                 Stepper("Size \(Int(terminalFontSize)) pt", value: $terminalFontSize, in: 9...24, step: 1)
                 Text("Automatic picks an installed Nerd Font (Meslo first) so oh-my-posh and Powerline icons show; "
                      + "otherwise the system monospaced font.")
-                    .font(.caption)
+                    .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
             }
             .onAppear { if monoFamilies.isEmpty { monoFamilies = TerminalFont.monospacedFamilies() } }
@@ -90,7 +102,7 @@ struct GeneralSettings: View {
                     Text("600k tokens").tag(600_000)
                 }
                 Text("When the context passes this size, the old session writes a summary (kept in the project's daily notes) and the new one starts from it.")
-                    .font(.caption)
+                    .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
             }
         }
@@ -122,7 +134,7 @@ struct UsageSettings: View {
                     LabeledContent {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(u.costText).font(.system(.body, design: .monospaced))
-                            Text(detail(u)).font(.caption).foregroundStyle(.secondary)
+                            Text(detail(u)).scaledFont(size: 10).foregroundStyle(.secondary)
                         }
                     } label: {
                         Text(p.name)
@@ -136,7 +148,7 @@ struct UsageSettings: View {
                 }
             } footer: {
                 Text("Estimates from claude's total_cost_usd, recorded since this version of the app. Your real bill may differ (proxy, plan, pricing changes). A cache hit under 50% after a few turns usually means the model changed or the proxy drops cache_control.")
-                    .font(.caption)
+                    .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
             }
         }
@@ -178,7 +190,7 @@ struct DiagnosticsSettings: View {
                         .help("A zip on your Desktop with these results, the app log and settings. Secrets are masked; no chat content.")
                 }
             } footer: {
-                Text("Version \(AppModel.versionString)").font(.caption).foregroundStyle(.secondary)
+                Text("Version \(AppModel.versionString)").scaledFont(size: 10).foregroundStyle(.secondary)
             }
             if !checks.isEmpty {
                 Section("Results") {
@@ -188,10 +200,10 @@ struct DiagnosticsSettings: View {
                                 .foregroundStyle(color(c.status))
                                 .frame(width: 16)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(c.name).font(.system(size: 12, weight: .semibold))
-                                Text(c.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                Text(c.name).scaledFont(size: 12, weight: .semibold)
+                                Text(c.detail).scaledFont(size: 10).foregroundStyle(.secondary).textSelection(.enabled)
                                 if !c.fix.isEmpty {
-                                    Text(c.fix).font(.caption).textSelection(.enabled)
+                                    Text(c.fix).scaledFont(size: 10).textSelection(.enabled)
                                 }
                             }
                         }

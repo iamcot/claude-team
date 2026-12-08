@@ -275,7 +275,7 @@ struct TerminalPanel: View {
             handle
             HStack(spacing: 4) {
                 Text("TERMINAL")
-                    .font(.system(size: 10, weight: .semibold))
+                    .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(.secondary)
                     .padding(.trailing, 6)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -339,10 +339,10 @@ struct TerminalPanel: View {
 
     private func tabButton(_ t: TerminalStore.Tab, selected: Bool) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "terminal").font(.system(size: 10))
-            Text(t.title).font(.system(size: 11)).lineLimit(1)
+            Image(systemName: "terminal").scaledFont(size: 10)
+            Text(t.title).scaledFont(size: 11).lineLimit(1)
             Button { store.close(t.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 14, height: 14)
+                Image(systemName: "xmark").scaledFont(size: 8, weight: .bold).frame(width: 14, height: 14)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

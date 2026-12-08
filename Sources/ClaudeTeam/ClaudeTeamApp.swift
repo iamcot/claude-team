@@ -20,6 +20,7 @@ struct ClaudeTeamApp: App {
         // re-created after closing got a broken state. Closing it quits the app; ⌘W only closes tabs.
         Window("ClaudeTeam", id: "main") {
             RootView(app: app)
+                .appTextScale()
                 .frame(minWidth: 960, minHeight: 560)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     app.shutdown()
@@ -37,6 +38,15 @@ struct ClaudeTeamApp: App {
                 Button("Open Project Folder…") { app.chooseFolder() }
                     .keyboardShortcut("o", modifiers: [.command])
             }
+            CommandGroup(after: .toolbar) {
+                Button("Bigger Text") { TextScale.bigger() }
+                    .keyboardShortcut("=", modifiers: [.command])
+                Button("Smaller Text") { TextScale.smaller() }
+                    .keyboardShortcut("-", modifiers: [.command])
+                Button("Actual Text Size") { TextScale.reset() }
+                    .keyboardShortcut("0", modifiers: [.command])
+                Divider()
+            }
             CommandGroup(after: .sidebar) {
                 Button("Toggle Terminal") { app.toggleTerminal() }
                     .keyboardShortcut("`", modifiers: [.control])
@@ -47,11 +57,27 @@ struct ClaudeTeamApp: App {
 
         Settings {
             SettingsView(app: app)
+                .appTextScale()
         }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var keyMonitor: Any?
+
+    /// ⌘+ is ⌘⇧= on most layouts, which the "Bigger Text" menu item (⌘=) does not match; catch it here.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
+               event.charactersIgnoringModifiers == "+" || (flags.contains(.shift) && event.charactersIgnoringModifiers == "=") {
+                TextScale.bigger()
+                return nil
+            }
+            return event
+        }
+    }
+
     /// Closing the main window quits (threads and the orchestrator stop cleanly) instead of leaving an app
     /// without a window.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

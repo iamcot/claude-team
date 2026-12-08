@@ -11,6 +11,7 @@ struct SelectableText: NSViewRepresentable {
     var markdown: Bool = false
     /// true: always take the full proposed width (assistant messages, cards). false: shrink to the text (user bubbles).
     var fillWidth: Bool = false
+    @Environment(\.textScale) var scale
 
     final class WrappingTextView: NSTextView {
         override func setFrameSize(_ newSize: NSSize) {
@@ -34,18 +35,20 @@ struct SelectableText: NSViewRepresentable {
         tv.setContentHuggingPriority(.required, for: .vertical)
         apply(tv)
         context.coordinator.lastText = text
+        context.coordinator.lastScale = scale
         return tv
     }
 
     func updateNSView(_ tv: NSTextView, context: Context) {
-        if context.coordinator.lastText != text {
+        if context.coordinator.lastText != text || context.coordinator.lastScale != scale {
             apply(tv)
             context.coordinator.lastText = text
+            context.coordinator.lastScale = scale
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var lastText: String? }
+    final class Coordinator { var lastText: String?; var lastScale: CGFloat = 0 }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
         guard let lm = tv.layoutManager, let tc = tv.textContainer else { return nil }
@@ -62,7 +65,7 @@ struct SelectableText: NSViewRepresentable {
     }
 
     private func apply(_ tv: NSTextView) {
-        tv.textStorage?.setAttributedString(Self.attributed(text, font: font, markdown: markdown))
+        tv.textStorage?.setAttributedString(Self.attributed(text, font: TextScale.font(font, scale), markdown: markdown))
     }
 
     static func attributed(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {

@@ -56,15 +56,15 @@ struct ProjectSettingsView: View {
                     }
                     Toggle("Ask before work threads edit files", isOn: $askBeforeEdits)
                     Text("Off: work threads edit files in their own worktree without asking (commands still ask). Applies to threads started or resumed after the change.")
-                        .font(.caption)
+                        .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }
                 Section("Instructions for the orchestrator") {
                     TextEditor(text: $instructions)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .frame(minHeight: 120)
                     Text("Standing rules for this project (language, conventions, what to avoid). Used from the orchestrator's next start or handoff.")
-                        .font(.caption)
+                        .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }
                 Section {
