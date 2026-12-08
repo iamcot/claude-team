@@ -54,7 +54,7 @@ def answer(text):
         return call("ping_app", {"note": "spike"})
     if "Bash" in text:
         if mcp and opt("--permission-prompt-tool"):
-            d = json.loads(call("permission_prompt", {"tool_name": "Bash", "input": {"command": "echo"}}))
+            d = json.loads(call("permission_prompt", {"tool_name": "Bash", "input": {"command": "touch ct-spike"}}))
             return "ct-spike-42" if d.get("behavior") == "allow" else "denied"
         return "denied"
     if "code word" in text and "What" in text:
