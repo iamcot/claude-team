@@ -26,7 +26,7 @@ public enum ClaudeTeamTools {
         tool("permission_prompt", "Target of --permission-prompt-tool: asks the user through the app.",
              ["tool_name": str, "input": ["type": "object"], "tool_use_id": str],
              required: ["tool_name", "input"]),
-        tool("spawn_thread", "Orchestrator only. Create a child thread for one task of any kind (documents, data, research, code). mode=work: may create and edit files (in a git repository it gets its own worktree and branch and may commit and push that branch; otherwise it works in the project folder); mode=research: read-only, investigates and reports. model: alias (haiku, sonnet, opus, fable) or full name; empty uses the project default. Give well-specified, simple tasks to sonnet to save cost.",
+        tool("spawn_thread", "Orchestrator only. Create a child thread for one task of any kind (documents, data, research, code). mode=work: may create and edit files (in a git repository it gets its own worktree and branch and leaves changes uncommitted for the user to review and commit; otherwise it works in the project folder); mode=research: read-only, investigates and reports. model: alias (haiku, sonnet, opus, fable) or full name; empty uses the project default. Give well-specified, simple tasks to sonnet to save cost.",
              ["title": str, "prompt": str, "mode": enumStr(["work", "research"]), "base_branch": str, "model": str],
              required: ["title", "prompt", "mode"]),
         tool("list_threads", "Orchestrator only. List the project's threads and their status, optionally filtered by status.",

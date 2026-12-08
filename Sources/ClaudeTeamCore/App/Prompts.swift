@@ -47,16 +47,18 @@ public enum Prompts {
                 + "Do the task below yourself, completely, in this turn, then stop. Your turn ends when you stop calling tools "
                 + "and nobody prompts you again, so never end it with only an announcement such as \"I'll start now\": act right away. "
                 + "Your final message is sent to the orchestrator "
-                + "as your report: say briefly what you did, what changed (files created or edited, commits) and anything left open. "
+                + "as your report: say briefly what you did, what changed (files created or edited) and anything left open. "
                 + "The task may be any kind of work (documents, data, research, code); write the report in plain terms.",
             "Working directory: \(cwd).",
         ]
         switch mode {
         case .code:
             if let branch {
-                lines.append("Mode: work, in a git worktree. You may create and edit files here. Commit your work on branch "
-                    + "\(branch) with clear messages; you may push this branch. "
-                    + "Never push to main or master, never force-push, and do not touch other worktrees.")
+                lines.append("Mode: work, in a git worktree on branch \(branch). You may create and edit files here. "
+                    + "Do not commit or push, and do not ask to: leave your changes uncommitted; the user reviews them and "
+                    + "commits from the app. Commit or push only if the user or the orchestrator explicitly asks you to, "
+                    + "and then only on this branch: never push to main or master, never force-push. "
+                    + "Do not touch other worktrees.")
             } else {
                 lines.append("Mode: work, directly in the project folder (not a git repository). You may create and edit files "
                     + "needed for the task. Other threads may work in the same folder: change only files your task needs, "

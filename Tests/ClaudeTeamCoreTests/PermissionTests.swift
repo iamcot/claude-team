@@ -29,6 +29,36 @@ final class PermissionTests: XCTestCase {
         XCTAssertTrue(ToolRule(tool: "Read").matches(toolName: "Read", input: ["file_path": "/x"]))
     }
 
+    func testShellCommandSplit() {
+        XCTAssertEqual(ShellCommand.split("cd /a/b; grep -n \"x;y\" f | head -5 && ls")!.map { $0[0] }, ["cd", "grep", "head", "ls"])
+        XCTAssertEqual(ShellCommand.split("grep -rn 'a|b' . 2>/dev/null | head")!.count, 2)
+        XCTAssertEqual(ShellCommand.split("cf target 2>&1 | head -8")!.map { $0[0] }, ["cf", "head"])
+        XCTAssertEqual(ShellCommand.split("FOO=1 npm test")!, [["npm", "test"]])
+        XCTAssertEqual(ShellCommand.split("env | grep -i x | sed 's/=.*/=<set>/'")!.map { $0[0] }, ["env", "grep", "sed"])
+        XCTAssertNil(ShellCommand.split("echo $(whoami)"))
+        XCTAssertNil(ShellCommand.split("echo `whoami`"))
+        XCTAssertNil(ShellCommand.split("echo \"$(whoami)\""))
+        XCTAssertNil(ShellCommand.split("ls > out.txt"))
+        XCTAssertNil(ShellCommand.split("python3 - <<'E'\nprint(1)\nE"))
+        XCTAssertNil(ShellCommand.split("(cd a && rm x)"))
+        XCTAssertNil(ShellCommand.split("echo 'open"))
+    }
+
+    func testCompoundBashRules() {
+        let ls: JSONValue = ["command": .string("cd /p; ls -a | head -60; git status --short")]
+        XCTAssertTrue(ToolRule.allows([], toolName: "Bash", input: ls))
+        let npm: JSONValue = ["command": .string("cd /p && npm test 2>&1 | tail -20")]
+        XCTAssertFalse(ToolRule.allows([], toolName: "Bash", input: npm))
+        XCTAssertEqual(ToolRule.rules(toolName: "Bash", input: npm), [ToolRule(tool: "Bash", commandPrefix: "npm")])
+        XCTAssertTrue(ToolRule.allows([ToolRule(tool: "Bash", commandPrefix: "npm")], toolName: "Bash", input: npm))
+        let rm: JSONValue = ["command": .string("npm test; rm -rf /")]
+        XCTAssertFalse(ToolRule.allows([ToolRule(tool: "Bash", commandPrefix: "npm")], toolName: "Bash", input: rm))
+        XCTAssertEqual(ToolRule.label(ToolRule.rules(toolName: "Bash", input: rm)), "Bash(npm, rm …)")
+        XCTAssertFalse(ToolRule.allows([], toolName: "Bash", input: ["command": "git push origin x"]))
+        XCTAssertFalse(ToolRule.allows([], toolName: "Bash", input: ["command": "sort -o x y"]))
+        XCTAssertTrue(ToolRule.allows([], toolName: "Bash", input: ["command": "git -C /p log --oneline | head"]))
+    }
+
     func testRolePolicyDeniesOrchestratorEdits() async {
         let broker = PermissionBroker(policy: { t, n in ThreadIdentity.rolePolicy(threadId: t, toolName: n) })
         let r = await broker.ask(threadId: ThreadIdentity.orchestrator(projectId: "p"), toolName: "Edit", input: [:])

@@ -93,7 +93,7 @@ final class ChatLogTests: XCTestCase {
 
     func testPermissionCardResolve() {
         var log = ChatLog()
-        let ask = PermissionAsk(threadId: "orch:p", toolName: "Bash", summary: "rm x", rule: ToolRule(tool: "Bash", commandPrefix: "rm"))
+        let ask = PermissionAsk(threadId: "orch:p", toolName: "Bash", summary: "rm x", rules: [ToolRule(tool: "Bash", commandPrefix: "rm")])
         log.addPermission(ask)
         log.addPermission(ask)
         XCTAssertEqual(log.items.count, 1)

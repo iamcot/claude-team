@@ -59,7 +59,6 @@ public enum SessionFactory {
     public static let childAllowedTools = [
         "mcp__claudeteam", "Read", "Glob", "Grep",
         "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git branch:*)",
-        "Bash(git add:*)", "Bash(git commit:*)",
     ]
 
     /// `askBeforeEdits` (project setting): work threads ask before each file edit instead of `acceptEdits`.

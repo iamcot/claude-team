@@ -7,14 +7,14 @@ public struct PermissionAsk: Equatable, Sendable, Identifiable {
     public let toolName: String
     /// Mô tả ngắn: lệnh Bash, đường dẫn file… (không chứa nội dung file).
     public let summary: String
-    /// Quy tắc sẽ lưu nếu bấm "Luôn cho phép".
-    public let rule: ToolRule
+    /// Quy tắc sẽ lưu nếu bấm "Luôn cho phép" (Bash ghép: một quy tắc cho mỗi lệnh con).
+    public let rules: [ToolRule]
     public let askedAt: Date
 
     public init(id: String = UUID().uuidString, threadId: String, toolName: String, summary: String,
-                rule: ToolRule, askedAt: Date = Date()) {
+                rules: [ToolRule], askedAt: Date = Date()) {
         self.id = id; self.threadId = threadId; self.toolName = toolName
-        self.summary = summary; self.rule = rule; self.askedAt = askedAt
+        self.summary = summary; self.rules = rules; self.askedAt = askedAt
     }
 }
 
@@ -73,12 +73,12 @@ public final class PermissionBroker: @unchecked Sendable {
     /// Kết quả theo định dạng Claude Code đọc: `{"behavior":"allow","updatedInput":…}` hoặc `{"behavior":"deny","message":…}`.
     public func ask(threadId: String, toolName: String, input: JSONValue) async -> JSONValue {
         if let reason = policy(threadId, toolName) { return Self.deny(reason) }
-        if rules(threadId).contains(where: { $0.matches(toolName: toolName, input: input) }) {
+        if ToolRule.allows(rules(threadId), toolName: toolName, input: input) {
             return Self.allow(input)
         }
         let ask = PermissionAsk(threadId: threadId, toolName: toolName,
                                 summary: ToolSummary.summarize(name: toolName, input: input),
-                                rule: ToolRule.from(toolName: toolName, input: input))
+                                rules: ToolRule.rules(toolName: toolName, input: input))
         let outcome: PermissionOutcome = await withCheckedContinuation { cont in
             register(ask, cont)
         }
@@ -102,7 +102,7 @@ public final class PermissionBroker: @unchecked Sendable {
         case .allowOnce:
             w.continuation.resume(returning: .allowed)
         case .allowAlways:
-            saveRule(w.ask.threadId, w.ask.rule)
+            for rule in w.ask.rules { saveRule(w.ask.threadId, rule) }
             w.continuation.resume(returning: .allowedAlways)
         case .deny:
             w.continuation.resume(returning: .denied)

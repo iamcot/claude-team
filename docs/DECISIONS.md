@@ -9,7 +9,7 @@
 - **Thread con không nói chuyện trực tiếp với nhau hay với orchestrator**; báo cáo đi qua app (`[thread-report]`). Không dùng `SendMessage` làm kênh chính.
 - **MCP server không giữ dữ liệu**, chuyển lời gọi qua Unix socket có token (mẫu từ deskbuddy). Không dùng URL scheme để lấy dữ liệu.
 - **Không dùng `--bare`.** `--bare` bỏ qua OAuth/keychain và đòi `ANTHROPIC_API_KEY`/`apiKeyHelper`; công ty có cơ chế auth riêng, nên chạy chế độ thường để dùng đúng đăng nhập của CLI. Giới hạn những gì repo nạp vào bằng `--strict-mcp-config` và `--allowedTools`/`--disallowedTools`.
-- **Mỗi thread `code` một git worktree + branch `claude-team/<slug>`.** Thread con được commit và push branch của nó (người dùng đồng ý 2026-12-07).
+- **Mỗi thread `code` một git worktree + branch `claude-team/<slug>`.** Thread con không tự commit/push và không xin commit: để thay đổi chưa commit, người dùng xem rồi bấm Commit & Push trong app; chỉ commit khi người dùng hoặc orchestrator bảo rõ (người dùng đổi 2026-12-08, trước đó 2026-12-07 cho phép tự commit).
 - **App được gọi mạng bình thường** (người dùng bỏ quy tắc cấm mạng 2026-12-07). Mọi lưu lượng AI vẫn đi qua `claude` CLI.
 - **Phát cho team**: cần ký Developer ID + notarize (M5).
 - **Proxy không giới hạn kết nối/quota theo người** (người dùng xác nhận 2026-12-07); vẫn giữ giới hạn thread song song để tiết kiệm.
@@ -35,7 +35,7 @@
 
 - `ENABLE_TOOL_SEARCH=false` cho phiên có tool MCP của app, nếu không tool bị deferred và model trả lời từ trí nhớ. Đã kiểm lại 2026-12-07 trên Claude Code 2.1.337: không đặt thì `system/init.tools` không có `mcp__claudeteam__*`; đặt `false` thì có.
 - Mỗi tin gửi phiên dài hạn có dòng `[now <giờ địa phương có offset> <thứ> <múi giờ>]`; UI bỏ dòng này khi hiển thị.
-- Không bảo Claude tự sửa `settings.json` để cấp quyền (vòng lặp restart). Quyền đi qua `--permission-prompt-tool`. Bash chỉ khớp theo từ đầu, không tự khớp lệnh ghép (`;`, `&&`, `|`, `$(`).
+- Không bảo Claude tự sửa `settings.json` để cấp quyền (vòng lặp restart). Quyền đi qua `--permission-prompt-tool`. Bash: xem quyết định 2026-12-08 về lệnh ghép.
 - Chỉ gửi vào phiên khi idle; không gửi khi đang bận hoặc chờ quyền.
 - Handoff khi xoá ngữ cảnh: xin tóm tắt, app tự ghi file, gửi `[handoff]…[/handoff]` vào phiên mới; UI hiện thành thẻ.
 - Chat SwiftUI: không dùng `.textSelection` trong bong bóng (nhấp nháy, mất Markdown); dùng NSTextView chỉ đọc. Không có menu Edit thì ⌘C/V/A/X/Z phải đi qua responder chain.
@@ -109,3 +109,4 @@
 - (2026-12-07, người dùng) Dự án chuyển sang giai đoạn "sửa lỗi và mở rộng": không còn mốc M3+; việc còn lại là backlog ưu tiên trong `docs/TASKS.md` (B = bug, F = tính năng, tag Opus/Sonnet).
 - (2026-12-07) Compact/context: `claude -p` stream-json hỗ trợ `/compact` gửi như tin người dùng và phát `system/compact_boundary` (`compact_metadata.trigger`, `pre_tokens`); chưa có event báo trước khi compact. Việc hiện Context % + nút Compact (F1) làm sau một spike nhỏ xác nhận trên Mac công ty. Handoff của T10 vẫn là cơ chế chính cho orchestrator.
 - (2026-12-08, bài học) `usage` của event `result` là tổng mọi lần gọi API trong lượt (mỗi tool call một lần, mỗi lần tính lại cả context), không phải kích thước context. Lượt có 6 tool call ở context 30k cho ra ~180k và làm orchestrator handoff liên tục. Kích thước context lấy từ `message.usage` của message assistant cuối thuộc chuỗi chính (`parent_tool_use_id` rỗng): input + cache_read + cache_creation + output, lưu ở `ChatSession.contextTokens` (reset khi `startFresh`/resume hỏng). Claude cũ không có `message.usage` thì lấy `result.usage` chia `num_turns`. Context % (F1) dùng cùng số này. `result.usage` vẫn dùng cho chi phí và cache.
+- (2026-12-08, người dùng chọn) Quyền Bash: `ShellCommand.split` tách lệnh ghép theo `;` `&&` `||` `|` `&` xuống dòng (tôn trọng nháy). Lệnh con chỉ đọc (`ShellCommand.isReadOnly`: cd, ls, cat, grep, head, git status/log/diff/show…) tự qua; lệnh con khác phải khớp quy tắc `Bash(<từ đầu>)`. "Always allow" lưu một quy tắc cho mỗi lệnh con chưa chỉ đọc. Luôn hỏi khi không kiểm được: `$(`, backtick, `<(`, heredoc, ngoặc `( )`, ghi file bằng `>` (chỉ cho `/dev/null` và `2>&1`). Lý do: trước đây mọi lệnh ghép đều hỏi lại dù đã bấm Always allow, quá nhiều thẻ. Không cho find/sed/awk/xargs vào danh sách chỉ đọc vì có thể ghi file hoặc chạy lệnh.

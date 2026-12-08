@@ -177,7 +177,7 @@ struct PermissionCard: View {
                     Button("Allow") { onDecide(ask.id, .allowOnce) }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
-                    Button("Always allow \(ask.rule.label)") { onDecide(ask.id, .allowAlways) }
+                    Button("Always allow \(ToolRule.label(ask.rules))") { onDecide(ask.id, .allowAlways) }
                         .buttonStyle(.bordered)
                     Button("Deny") { onDecide(ask.id, .deny) }
                         .buttonStyle(.bordered)
