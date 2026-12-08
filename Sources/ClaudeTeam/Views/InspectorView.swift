@@ -219,9 +219,17 @@ struct ThreadChat: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { app.selectedThreadId = nil } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(.plain)
-                    .help("Back to threads")
+                Button { app.selectedThreadId = nil } label: {
+                    Label("Threads", systemImage: "chevron.left")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Back to threads (⌘[)")
                 StatusDot(status: thread.status)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
