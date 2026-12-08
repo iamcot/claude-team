@@ -17,7 +17,7 @@ private func threadFrom(_ r: Row) -> ChatThread? {
                       sessionId: r.string("session_id"), worktreePath: r.string("worktree_path"),
                       branch: r.string("branch"), createdAt: c, updatedAt: u,
                       resolvedAt: r.date("resolved_at"), lastSummary: r.string("last_summary"),
-                      model: r.string("model"))
+                      model: r.string("model"), baseBranch: r.string("base_branch"))
 }
 
 /// CRUD bảng `projects`. Mỗi thao tác ghi đúng một hàng.
@@ -70,12 +70,13 @@ public final class ThreadStore {
     public func insert(_ t: ChatThread) throws {
         try db.execute("""
             INSERT INTO threads (id, project_id, title, mode, status, session_id, worktree_path, branch,
-                                 created_at, updated_at, resolved_at, last_summary, model)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 created_at, updated_at, resolved_at, last_summary, model, base_branch)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [.text(t.id), .text(t.projectId), .text(t.title), .text(t.mode.rawValue),
                   .text(t.status.rawValue), .optText(t.sessionId), .optText(t.worktreePath),
                   .optText(t.branch), .optDate(t.createdAt), .optDate(t.updatedAt),
-                  .optDate(t.resolvedAt), .optText(t.lastSummary), .optText(t.model)])
+                  .optDate(t.resolvedAt), .optText(t.lastSummary), .optText(t.model),
+                  .optText(t.baseBranch)])
     }
 
     public func get(id: String) throws -> ChatThread? {

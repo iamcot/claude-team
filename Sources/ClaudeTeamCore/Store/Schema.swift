@@ -78,6 +78,10 @@ public enum Schema {
             "CREATE INDEX idx_usage_project ON usage(project_id, thread_id)",
             "CREATE INDEX idx_usage_session ON usage(session_id, id)",
         ],
+        // v4: branch a work thread's worktree was created from (merge target when it is not main/master).
+        [
+            "ALTER TABLE threads ADD COLUMN base_branch TEXT",
+        ],
     ]
 
     /// Đường dẫn DB mặc định: `~/.claudeteam/app.db`.

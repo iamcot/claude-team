@@ -233,7 +233,7 @@ struct ThreadChat: View {
                 StatusDot(status: thread.status)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(thread.mode == .code ? (thread.branch ?? "work · project folder") : "research")
+                    Text(thread.mode == .code ? (thread.branch.map { b in thread.baseBranch.map { "\(b) ← \($0)" } ?? b } ?? "work · project folder") : "research")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -268,6 +268,9 @@ struct ThreadChat: View {
                     }
                     if thread.worktreePath != nil {
                         Divider()
+                        if WorktreeOps.canMergeBack(into: thread.baseBranch), let base = thread.baseBranch {
+                            Button("Merge into \(base)…") { app.mergeBack(thread) }
+                        }
                         Button("Commit & Push…") { app.commitAndPush(thread) }
                         Button("Remove Worktree…") { app.removeWorktree(thread) }
                             .disabled(thread.status != .done)

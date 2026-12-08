@@ -511,6 +511,88 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Merge a thread's branch back into the branch it was created from (a feature branch, never main/master):
+    /// commit what is left (message prompt), merge `--no-ff`, then offer to push the base and clean up. On a
+    /// conflict nothing changes and the thread can be asked to merge the base into its branch and resolve it.
+    func mergeBack(_ t: ChatThread) {
+        guard let w = t.worktreePath, let branch = t.branch, let base = t.baseBranch,
+              WorktreeOps.canMergeBack(into: base), let m = threadManager else { return }
+        let repo = Git.topLevel(m.project.folder) ?? m.project.folder
+        let dirty = WorktreeOps.uncommitted(w)
+        let alert = NSAlert()
+        alert.messageText = "Merge “\(t.title)” into \(base)?"
+        alert.informativeText = (dirty.isEmpty ? "" : "\(dirty.count) changed file(s) are committed first with this message. ")
+            + "Then \(branch) is merged into \(base) with a merge commit."
+        alert.addButton(withTitle: "Merge")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: t.title)
+        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let message = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t.title : field.stringValue
+        let tid = t.id
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result<WorktreeOps.MergeResult, Error>(catching: {
+                if !dirty.isEmpty { try WorktreeOps.commitAll(w, message: message) }
+                return try WorktreeOps.merge(branch, into: base, repo: repo, message: "Merge \(branch): \(message)")
+            })
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                self.finishMerge(threadId: tid, branch: branch, base: base, repo: repo, worktree: w, result: result)
+            } }
+        }
+    }
+
+    private func finishMerge(threadId: String, branch: String, base: String, repo: String, worktree: String,
+                             result: Result<WorktreeOps.MergeResult, Error>) {
+        let alert = NSAlert()
+        switch result {
+        case .failure(let e):
+            alert.alertStyle = .warning
+            alert.messageText = "Merge failed"
+            alert.informativeText = "\(e)"
+            alert.runModal()
+        case .success(.conflict(let files)):
+            alert.alertStyle = .warning
+            alert.messageText = "Conflicts with \(base)"
+            alert.informativeText = "Nothing was merged. Conflicting files:\n" + files.prefix(10).joined(separator: "\n")
+                + (files.count > 10 ? "\n…" : "")
+                + "\n\nThe thread can merge \(base) into its branch and resolve them; then merge again."
+            alert.addButton(withTitle: "Ask the Thread to Resolve")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                threadManager?.sendFromApp(threadId, "Merging your branch \(branch) into \(base) failed with conflicts in: "
+                    + files.joined(separator: ", ") + ". Run `git merge \(base)` in your worktree, resolve the conflicts "
+                    + "keeping both sides' intent, run any quick checks, and commit the merge (this commit is requested). "
+                    + "Do not push. Then report what you changed.")
+                selectedThreadId = threadId
+            }
+        case .success(.merged):
+            alert.messageText = "Merged into \(base)"
+            alert.informativeText = "Clean up: mark the thread done, remove its worktree and delete \(branch)."
+            alert.addButton(withTitle: "Push \(base) and Clean Up")
+            alert.addButton(withTitle: "Clean Up")
+            alert.addButton(withTitle: "Keep Everything")
+            let choice = alert.runModal()
+            guard choice != .alertThirdButtonReturn, let m = threadManager else { return }
+            do {
+                if choice == .alertFirstButtonReturn { try WorktreeOps.push(repo, branch: base) }
+                m.markDone(threadId)
+                try WorktreeOps.remove(repo: repo, worktree: worktree, force: false)
+                m.worktreeRemoved(threadId)
+                openCode.filter { $0.root == worktree }.forEach(closeCode)
+                try WorktreeOps.deleteBranch(branch, repo: repo)
+                m.branchDeleted(threadId)
+            } catch {
+                let a = NSAlert()
+                a.alertStyle = .warning
+                a.messageText = "Clean up did not finish"
+                a.informativeText = "\(error)"
+                a.runModal()
+            }
+        }
+    }
+
     /// Remove a finished thread's worktree (the branch stays). Warns when changes are not committed.
     func removeWorktree(_ t: ChatThread) {
         guard let w = t.worktreePath, let m = threadManager else { return }

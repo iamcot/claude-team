@@ -137,6 +137,67 @@ public enum WorktreeOps {
         guard r.ok else { throw Failure.git("git push failed: \(r.err)") }
     }
 
+    /// Bases a thread can merge back into: anything but the protected main lines (those go through a PR).
+    public static func canMergeBack(into base: String?) -> Bool {
+        guard let b = base, !b.isEmpty, b != "HEAD" else { return false }
+        return !["main", "master", "trunk", "develop"].contains(b)
+    }
+
+    /// Folder where `branch` is checked out (main checkout or another worktree), from `git worktree list`.
+    public static func checkout(of branch: String, repo: String) -> String? {
+        let r = Git.run(["worktree", "list", "--porcelain"], cwd: repo)
+        guard r.ok else { return nil }
+        var path: String?
+        for line in r.out.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            if line.hasPrefix("worktree ") { path = String(line.dropFirst("worktree ".count)) }
+            if line == "branch refs/heads/\(branch)" { return path }
+            if line.isEmpty { path = nil }
+        }
+        return nil
+    }
+
+    public enum MergeResult: Equatable {
+        case merged
+        /// Conflicting files; the merge was aborted, nothing changed.
+        case conflict([String])
+    }
+
+    /// Merges `branch` into `base` with a merge commit (`--no-ff`). Runs where `base` is checked out (it must have
+    /// no uncommitted changes to tracked files), else in a temporary worktree that is removed afterwards. On a
+    /// conflict the merge is aborted.
+    public static func merge(_ branch: String, into base: String, repo: String, message: String) throws -> MergeResult {
+        var target = checkout(of: base, repo: repo)
+        var temp: String?
+        if let t = target {
+            let dirty = Git.run(["status", "--porcelain", "--untracked-files=no"], cwd: t)
+            if dirty.ok && !dirty.out.isEmpty {
+                throw Failure.git("\(base) is checked out in \(t) and has uncommitted changes. Commit or stash them first.")
+            }
+        } else {
+            let path = (repo as NSString).appendingPathComponent(".claude-team/merge-\(Git.slug(base))-\(UUID().uuidString.prefix(6))")
+            Git.ensureExcluded(repo: repo, pattern: ".claude-team/")
+            let add = Git.run(["worktree", "add", path, base], cwd: repo)
+            guard add.ok else { throw Failure.git("Could not check out \(base): \(add.err)") }
+            target = path
+            temp = path
+        }
+        defer { if let temp { _ = Git.run(["worktree", "remove", "--force", temp], cwd: repo) } }
+        let dir = target!
+        let m = Git.run(["merge", "--no-ff", "-m", message, branch], cwd: dir)
+        if m.ok { return .merged }
+        let u = Git.run(["diff", "--name-only", "--diff-filter=U"], cwd: dir)
+        let files = u.out.split(separator: "\n").map(String.init)
+        _ = Git.run(["merge", "--abort"], cwd: dir)
+        if !files.isEmpty { return .conflict(files) }
+        throw Failure.git("git merge failed: \(m.err.isEmpty ? m.out : m.err)")
+    }
+
+    /// `git branch -d` (only when merged).
+    public static func deleteBranch(_ branch: String, repo: String) throws {
+        let r = Git.run(["branch", "-d", branch], cwd: repo)
+        guard r.ok else { throw Failure.git("git branch -d failed: \(r.err)") }
+    }
+
     /// `git worktree remove`; `force` also drops uncommitted changes. The branch is kept.
     public static func remove(repo: String, worktree: String, force: Bool) throws {
         var args = ["worktree", "remove"]

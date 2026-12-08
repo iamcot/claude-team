@@ -41,6 +41,8 @@ public struct ChatThread: Equatable, Identifiable {
     public var sessionId: String?
     public var worktreePath: String?
     public var branch: String?
+    /// Branch the worktree was created from (the project folder's branch at spawn, or `base_branch`).
+    public var baseBranch: String?
     public var createdAt: Date
     public var updatedAt: Date
     public var resolvedAt: Date?
@@ -51,12 +53,14 @@ public struct ChatThread: Equatable, Identifiable {
                 mode: ThreadMode = .code, status: ThreadStatus = .queued,
                 sessionId: String? = nil, worktreePath: String? = nil, branch: String? = nil,
                 createdAt: Date = Date(), updatedAt: Date = Date(),
-                resolvedAt: Date? = nil, lastSummary: String? = nil, model: String? = nil) {
+                resolvedAt: Date? = nil, lastSummary: String? = nil, model: String? = nil,
+                baseBranch: String? = nil) {
         self.id = id; self.projectId = projectId; self.title = title
         self.mode = mode; self.status = status; self.sessionId = sessionId
         self.worktreePath = worktreePath; self.branch = branch
         self.createdAt = createdAt; self.updatedAt = updatedAt
         self.resolvedAt = resolvedAt; self.lastSummary = lastSummary; self.model = model
+        self.baseBranch = baseBranch
     }
 }
 

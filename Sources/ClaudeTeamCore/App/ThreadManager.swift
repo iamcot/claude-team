@@ -134,11 +134,15 @@ public final class ThreadManager: ObservableObject {
             let path = (repo as NSString).appendingPathComponent(".claude-team/worktrees/\(slug)")
             let branch = "claude-team/\(slug)"
             Git.ensureExcluded(repo: repo, pattern: ".claude-team/")
-            let base = params["base_branch"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? "HEAD"
-            let r = Git.addWorktree(repo: repo, path: path, branch: branch, base: base)
+            // Default: the branch checked out in the project folder (main for a new feature branch, or a feature
+            // branch whose task results are merged back into it).
+            let asked = params["base_branch"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            let current = WorktreeOps.baseBranch(repo: repo)
+            let r = Git.addWorktree(repo: repo, path: path, branch: branch, base: asked ?? current ?? "HEAD")
             guard r.ok else { return .failure(AppSocketError("git worktree add failed: \(r.err)")) }
             t.worktreePath = path
             t.branch = branch
+            t.baseBranch = asked ?? current
         case .research:
             break
         }
@@ -228,6 +232,24 @@ public final class ThreadManager: ObservableObject {
         guard let t = thread(id) else { return }
         try? store.setWorktree(id: id, path: nil, branch: t.branch)
         update(id) { $0.worktreePath = nil }
+    }
+
+    /// After its branch was merged and deleted: forget worktree and branch.
+    public func branchDeleted(_ id: String) {
+        try? store.setWorktree(id: id, path: nil, branch: nil)
+        update(id) { $0.worktreePath = nil; $0.branch = nil }
+    }
+
+    /// A request from the app (not the user, not the orchestrator), e.g. resolve merge conflicts. Reopens a done
+    /// thread; the result is reported to the orchestrator like a normal turn.
+    @discardableResult
+    public func sendFromApp(_ id: String, _ text: String) -> Bool {
+        guard let t = thread(id), t.status != .needsYou else { return false }
+        if t.status == .done { setStatus(id, .reviewReady) }
+        guard let s = session(for: id) else { return false }
+        orchestratorTurn.insert(id)
+        s.send("[from app]\n" + text)
+        return true
     }
 
     /// Resume a failed or interrupted thread: send it `retryMessage` (resumes its claude session).
