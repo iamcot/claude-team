@@ -102,7 +102,15 @@ struct ComposerTextView: NSViewRepresentable {
 
         override func keyDown(with event: NSEvent) {
             let isReturn = event.keyCode == 36 || event.keyCode == 76
-            if isReturn && !hasMarkedText() {
+            if isReturn && hasMarkedText() {
+                // Vietnamese Telex/VNI keep the current word as marked text: Enter would only commit it (and some
+                // input methods add a new line), so the message needed a second Enter. Commit the word here, reset
+                // the input method, then act on Enter as usual.
+                unmarkText()
+                inputContext?.discardMarkedText()
+                didChangeText()
+            }
+            if isReturn {
                 if event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.option) {
                     insertNewlineIgnoringFieldEditor(nil)
                 } else {
