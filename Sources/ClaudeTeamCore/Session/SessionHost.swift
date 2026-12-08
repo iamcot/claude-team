@@ -186,6 +186,7 @@ public final class SessionHost: @unchecked Sendable {
         p.standardError = errPipe
         p.terminationHandler = { [weak self] proc in
             let status = proc.terminationStatus
+            ProcessRegistry.remove(pid: proc.processIdentifier)
             self?.queue.async { self?._processExited(gen, status) }
         }
         _setState(.starting)
@@ -196,6 +197,7 @@ public final class SessionHost: @unchecked Sendable {
             throw error
         }
         process = p
+        ProcessRegistry.record(pid: p.processIdentifier, tag: cfg.pidTag ?? "")
         stdinHandle = inPipe.fileHandleForWriting
         startReader(outPipe.fileHandleForReading, gen: gen, isStdout: true)
         startReader(errPipe.fileHandleForReading, gen: gen, isStdout: false)

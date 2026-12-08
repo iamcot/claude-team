@@ -245,6 +245,12 @@ public final class ChatSession: ObservableObject {
         switch ev {
         case .systemInit(let info):
             runningModel = info.model
+            // Save the session id as soon as claude starts (not only after the first turn), so a thread whose
+            // first turn never finished (app quit, crash) can still be resumed and its history shown.
+            if let sid = info.sessionId, !sid.isEmpty, sid != sessionId {
+                sessionId = sid
+                onSessionId?(sid)
+            }
         case .assistant(let m):
             if m.parentToolUseId == nil, let u = m.usage, u.totalInput > 0 {
                 turnContext = u.totalInput + u.outputTokens

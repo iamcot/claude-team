@@ -42,6 +42,7 @@ public enum SessionFactory {
     /// Phần chung của mọi phiên.
     public static func base(_ ctx: LaunchContext, cwd: String, threadId: String, model: String?) -> SessionConfig {
         var c = SessionConfig(executable: ctx.claudePath, cwd: cwd)
+        c.pidTag = threadId
         c.model = model
         c.mcpConfig = mcpConfigJSON(ctx, threadId: threadId)
         c.strictMCPConfig = true

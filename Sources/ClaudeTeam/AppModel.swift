@@ -180,6 +180,11 @@ final class AppModel: ObservableObject {
             setupError = "Could not open ~/.claudeteam/app.db: \(error)"
             return
         }
+        // claude processes left from a previous run (the app quit before they stopped, or crashed): stop them,
+        // so a thread the app shows as interrupted is not still editing files in the background.
+        ProcessRegistry.directory = AppSocketPaths.defaultRunDirectory.appendingPathComponent("pids", isDirectory: true)
+        let orphans = ProcessRegistry.reapAll()
+        if !orphans.isEmpty { DiagLog.shared.log("stopped \(orphans.count) claude process(es) left from the last run: \(orphans)") }
         do {
             let srv = AppSocketServer(dispatcher: router.dispatcher)
             try srv.start()
@@ -859,6 +864,8 @@ final class AppModel: ObservableObject {
             rt.session.stop()
             rt.threads.stopAll()
         }
+        // stop() closes stdin and only signals later; the app is about to exit, so make sure nothing outlives it.
+        ProcessRegistry.reapAll(wait: 2)
         server?.stop()
     }
 

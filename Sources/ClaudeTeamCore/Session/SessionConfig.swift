@@ -12,6 +12,8 @@ public struct SessionConfig: Sendable {
     public var resume: String?
     /// UUID đặt trước cho phiên mới.
     public var sessionId: String?
+    /// Thread id recorded with the pid (`ProcessRegistry`).
+    public var pidTag: String?
     public var forkSession = false
     /// JSON của `--mcp-config`.
     public var mcpConfig: String?
