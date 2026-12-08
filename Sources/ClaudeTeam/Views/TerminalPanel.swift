@@ -13,7 +13,7 @@ final class TerminalStore: ObservableObject {
         let projectId: String
         var title: String
         let cwd: String
-        let view: LocalProcessTerminalView
+        let view: IMETerminalView
     }
 
     @Published private(set) var tabs: [Tab] = []
@@ -30,7 +30,7 @@ final class TerminalStore: ObservableObject {
 
     @discardableResult
     func open(projectId: String, cwd: String, title: String) -> UUID {
-        let view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 600, height: 240))
+        let view = IMETerminalView(frame: NSRect(x: 0, y: 0, width: 600, height: 240))
         view.font = TerminalFont.current()
         view.nativeBackgroundColor = .textBackgroundColor
         view.nativeForegroundColor = .textColor
@@ -103,6 +103,72 @@ final class TerminalStore: ObservableObject {
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
         for key in env.keys where key.hasPrefix("CLAUDETEAM_") { env[key] = nil }
         return env.map { "\($0.key)=\($0.value)" }
+    }
+}
+
+/// SwiftTerm 1.10.1 ignores IME composition (`setMarkedText` does nothing, `hasMarkedText` is always false) and
+/// drops text committed as an attributed string, so Vietnamese Telex/VNI from the macOS input sources showed
+/// nothing while typing and sometimes lost letters. This keeps the marked text, shows it underlined at the cursor,
+/// and commits it as plain text. (Newer SwiftTerm fixes this but needs the Metal toolchain to build.)
+final class IMETerminalView: LocalProcessTerminalView {
+    private var marked: String?
+    private var overlay: NSTextField?
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let s = Self.plain(string)
+        marked = s.isEmpty ? nil : s
+        updateOverlay()
+    }
+
+    override func unmarkText() {
+        if let m = marked { marked = nil; super.insertText(m as NSString, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        updateOverlay()
+    }
+
+    override func hasMarkedText() -> Bool { marked != nil }
+
+    override func markedRange() -> NSRange {
+        guard let m = marked else { return NSRange(location: NSNotFound, length: 0) }
+        return NSRange(location: 0, length: (m as NSString).length)
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        marked = nil
+        updateOverlay()
+        super.insertText(Self.plain(string) as NSString, replacementRange: replacementRange)
+    }
+
+    private static func plain(_ string: Any) -> String {
+        (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+    }
+
+    private func updateOverlay() {
+        guard let m = marked else {
+            overlay?.removeFromSuperview()
+            overlay = nil
+            return
+        }
+        let field: NSTextField
+        if let o = overlay {
+            field = o
+        } else {
+            field = NSTextField(labelWithString: "")
+            field.drawsBackground = true
+            field.backgroundColor = .textBackgroundColor
+            addSubview(field)
+            overlay = field
+        }
+        field.attributedStringValue = NSAttributedString(string: m, attributes: [
+            .font: font,
+            .foregroundColor: NSColor.textColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+        ])
+        field.sizeToFit()
+        // Caret position: firstRect gives it in screen coordinates.
+        let screen = firstRect(forCharacterRange: NSRange(location: 0, length: 0), actualRange: nil)
+        guard let window, screen != .zero else { return }
+        let local = convert(window.convertFromScreen(screen), from: nil)
+        field.frame = NSRect(x: local.minX, y: local.minY, width: field.frame.width, height: max(field.frame.height, local.height))
     }
 }
 
