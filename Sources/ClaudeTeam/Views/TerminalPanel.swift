@@ -31,7 +31,7 @@ final class TerminalStore: ObservableObject {
     @discardableResult
     func open(projectId: String, cwd: String, title: String) -> UUID {
         let view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 600, height: 240))
-        view.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        view.font = TerminalFont.current()
         view.nativeBackgroundColor = .textBackgroundColor
         view.nativeForegroundColor = .textColor
         view.caretColor = .controlAccentColor
@@ -59,6 +59,12 @@ final class TerminalStore: ObservableObject {
         if pid > 0 { kill(pid, SIGHUP) }
         tab.view.process?.terminate()
         remove(id)
+    }
+
+    /// Settings changed: new font for every open terminal.
+    func applyFont() {
+        let f = TerminalFont.current()
+        for t in tabs { t.view.font = f }
     }
 
     func closeAll() {
@@ -97,6 +103,44 @@ final class TerminalStore: ObservableObject {
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
         for key in env.keys where key.hasPrefix("CLAUDETEAM_") { env[key] = nil }
         return env.map { "\($0.key)=\($0.value)" }
+    }
+}
+
+/// Terminal font: the family chosen in Settings, else an installed Nerd Font (needed by oh-my-posh / Powerline
+/// prompts), else the system monospaced font.
+enum TerminalFont {
+    static let familyKey = "claudeteam.terminalFont"
+    static let sizeKey = "claudeteam.terminalFontSize"
+
+    static func current() -> NSFont {
+        let d = UserDefaults.standard
+        let size = d.double(forKey: sizeKey) > 0 ? d.double(forKey: sizeKey) : 12
+        let chosen = d.string(forKey: familyKey) ?? ""
+        let family = chosen.isEmpty ? automaticFamily() : chosen
+        if let family, let f = font(family: family, size: size) { return f }
+        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    static func font(family: String, size: CGFloat) -> NSFont? {
+        NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
+            ?? NSFont(name: family, size: size)
+    }
+
+    /// First installed Nerd Font, preferring the Meslo mono variants that oh-my-posh recommends.
+    static func automaticFamily() -> String? {
+        let families = NSFontManager.shared.availableFontFamilies
+        let preferred = ["MesloLGL Nerd Font Mono", "MesloLGM Nerd Font Mono", "MesloLGS Nerd Font Mono",
+                         "MesloLGL Nerd Font", "MesloLGM Nerd Font", "MesloLGS Nerd Font", "MesloLGS NF"]
+        if let p = preferred.first(where: families.contains) { return p }
+        return families.first { $0.contains("Nerd Font Mono") } ?? families.first { $0.contains("Nerd Font") }
+    }
+
+    /// Installed families whose regular face is fixed pitch (plus every Nerd Font).
+    static func monospacedFamilies() -> [String] {
+        NSFontManager.shared.availableFontFamilies.filter { fam in
+            if fam.contains("Nerd Font") { return true }
+            return font(family: fam, size: 12)?.isFixedPitch ?? false
+        }
     }
 }
 

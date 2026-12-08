@@ -28,6 +28,9 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.autoResumeKey) private var autoResume = false
     @AppStorage(AppModel.notificationsKey) private var notifications = true
     @AppStorage(AppModel.handoffTokensKey) private var handoffTokens = 150_000
+    @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
+    @AppStorage(TerminalFont.sizeKey) private var terminalFontSize = 12.0
+    @State private var monoFamilies: [String] = []
 
     var body: some View {
         Form {
@@ -65,6 +68,20 @@ struct GeneralSettings: View {
                 Toggle("Resume interrupted threads when the app opens", isOn: $autoResume)
                 Toggle("Notify when a thread needs me, is ready or failed", isOn: $notifications)
             }
+            Section("Terminal") {
+                Picker("Font", selection: $terminalFont) {
+                    Text("Automatic (\(TerminalFont.automaticFamily() ?? "System Mono"))").tag("")
+                    ForEach(monoFamilies, id: \.self) { Text($0).tag($0) }
+                }
+                Stepper("Size \(Int(terminalFontSize)) pt", value: $terminalFontSize, in: 9...24, step: 1)
+                Text("Automatic picks an installed Nerd Font (Meslo first) so oh-my-posh and Powerline icons show; "
+                     + "otherwise the system monospaced font.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .onAppear { if monoFamilies.isEmpty { monoFamilies = TerminalFont.monospacedFamilies() } }
+            .onChange(of: terminalFont) { _, _ in app.terminals.applyFont() }
+            .onChange(of: terminalFontSize) { _, _ in app.terminals.applyFont() }
             Section("Orchestrator") {
                 Picker("Start a fresh session above", selection: $handoffTokens) {
                     Text("100k tokens").tag(100_000)
