@@ -182,7 +182,7 @@ Tham khảo: `deskbuddy/Sources/DeskBuddy/ChatView.swift`, `ChatMessageView.swif
 
 - Mỗi project một orchestrator SessionHost riêng, chỉ chạy khi project được mở hoặc có thread đang chạy.
 - Memory: `~/.claudeteam/projects/<id>/memory/*.md`, tool `memory_read(path?)` (không path thì liệt kê), `memory_write(path, content)` (chỉ orchestrator). Hướng dẫn project: `instructions.md` nối vào system prompt.
-- Handoff: khi usage của orchestrator vượt ngưỡng (setting, mặc định 150k token input) hoặc sang ngày mới lúc người dùng gửi tin đầu: xin tóm tắt + `[SUMMARY_DONE]`, app ghi `~/.claudeteam/projects/<id>/daily/YYYY-MM-DD.md`, mở phiên mới, gửi `[handoff]…[/handoff]` kèm danh sách thread chưa done.
+- Handoff: khi usage của orchestrator vượt ngưỡng (setting, mặc định 150k token context; không còn điều kiện sang ngày mới, 2026-12-08): xin tóm tắt + `[SUMMARY_DONE]`, app ghi `~/.claudeteam/projects/<id>/daily/YYYY-MM-DD.md`, mở phiên mới, gửi `[handoff]…[/handoff]` kèm danh sách thread chưa done.
 - Test lõi.
 
 ## T11 · Sonnet · UI nhiều project (M4)

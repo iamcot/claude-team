@@ -69,7 +69,7 @@ Mọi phiên thấy **cùng một danh sách tool, cùng thứ tự** (xem mục
 
 - Tối đa 3 thread chạy cùng lúc (Settings), dư thì xếp hàng.
 - Thread idle 30 phút → dừng process, giữ `session_id`; tin kế tiếp tự `--resume`.
-- Orchestrator: tool chỉ đọc (Read, Grep, Glob, `git log/status/diff`) + tool app. Khi quá ngưỡng token hoặc sang ngày mới: xin tóm tắt → phiên mới → gửi `[handoff]` kèm danh sách thread đang mở.
+- Orchestrator: tool chỉ đọc (Read, Grep, Glob, `git log/status/diff`) + tool app. Khi context quá ngưỡng token: xin tóm tắt → phiên mới → gửi `[handoff]` kèm danh sách thread đang mở.
 
 ### Prompt caching
 

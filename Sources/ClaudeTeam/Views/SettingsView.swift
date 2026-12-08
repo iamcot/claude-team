@@ -72,7 +72,7 @@ struct GeneralSettings: View {
                     Text("300k tokens").tag(300_000)
                     Text("600k tokens").tag(600_000)
                 }
-                Text("Also on the first message of a new day. The old session writes a summary (kept in the project's daily notes) and the new one starts from it.")
+                Text("When the context passes this size, the old session writes a summary (kept in the project's daily notes) and the new one starts from it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

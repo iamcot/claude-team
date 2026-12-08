@@ -1,7 +1,7 @@
 import Foundation
 
 /// Hands the orchestrator over to a fresh claude session when its context gets large (`ChatSession.contextTokens`
-/// above `threshold`; not the turn's `result.usage`, which adds up every tool call of the turn) or when the user writes on a new day. Steps, on the user's message:
+/// above `threshold`; not the turn's `result.usage`, which adds up every tool call of the turn) (no handoff on a new day: user decision 2026-12-08). Steps, on the user's message:
 /// 1. hold the message, ask the old session for a summary ending with `[SUMMARY_DONE]`;
 /// 2. save the summary to `daily/YYYY-MM-DD.md`, start a new session;
 /// 3. send `[handoff]` (summary + open threads) to it, then the user's message.
@@ -9,8 +9,8 @@ import Foundation
 public final class OrchestratorHandoff {
     public static let marker = "[SUMMARY_DONE]"
     public static let summaryRequest = """
-    [from app] This orchestrator session is being handed over to a fresh session (the conversation is long or a new day \
-    started). Before that, write a summary for your successor, in English: the user's goals and preferences you learned, \
+    [from app] This orchestrator session is being handed over to a fresh session (the conversation is \
+    long). Before that, write a summary for your successor, in English: the user's goals and preferences you learned, \
     decisions made, work in progress and what each open thread is doing, and what the user asked last. \
     Save durable facts with memory_write first if they are not saved yet. Do not start new work. \
     End your reply with \(marker) on its own line.
@@ -50,11 +50,6 @@ public final class OrchestratorHandoff {
     public func isDue() -> Bool {
         guard session.sessionId != nil else { return false }
         if let context = session.contextTokens, context > threshold { return true }
-        if let last = session.lastActivity {
-            var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = timeZone
-            if !cal.isDate(last, inSameDayAs: now()) { return true }
-        }
         return false
     }
 
