@@ -33,6 +33,11 @@ struct RootView: View {
             .ignoresSafeArea(.container, edges: .top)
         }
         .sheet(item: $app.settingsProject) { p in ProjectSettingsView(app: app, project: p) }
+        .overlay {
+            if let v = app.imageViewer {
+                ImageViewer(app: app, state: v).ignoresSafeArea()
+            }
+        }
     }
 
     @ViewBuilder

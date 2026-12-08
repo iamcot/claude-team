@@ -62,6 +62,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var rules: [ToolRule] = []
     /// Right column.
     @Published var showInspector = true
+    /// Image viewer over the window (thumbnail click).
+    @Published var imageViewer: ImageViewerState?
     /// Bottom terminal panel (⌃`).
     @Published var showTerminal = false
     let terminals = TerminalStore()
@@ -822,6 +824,11 @@ final class AppModel: ObservableObject {
         panel.message = "Choose the claude executable (usually ~/.local/bin/claude)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         setClaudePath(url.path)
+    }
+
+    func showImages(_ paths: [String], at index: Int) {
+        guard !paths.isEmpty else { return }
+        imageViewer = ImageViewerState(paths: paths, index: min(max(index, 0), paths.count - 1))
     }
 
     /// Shows or hides the terminal panel; the first show opens a terminal in the current folder.

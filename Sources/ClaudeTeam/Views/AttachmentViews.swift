@@ -66,7 +66,7 @@ struct SentAttachments: View {
             let others = paths.filter { !Attachments.isImage($0) }
             if !images.isEmpty {
                 HStack(spacing: 6) {
-                    ForEach(images, id: \.self) { p in ImageThumb(path: p) }
+                    ForEach(Array(images.enumerated()), id: \.element) { i, p in ImageThumb(path: p, group: images, index: i) }
                 }
             }
             ForEach(others, id: \.self) { p in
@@ -93,10 +93,13 @@ struct SentAttachments: View {
 
 private struct ImageThumb: View {
     let path: String
+    /// The message's images, browsed with ← → in the viewer.
+    var group: [String] = []
+    var index = 0
     @State private var image: NSImage?
 
     var body: some View {
-        Button { NSWorkspace.shared.open(URL(fileURLWithPath: path)) } label: {
+        Button { AppModel.current?.showImages(group.isEmpty ? [path] : group, at: index) } label: {
             Group {
                 if let image {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
@@ -109,7 +112,104 @@ private struct ImageThumb: View {
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.secondary.opacity(0.2)))
         }
         .buttonStyle(.plain)
-        .help("Open \((path as NSString).lastPathComponent)")
+        .help("View \((path as NSString).lastPathComponent)")
         .onAppear { if image == nil { image = NSImage(contentsOfFile: path) } }
+    }
+}
+
+/// Images shown over the window (click a thumbnail): ← → or the side buttons go through the message's images,
+/// Esc or a click outside closes.
+struct ImageViewerState: Equatable {
+    var paths: [String]
+    var index: Int
+}
+
+struct ImageViewer: View {
+    @ObservedObject var app: AppModel
+    let state: ImageViewerState
+    @FocusState private var focused: Bool
+
+    private var path: String { state.paths[min(max(state.index, 0), state.paths.count - 1)] }
+    private var many: Bool { state.paths.count > 1 }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.82)
+                .contentShape(Rectangle())
+                .onTapGesture { app.imageViewer = nil }
+            if let image = NSImage(contentsOfFile: path) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: min(image.size.width, 4000), maxHeight: min(image.size.height, 4000))
+                    .padding(.horizontal, many ? 70 : 30)
+                    .padding(.top, 50)
+                    .padding(.bottom, 60)
+                    .shadow(radius: 12)
+            } else {
+                Text("Could not open \((path as NSString).lastPathComponent)").foregroundStyle(.white)
+            }
+            if many {
+                HStack {
+                    arrow("chevron.left", enabled: state.index > 0) { step(-1) }
+                    Spacer()
+                    arrow("chevron.right", enabled: state.index < state.paths.count - 1) { step(1) }
+                }
+                .padding(.horizontal, 16)
+            }
+            VStack {
+                HStack(spacing: 14) {
+                    Spacer()
+                    Button { NSWorkspace.shared.open(URL(fileURLWithPath: path)) } label: {
+                        Image(systemName: "arrow.up.forward.app")
+                    }
+                    .help("Open in the default app")
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) } label: {
+                        Image(systemName: "folder")
+                    }
+                    .help("Show in Finder")
+                    Button { app.imageViewer = nil } label: { Image(systemName: "xmark") }
+                        .help("Close (Esc)")
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(16)
+                Spacer()
+                Text((path as NSString).lastPathComponent + (many ? "  ·  \(state.index + 1) / \(state.paths.count)" : ""))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.bottom, 18)
+            }
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onAppear { focused = true }
+        .onKeyPress(.leftArrow) { step(-1); return .handled }
+        .onKeyPress(.rightArrow) { step(1); return .handled }
+        .onKeyPress(.escape) { app.imageViewer = nil; return .handled }
+        .onKeyPress(.space) { app.imageViewer = nil; return .handled }
+    }
+
+    private func step(_ d: Int) {
+        let i = state.index + d
+        guard state.paths.indices.contains(i) else { return }
+        app.imageViewer?.index = i
+    }
+
+    private func arrow(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.white.opacity(0.15)))
+                .foregroundStyle(.white)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.25)
+        .disabled(!enabled)
     }
 }
