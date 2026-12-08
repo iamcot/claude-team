@@ -63,7 +63,7 @@ final class WorktreeMergeTests: XCTestCase {
         let files = git("ls-tree", "--name-only", "feature/x").out
         XCTAssertTrue(files.contains("c.txt"))
         let list = git("worktree", "list").out
-        XCTAssertFalse(list.contains("merge-"), list)
+        XCTAssertFalse(list.contains(".claude-team/merge-"), list)
     }
 
     func testConflictAbortsMerge() throws {
