@@ -37,6 +37,12 @@ struct ClaudeTeamApp: App {
                 Button("Open Project Folder…") { app.chooseFolder() }
                     .keyboardShortcut("o", modifiers: [.command])
             }
+            CommandGroup(after: .sidebar) {
+                Button("Toggle Terminal") { app.toggleTerminal() }
+                    .keyboardShortcut("`", modifiers: [.control])
+                Button("New Terminal") { app.openTerminal() }
+                    .keyboardShortcut("`", modifiers: [.control, .shift])
+            }
         }
 
         Settings {

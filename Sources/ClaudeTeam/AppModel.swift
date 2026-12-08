@@ -62,6 +62,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var rules: [ToolRule] = []
     /// Right column.
     @Published var showInspector = true
+    /// Bottom terminal panel (⌃`).
+    @Published var showTerminal = false
+    let terminals = TerminalStore()
     @Published var inspectorTab: InspectorTab = .threads
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var openCode: [CodeTarget] = []
@@ -739,7 +742,30 @@ final class AppModel: ObservableObject {
         setClaudePath(url.path)
     }
 
+    /// Shows or hides the terminal panel; the first show opens a terminal in the current folder.
+    func toggleTerminal() {
+        guard project != nil else { return }
+        showTerminal.toggle()
+        if showTerminal, let pid = project?.id, terminals.tabs(projectId: pid).isEmpty { openTerminal() }
+    }
+
+    /// Opens a terminal tab. No folder: the open thread's folder (its worktree), else the project folder.
+    func openTerminal(folder: String? = nil, title: String? = nil) {
+        guard let p = project else { return }
+        var dir = folder
+        var name = title
+        if dir == nil, let id = selectedThreadId, let t = threadManager?.threads.first(where: { $0.id == id }),
+           let w = t.worktreePath {
+            dir = w
+            name = t.title
+        }
+        let cwd = dir ?? p.folder
+        terminals.open(projectId: p.id, cwd: cwd, title: name ?? (cwd as NSString).lastPathComponent)
+        showTerminal = true
+    }
+
     func shutdown() {
+        terminals.closeAll()
         for rt in runtimes.values {
             rt.session.stop()
             rt.threads.stopAll()

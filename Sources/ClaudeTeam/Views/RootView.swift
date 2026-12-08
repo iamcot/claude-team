@@ -20,10 +20,15 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
-            SplitDetail(app: app) {
-                center
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Chrome.contentBackground)
+            VStack(spacing: 0) {
+                SplitDetail(app: app) {
+                    center
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Chrome.contentBackground)
+                }
+                if app.showTerminal && app.project != nil {
+                    TerminalPanel(app: app, store: app.terminals)
+                }
             }
             .ignoresSafeArea(.container, edges: .top)
         }
@@ -124,6 +129,10 @@ struct ProjectHeader: View {
                 .fixedSize()
             Spacer()
             if let s = app.session { OrchestratorCacheBadge(session: s) }
+            Button { app.toggleTerminal() } label: { Image(systemName: "terminal") }
+                .buttonStyle(.plain)
+                .foregroundStyle(app.showTerminal ? Color.accentColor : .secondary)
+                .help(app.showTerminal ? "Hide the terminal (⌃`)" : "Show the terminal (⌃`)")
             let total = app.projectUsage
             if total.turns > 0 {
                 UsageLabel(totals: total, prefix: "Project total ")
