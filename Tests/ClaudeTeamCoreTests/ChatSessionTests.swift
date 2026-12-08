@@ -113,7 +113,7 @@ final class ChatSessionTests: XCTestCase {
         var ids: [String?] = []
         s.onSessionId = { ids.append($0) }
         s.send("Reply with exactly: hello")
-        let ok = await waitUntil { self.assistantTexts(s) == ["hello"] }
+        let ok = await waitUntil { self.assistantTexts(s) == ["hello"] && s.sessionId != nil }
         XCTAssertTrue(ok, "\(s.items)")
         XCTAssertTrue(s.items.contains { $0.kind == .info && $0.text.contains("new session") })
         XCTAssertTrue(ids.first == .some(nil), "\(ids)")
