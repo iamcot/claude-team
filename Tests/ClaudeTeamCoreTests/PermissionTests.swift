@@ -39,7 +39,13 @@ final class PermissionTests: XCTestCase {
         XCTAssertNil(ShellCommand.split("echo `whoami`"))
         XCTAssertNil(ShellCommand.split("echo \"$(whoami)\""))
         XCTAssertNil(ShellCommand.split("ls > out.txt"))
-        XCTAssertNil(ShellCommand.split("python3 - <<'E'\nprint(1)\nE"))
+        // Heredoc body is stdin, not commands; a quoted delimiter is not expanded.
+        XCTAssertEqual(ShellCommand.split("cd /p && python3 - <<'EOF'\nimport os; os.system('rm -rf x')\n$(whoami)\nEOF\nls")!.map { $0[0] },
+                       ["cd", "python3", "ls"])
+        XCTAssertEqual(ShellCommand.split("cat <<-EOF\n\thello\n\tEOF")!.map { $0[0] }, ["cat"])
+        XCTAssertNil(ShellCommand.split("cat <<EOF\n$(whoami)\nEOF"))
+        XCTAssertEqual(ShellCommand.split("grep x <<< 'a b'")!.map { $0[0] }, ["grep"])
+        XCTAssertNil(ShellCommand.split("python3 - <<'EOF' > out.txt\nx\nEOF"))
         XCTAssertNil(ShellCommand.split("(cd a && rm x)"))
         XCTAssertNil(ShellCommand.split("echo 'open"))
     }
@@ -57,6 +63,9 @@ final class PermissionTests: XCTestCase {
         XCTAssertFalse(ToolRule.allows([], toolName: "Bash", input: ["command": "git push origin x"]))
         XCTAssertFalse(ToolRule.allows([], toolName: "Bash", input: ["command": "sort -o x y"]))
         XCTAssertTrue(ToolRule.allows([], toolName: "Bash", input: ["command": "git -C /p log --oneline | head"]))
+        let py: JSONValue = ["command": .string("cd /p && python3 - <<'EOF'\np='a.md'\nprint(open(p).read())\nEOF")]
+        XCTAssertEqual(ToolRule.rules(toolName: "Bash", input: py), [ToolRule(tool: "Bash", commandPrefix: "python3")])
+        XCTAssertTrue(ToolRule.allows([ToolRule(tool: "Bash", commandPrefix: "python3")], toolName: "Bash", input: py))
     }
 
     func testRolePolicyDeniesOrchestratorEdits() async {

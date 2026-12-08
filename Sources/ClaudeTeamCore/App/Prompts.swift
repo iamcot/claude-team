@@ -75,6 +75,8 @@ public enum Prompts {
                     + "needed for the task. Other threads may work in the same folder: change only files your task needs, "
                     + "prefer new files over rewriting existing ones, and never delete files unless the task says so.")
             }
+            lines.append("Change files with the Edit and Write tools, not with shell scripts (python, sed, awk, heredocs, "
+                + "echo/cat redirections): shell commands need the user's approval and interrupt them, edits do not.")
         case .research:
             lines.append("Mode: research. Read-only: do not edit files and do not commit. Investigate and report findings.")
         }
