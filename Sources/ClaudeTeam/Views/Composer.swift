@@ -111,6 +111,13 @@ struct ComposerTextView: NSViewRepresentable {
             }
             super.keyDown(with: event)
         }
+
+        /// Show text being composed by an input method (Vietnamese Telex…) like normal text, without the underline,
+        /// as Safari's inputs do: drop the input method's clause underlines (see also `markedTextAttributes`).
+        override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+            let plain = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+            super.setMarkedText(plain, selectedRange: selectedRange, replacementRange: replacementRange)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -156,6 +163,7 @@ struct ComposerTextView: NSViewRepresentable {
         tv.textContainerInset = NSSize(width: 0, height: Self.inset)
 
         tv.isRichText = false
+        tv.markedTextAttributes = [.underlineStyle: 0]
         tv.allowsUndo = true
         tv.font = Self.font
         tv.textColor = .labelColor
