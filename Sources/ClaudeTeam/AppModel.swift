@@ -318,6 +318,9 @@ final class AppModel: ObservableObject {
 
     func reloadProjects() {
         projectList = (try? projects?.list()) ?? []
+        // Rules and "allow without asking" for every project, not only the open one:
+        // threads of projects in the background ask too.
+        for p in projectList { loadRules(projectId: p.id) }
     }
 
     func open(_ p: Project) {

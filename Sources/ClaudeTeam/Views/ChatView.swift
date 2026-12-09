@@ -31,10 +31,17 @@ struct ChatView: View {
                     .frame(maxWidth: 860)
                     .frame(maxWidth: .infinity)
                 }
+                // Start at the bottom without a scrollTo before layout (a LazyVStack scrolled before its rows
+                // are measured showed a blank area until the user scrolled).
+                .defaultScrollAnchor(.bottom)
+                // A new ScrollView per thread: the old offset never carries over to a shorter chat.
+                .id(ObjectIdentifier(session))
                 .onChange(of: session.items) { _, _ in
-                    proxy.scrollTo(Self.bottomId, anchor: .bottom)
+                    DispatchQueue.main.async { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
                 }
-                .onAppear { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                .onAppear {
+                    DispatchQueue.main.async { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                }
             }
             VStack(spacing: 6) {
                 Composer(text: $draft, attachments: $attachments, placeholder: placeholder, busy: session.isBusy,
