@@ -44,6 +44,8 @@ public final class PermissionBroker: @unchecked Sendable {
     public typealias RuleSaver = @Sendable (_ threadId: String, _ rule: ToolRule) -> Void
     /// Trả lý do từ chối nếu vai trò của thread không được dùng tool này.
     public typealias RolePolicy = @Sendable (_ threadId: String, _ toolName: String) -> String?
+    /// Project setting: allow without a card (`AutoApprove`).
+    public typealias AutoAllow = @Sendable (_ threadId: String, _ toolName: String, _ input: JSONValue) -> Bool
 
     public var onAsk: (@Sendable (PermissionAsk) -> Void)?
     public var onResolved: (@Sendable (_ ask: PermissionAsk, _ outcome: PermissionOutcome) -> Void)?
@@ -52,6 +54,7 @@ public final class PermissionBroker: @unchecked Sendable {
     private let rules: RuleLookup
     private let saveRule: RuleSaver
     private let policy: RolePolicy
+    private let autoAllow: AutoAllow
     private let lock = NSLock()
     private var waiting: [String: Waiter] = [:]
 
@@ -63,17 +66,19 @@ public final class PermissionBroker: @unchecked Sendable {
     public init(timeout: TimeInterval = 540,
                 rules: @escaping RuleLookup = { _ in [] },
                 saveRule: @escaping RuleSaver = { _, _ in },
-                policy: @escaping RolePolicy = { _, _ in nil }) {
+                policy: @escaping RolePolicy = { _, _ in nil },
+                autoAllow: @escaping AutoAllow = { _, _, _ in false }) {
         self.timeout = timeout
         self.rules = rules
         self.saveRule = saveRule
         self.policy = policy
+        self.autoAllow = autoAllow
     }
 
     /// Kết quả theo định dạng Claude Code đọc: `{"behavior":"allow","updatedInput":…}` hoặc `{"behavior":"deny","message":…}`.
     public func ask(threadId: String, toolName: String, input: JSONValue) async -> JSONValue {
         if let reason = policy(threadId, toolName) { return Self.deny(reason) }
-        if ToolRule.allows(rules(threadId), toolName: toolName, input: input) {
+        if autoAllow(threadId, toolName, input) || ToolRule.allows(rules(threadId), toolName: toolName, input: input) {
             return Self.allow(input)
         }
         let ask = PermissionAsk(threadId: threadId, toolName: toolName,

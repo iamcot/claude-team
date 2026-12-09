@@ -15,6 +15,12 @@ enum ProjectPrefs {
     /// Work threads ask before each file edit (permission mode default instead of acceptEdits).
     static func askBeforeEdits(_ id: String) -> Bool { UserDefaults.standard.bool(forKey: key(id, "askBeforeEdits")) }
     static func setAskBeforeEdits(_ id: String, _ v: Bool) { UserDefaults.standard.set(v, forKey: key(id, "askBeforeEdits")) }
+
+    /// Allow tool calls without a card, except risky commands (`AutoApprove`). On unless turned off.
+    static func autoApprove(_ id: String) -> Bool {
+        UserDefaults.standard.object(forKey: key(id, "autoApprove")) as? Bool ?? true
+    }
+    static func setAutoApprove(_ id: String, _ v: Bool) { UserDefaults.standard.set(v, forKey: key(id, "autoApprove")) }
 }
 
 /// Sheet: name, default model, thread limit, file-edit approvals, instructions, remove.
@@ -28,6 +34,7 @@ struct ProjectSettingsView: View {
     @State private var customLimit = false
     @State private var limit = 3
     @State private var askBeforeEdits = false
+    @State private var autoApprove = true
     @State private var instructions = ""
     @State private var confirmRemove = false
 
@@ -54,6 +61,10 @@ struct ProjectSettingsView: View {
                     if customLimit {
                         Stepper("At most \(limit) running at once", value: $limit, in: 1...10)
                     }
+                    Toggle("Run commands without asking", isOn: $autoApprove)
+                    Text("On: Claude runs commands and tools without approval cards. It still asks for risky ones: sudo, rm -r/-f, git commit/push/reset/checkout, kill, chmod, piping into a shell, publishing or deploying, and editing files outside the project folder.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
                     Toggle("Ask before work threads edit files", isOn: $askBeforeEdits)
                     Text("Off: work threads edit files in their own worktree without asking (commands still ask). Applies to threads started or resumed after the change.")
                         .scaledFont(size: 10)
@@ -102,6 +113,7 @@ struct ProjectSettingsView: View {
         customLimit = own != nil
         limit = own ?? 3
         askBeforeEdits = ProjectPrefs.askBeforeEdits(project.id)
+        autoApprove = ProjectPrefs.autoApprove(project.id)
         instructions = memory.instructions
     }
 
@@ -110,6 +122,8 @@ struct ProjectSettingsView: View {
         if model != (project.model ?? "") { app.setProjectModel(project.id, model.isEmpty ? nil : model) }
         ProjectPrefs.setMaxThreads(project.id, customLimit ? limit : nil)
         ProjectPrefs.setAskBeforeEdits(project.id, askBeforeEdits)
+        ProjectPrefs.setAutoApprove(project.id, autoApprove)
+        app.refreshAutoApprove(projectId: project.id)
         if instructions.trimmingCharacters(in: .whitespacesAndNewlines) != memory.instructions {
             try? memory.setInstructions(instructions)
         }

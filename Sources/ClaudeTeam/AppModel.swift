@@ -18,6 +18,18 @@ final class RuleBook: @unchecked Sendable {
     }
 
     /// Thêm vào bộ nhớ; trả true nếu là quy tắc mới.
+    private var autoFolders: [String: String] = [:]
+
+    /// Project folder when "allow without asking" is on for the project, else nil.
+    func setAutoApprove(projectId: String, folder: String?) {
+        lock.lock(); autoFolders[projectId] = folder; lock.unlock()
+    }
+
+    func autoApproveFolder(projectId: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return autoFolders[projectId]
+    }
+
     func add(projectId: String, rule: ToolRule) -> Bool {
         lock.lock(); defer { lock.unlock() }
         var list = byProject[projectId] ?? []
@@ -137,7 +149,11 @@ final class AppModel: ObservableObject {
                     MainActor.assumeIsolated { AppModel.current?.persistRule(projectId: pid, rule: rule) }
                 }
             },
-            policy: { threadId, toolName in dir.policy(threadId: threadId, toolName: toolName) })
+            policy: { threadId, toolName in dir.policy(threadId: threadId, toolName: toolName) },
+            autoAllow: { threadId, toolName, input in
+                guard let pid = dir.projectId(of: threadId), let folder = book.autoApproveFolder(projectId: pid) else { return false }
+                return AutoApprove.allows(toolName: toolName, input: input, folder: folder)
+            })
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
             await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
         })
@@ -634,7 +650,14 @@ final class AppModel: ObservableObject {
             .filter { $0.decision == .allow }
             .compactMap { ToolRule(pattern: $0.toolPattern) }
         ruleBook.set(projectId: projectId, rules: list)
+        refreshAutoApprove(projectId: projectId)
         if project?.id == projectId { rules = list }
+    }
+
+    /// Re-reads the project's "allow without asking" setting (Project Settings).
+    func refreshAutoApprove(projectId: String) {
+        let folder = projectList.first(where: { $0.id == projectId })?.folder ?? (project?.id == projectId ? project?.folder : nil)
+        ruleBook.setAutoApprove(projectId: projectId, folder: ProjectPrefs.autoApprove(projectId) ? folder : nil)
     }
 
     func removeRule(_ rule: ToolRule) {
