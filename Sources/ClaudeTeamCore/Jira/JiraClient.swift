@@ -173,12 +173,41 @@ public actor JiraClient {
     static let listFields = "summary,status,priority,issuetype,assignee,created,updated,duedate"
 
     public func search(jql: String, limit: Int = 50) async throws -> JiraSearchResult {
-        let result = try await call("jira_search", [
+        try await paged("jira_search", [
             (["jql", "query", "q"], .string(jql)),
-            (["limit", "max_results", "maxResults"], .number(Double(limit))),
             (["fields"], .string(Self.listFields)),
-        ], required: ["jql"])
-        return JiraIssueParser.parse(toolResult: result, webBase: webBase)
+        ], required: ["jql"], max: limit)
+    }
+
+    /// Reads up to `max` issues page by page (`start_at`), each page as large as the tool's `limit` allows.
+    private func paged(_ tool: String, _ args: [([String], JSONValue)], required: Set<String>, max: Int) async throws -> JiraSearchResult {
+        var all: [JiraIssue] = []
+        var total: Int?
+        var raw: String?
+        var start = 0
+        while all.count < max {
+            let want = max - all.count
+            let result = try await call(tool, args + [
+                (["limit", "max_results", "maxResults"], .number(Double(want))),
+                (["start_at", "startAt"], .number(Double(start))),
+            ], required: required)
+            let page = JiraIssueParser.parse(toolResult: result, webBase: webBase)
+            if page.issues.isEmpty {
+                if all.isEmpty { raw = page.rawText }
+                break
+            }
+            // A server without paging returns the same first page again: stop on repeats.
+            let known = Set(all.map(\.key))
+            let fresh = page.issues.filter { !known.contains($0.key) }
+            if fresh.isEmpty { break }
+            all += fresh
+            total = page.total ?? total
+            start += page.issues.count
+            if let t = total, start >= t { break }
+            if page.issues.count < min(want, 50) && total == nil { break }
+            if schemas?[tool]?["start_at"] == nil && schemas?[tool]?["startAt"] == nil { break }
+        }
+        return JiraSearchResult(issues: Array(all.prefix(max)), total: total, rawText: raw)
     }
 
     /// Boards by project key (`SDFENG`) or by name.
@@ -201,13 +230,11 @@ public actor JiraClient {
         return JiraAgileParser.sprints(MCPHTTPClient.json(of: result))
     }
 
-    public func sprintIssues(sprintId: String, limit: Int = 200) async throws -> JiraSearchResult {
-        let result = try await call("jira_get_sprint_issues", [
+    public func sprintIssues(sprintId: String, limit: Int = 300) async throws -> JiraSearchResult {
+        try await paged("jira_get_sprint_issues", [
             (["sprint_id", "sprintId"], .string(sprintId)),
-            (["limit", "max_results"], .number(Double(limit))),
             (["fields"], .string(Self.listFields)),
-        ], required: ["sprint_id"])
-        return JiraIssueParser.parse(toolResult: result, webBase: webBase)
+        ], required: ["sprint_id"], max: limit)
     }
 
     public func issue(key: String) async throws -> JiraIssueDetail {
@@ -256,10 +283,28 @@ public actor JiraClient {
             var out: [String: JSONValue] = [:]
             for (names, value) in args {
                 guard let name = names.first(where: { props[$0] != nil }) ?? (required.contains(names[0]) ? names[0] : nil) else { continue }
-                out[name] = Self.coerce(value, to: props[name]?["type"]?.stringValue)
+                out[name] = Self.clamp(Self.coerce(value, to: Self.type(of: props[name])), to: props[name])
             }
             return try await mcp.callTool(tool, arguments: .object(out), token: token)
         }
+    }
+
+    /// The schema's `type`, also inside `anyOf` (pydantic writes optional values as `anyOf: [{type}, {type: null}]`).
+    static func type(of schema: JSONValue?) -> String? {
+        if let t = schema?["type"]?.stringValue { return t }
+        return schema?["anyOf"]?.arrayValue?.compactMap { $0["type"]?.stringValue }.first { $0 != "null" }
+    }
+
+    /// Keeps a number inside the schema's `minimum`/`maximum` (e.g. `limit` ≤ 50).
+    static func clamp(_ v: JSONValue, to schema: JSONValue?) -> JSONValue {
+        guard case .number(var n) = v else { return v }
+        let parts = [schema].compactMap { $0 } + (schema?["anyOf"]?.arrayValue ?? [])
+        for p in parts {
+            if let m = p["maximum"]?.doubleValue { n = Swift.min(n, m) }
+            if let m = p["exclusiveMaximum"]?.doubleValue { n = Swift.min(n, m - 1) }
+            if let m = p["minimum"]?.doubleValue { n = Swift.max(n, m) }
+        }
+        return .number(n)
     }
 
     static func coerce(_ v: JSONValue, to type: String?) -> JSONValue {

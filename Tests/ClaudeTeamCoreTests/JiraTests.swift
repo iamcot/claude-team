@@ -167,4 +167,12 @@ final class JiraTests: XCTestCase {
         XCTAssertEqual(c.added.map(\.key), ["A-2"])
         XCTAssertEqual(c.removed.map { $0.key }, ["A-9"])
     }
+
+    func testClampToSchema() {
+        let schema = JSONValue.parse(#"{"anyOf": [{"type": "integer", "maximum": 50, "minimum": 1}, {"type": "null"}]}"#)
+        XCTAssertEqual(JiraClient.type(of: schema), "integer")
+        XCTAssertEqual(JiraClient.clamp(.number(200), to: schema), .number(50))
+        XCTAssertEqual(JiraClient.clamp(.number(0), to: schema), .number(1))
+        XCTAssertEqual(JiraClient.clamp("x", to: schema), "x")
+    }
 }
