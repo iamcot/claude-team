@@ -170,7 +170,7 @@ public actor JiraClient {
 
     public static let assignedJQL = "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
     public static let allAssignedJQL = "assignee = currentUser() ORDER BY updated DESC"
-    static let listFields = "summary,status,priority,issuetype,assignee,updated,duedate"
+    static let listFields = "summary,status,priority,issuetype,assignee,created,updated,duedate"
 
     public func search(jql: String, limit: Int = 50) async throws -> JiraSearchResult {
         let result = try await call("jira_search", [
@@ -221,6 +221,31 @@ public actor JiraClient {
         return d
     }
 
+    /// When the issue entered its current status (nil when the server does not say).
+    public func enteredCurrentStatus(key: String, status: String?) async throws -> Date? {
+        let result = try await call("jira_get_issue_dates", [
+            (["issue_key", "issueKey"], .string(key)),
+            (["include_status_changes"], .bool(true)),
+            (["include_status_summary"], .bool(false)),
+        ], required: ["issue_key"])
+        return JiraHealthParser.enteredCurrentStatus(MCPHTTPClient.json(of: result), status: status)
+    }
+
+    /// Linked PRs, commits and branches, 20 issues per call.
+    public func devInfo(keys: [String]) async throws -> [String: JiraDevInfo] {
+        var out: [String: JiraDevInfo] = [:]
+        var start = 0
+        while start < keys.count {
+            let chunk = keys[start..<min(start + 20, keys.count)]
+            start += 20
+            let result = try await call("jira_get_issues_development_info", [
+                (["issue_keys", "issueKeys"], .string(chunk.joined(separator: ","))),
+            ], required: ["issue_keys"])
+            out.merge(JiraHealthParser.devInfo(MCPHTTPClient.json(of: result))) { $1 }
+        }
+        return out
+    }
+
     /// Calls a tool with arguments named as its input schema names them: each entry gives candidate names
     /// (the first one the schema has wins; `required` ones fall back to the first candidate) and a value,
     /// turned into a number or a string to match the schema's type.
@@ -241,6 +266,7 @@ public actor JiraClient {
         switch (type, v) {
         case ("integer", .string(let s)), ("number", .string(let s)): return Double(s).map { .number($0) } ?? v
         case ("string", .number(let n)): return .string(n == n.rounded() ? String(Int(n)) : String(n))
+        case ("array", .string(let s)): return .array(s.split(separator: ",").map { .string(String($0)) })
         default: return v
         }
     }

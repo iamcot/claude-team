@@ -118,4 +118,53 @@ final class JiraTests: XCTestCase {
         XCTAssertEqual(JiraClient.coerce(.number(42), to: "string"), "42")
         XCTAssertEqual(JiraClient.coerce("x", to: nil), "x")
     }
+
+    func testMcpAtlassianTimestampAndUnassigned() {
+        XCTAssertNotNil(JiraIssueParser.parseDate("2026-12-10 07:30:04 UTC"))
+        XCTAssertNotNil(JiraIssueParser.parseDate("2026-12-10 07:30:04 XYZT"))
+        let v = JSONValue.parse(#"{"key": "A-1", "summary": "S", "assignee": {"display_name": "Unassigned"}}"#)!
+        XCTAssertNil(JiraIssueParser.issue(from: v, webBase: nil)?.assignee)
+    }
+
+    func testDevInfoAndDates() {
+        let dev = JiraHealthParser.devInfo(JSONValue.parse(#"""
+        [{"issue_key": "A-1", "pullRequests": [{"status": "MERGED"}, {"status": "OPEN"}], "commits": [{}, {}], "branches": []},
+         {"issue_key": "A-2", "error": "boom", "pullRequests": []}]
+        """#))
+        XCTAssertEqual(dev["A-1"], JiraDevInfo(openPRs: 1, mergedPRs: 1, commits: 2))
+        XCTAssertNil(dev["A-2"])
+        let dates = JSONValue.parse(#"""
+        {"issue_key": "A-1", "current_status": "In Review", "status_changes": [
+          {"status": "Open", "entered_at": "2026-12-01T08:00:00+00:00", "exited_at": "2026-12-02T08:00:00+00:00"},
+          {"status": "In Review", "entered_at": "2026-12-05T08:00:00+00:00"}]}
+        """#)
+        XCTAssertEqual(JiraHealthParser.enteredCurrentStatus(dates, status: nil), JiraIssueParser.parseDate("2026-12-05T08:00:00+00:00"))
+    }
+
+    func testHealthAndChanges() {
+        let now = JiraIssueParser.parseDate("2026-12-10T12:00:00+00:00")!
+        let start = JiraIssueParser.parseDate("2026-12-01T00:00:00+00:00")!
+        let sprint = JiraSprint(id: "1", name: "S", state: "active", start: start, end: nil, goal: nil)
+        let a = JiraIssue(key: "A-1", summary: "a", status: "In Progress", statusCategory: "in progress", assignee: "Me")
+        let b = JiraIssue(key: "A-2", summary: "b", status: "Done", statusCategory: "done", assignee: "You",
+                          created: JiraIssueParser.parseDate("2026-12-03T00:00:00+00:00"))
+        let h = JiraSprintHealth.compute(issues: [a, b], sprint: sprint,
+                                         entered: ["A-1": JiraIssueParser.parseDate("2026-12-04T00:00:00+00:00")!],
+                                         dev: ["A-1": JiraDevInfo(), "A-2": JiraDevInfo(openPRs: 1)],
+                                         snapshots: [:], now: now)
+        XCTAssertEqual(h.stuck.map(\.issue.key), ["A-1"])
+        XCTAssertEqual(Set(h.mismatches.map(\.issue.key)), ["A-1", "A-2"])
+        XCTAssertEqual(h.addedLate.map(\.key), ["A-2"])
+        XCTAssertEqual(h.workload.first?.person, "Me")
+
+        let yesterday = JiraSnapshotStore.dayString(now.addingTimeInterval(-86400))
+        var old = a
+        old.status = "Open"
+        let snaps: [String: JiraSnapshotStore.Day] = [yesterday: ["A-1": JiraSnapshotEntry(old), "A-9": JiraSnapshotEntry(old)]]
+        let c = JiraSprintChanges.compute(issues: [a, b], snapshots: snaps, now: now)
+        XCTAssertEqual(c.since, yesterday)
+        XCTAssertEqual(c.moved.map(\.issue.key), ["A-1"])
+        XCTAssertEqual(c.added.map(\.key), ["A-2"])
+        XCTAssertEqual(c.removed.map { $0.key }, ["A-9"])
+    }
 }

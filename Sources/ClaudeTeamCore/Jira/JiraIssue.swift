@@ -13,6 +13,7 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
     public var priority: String?
     public var assignee: String?
     public var updated: Date?
+    public var created: Date?
     public var due: String?
     public var url: URL?
     /// The issue as the server sent it (shown under "Raw" in the detail view).
@@ -22,10 +23,10 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
 
     public init(key: String, summary: String, status: String? = nil, statusCategory: String? = nil, type: String? = nil,
                 priority: String? = nil, assignee: String? = nil, updated: Date? = nil, due: String? = nil,
-                url: URL? = nil, raw: JSONValue? = nil) {
+                url: URL? = nil, raw: JSONValue? = nil, created: Date? = nil) {
         self.key = key; self.summary = summary; self.status = status; self.statusCategory = statusCategory
         self.type = type; self.priority = priority; self.assignee = assignee; self.updated = updated; self.due = due
-        self.url = url; self.raw = raw
+        self.url = url; self.raw = raw; self.created = created
     }
 }
 
@@ -93,7 +94,8 @@ public enum JiraIssueParser {
                          updated: pick("updated", "updated_at").flatMap { $0.stringValue }.flatMap(parseDate),
                          due: name(pick("duedate", "due_date")),
                          url: url,
-                         raw: v)
+                         raw: v,
+                         created: pick("created", "created_at").flatMap { $0.stringValue }.flatMap(parseDate))
     }
 
     /// First non-null value among `names`, at the top level or under `fields`.
@@ -110,13 +112,17 @@ public enum JiraIssueParser {
         return x.stringValue ?? x["name"]?.stringValue ?? x["value"]?.stringValue ?? x["display_name"]?.stringValue
     }
 
+    /// A person's name; nil for none (mcp-atlassian sends `{"display_name": "Unassigned"}`).
     static func person(_ x: JSONValue?) -> String? {
         guard let x else { return nil }
-        return x.stringValue ?? x["display_name"]?.stringValue ?? x["displayName"]?.stringValue
+        let n = x.stringValue ?? x["display_name"]?.stringValue ?? x["displayName"]?.stringValue
             ?? x["name"]?.stringValue ?? x["email"]?.stringValue
+        guard let n, !n.isEmpty, n != "Unassigned" else { return nil }
+        return n
     }
 
-    /// Jira dates: `2026-12-10T07:30:04.000+0000`, ISO 8601 with colon, or a plain date.
+    /// Jira dates: `2026-12-10T07:30:04.000+0000`, ISO 8601 with colon, mcp-atlassian's
+    /// `2026-12-10 07:30:04 UTC` (zone abbreviation of the server; read as UTC when unknown), or a plain date.
     public static func parseDate(_ s: String) -> Date? {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -125,10 +131,16 @@ public enum JiraIssueParser {
         if let d = iso.date(from: s) { return d }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        for fmt in ["yyyy-MM-dd'T'HH:mm:ss.SSSZ", "yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd"] {
+        for fmt in ["yyyy-MM-dd'T'HH:mm:ss.SSSZ", "yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd HH:mm:ss zzz", "yyyy-MM-dd HH:mm:ss"] {
             f.dateFormat = fmt
             if let d = f.date(from: s) { return d }
         }
-        return nil
+        f.timeZone = TimeZone(identifier: "UTC")
+        if s.count > 19, let d = { f.dateFormat = "yyyy-MM-dd HH:mm:ss"; return f.date(from: String(s.prefix(19))) }() {
+            return d
+        }
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = .current
+        return f.date(from: String(s.prefix(10)))
     }
 }

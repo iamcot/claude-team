@@ -17,7 +17,10 @@ final class JiraStore: ObservableObject {
         case mine, board
     }
 
-    static let showResolvedKey = "claudeteam.jira.showResolved"
+    static let filtersKey = "claudeteam.jira.filters"
+    static let filterKey = "claudeteam.jira.filter"
+    static let sortKey = "claudeteam.jira.sort"
+    static let groupKey = "claudeteam.jira.group"
     static let modeKey = "claudeteam.jira.mode"
     static let boardKey = "claudeteam.jira.board"
 
@@ -37,11 +40,28 @@ final class JiraStore: ObservableObject {
     /// Tool output that could not be read as issues (shown as text).
     @Published private(set) var rawText: String?
     @Published private(set) var loadedAt: Date?
-    @Published var showResolved = UserDefaults.standard.bool(forKey: JiraStore.showResolvedKey) {
+    /// Saved JQL filters (Manage Filters…); the chosen one feeds My Issues.
+    @Published var filters: [JiraFilter] = JiraFilter.load() {
+        didSet { JiraFilter.save(filters) }
+    }
+    @Published var filterId: String = UserDefaults.standard.string(forKey: JiraStore.filterKey) ?? JiraFilter.defaults[0].id {
         didSet {
-            UserDefaults.standard.set(showResolved, forKey: Self.showResolvedKey)
-            if signedIn { refresh() }
+            UserDefaults.standard.set(filterId, forKey: Self.filterKey)
+            if oldValue != filterId, signedIn { refresh() }
         }
+    }
+    var currentFilter: JiraFilter { filters.first { $0.id == filterId } ?? filters.first ?? JiraFilter.defaults[0] }
+
+    /// Narrowing inside the loaded list (no new request): picked values per field, empty = all.
+    @Published var pickedStatus: Set<String> = []
+    @Published var pickedType: Set<String> = []
+    @Published var pickedPriority: Set<String> = []
+    @Published var pickedProject: Set<String> = []
+    @Published var sort: JiraSort = JiraSort(rawValue: UserDefaults.standard.string(forKey: JiraStore.sortKey) ?? "") ?? .server {
+        didSet { UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey) }
+    }
+    @Published var grouping: JiraGrouping = JiraGrouping(rawValue: UserDefaults.standard.string(forKey: JiraStore.groupKey) ?? "") ?? .project {
+        didSet { UserDefaults.standard.set(grouping.rawValue, forKey: Self.groupKey) }
     }
 
     // Sprint board
@@ -54,6 +74,17 @@ final class JiraStore: ObservableObject {
     @Published private(set) var sprintIssues: [JiraIssue] = []
     @Published private(set) var sprintRaw: String?
     @Published private(set) var boardLoadedAt: Date?
+    @Published private(set) var changes: JiraSprintChanges?
+    @Published private(set) var health: JiraSprintHealth?
+    @Published private(set) var healthLoading = false
+    @Published private(set) var healthNote: String?
+    private var snapshots: [String: JiraSnapshotStore.Day] = [:]
+    private var entered: [String: Date] = [:]
+    /// Status each `entered` date belongs to (refetched when the status changes).
+    private var enteredStatus: [String: String] = [:]
+    private var dev: [String: JiraDevInfo] = [:]
+    private let snapshotStore = JiraSnapshotStore()
+    private var healthTask: Task<Void, Never>?
 
     // Issue detail (sheet)
     @Published var detailKey: String?
@@ -163,7 +194,7 @@ final class JiraStore: ObservableObject {
     func refresh() {
         task?.cancel()
         phase = .loading
-        let jql = showResolved ? JiraClient.allAssignedJQL : JiraClient.assignedJQL
+        let jql = currentFilter.jql
         task = Task { [client] in
             do {
                 let r = try await client.search(jql: jql, limit: 100)
@@ -223,6 +254,10 @@ final class JiraStore: ObservableObject {
         sprintIssues = []
         boardLoadedAt = nil
         boardPhase = .idle
+        healthTask?.cancel()
+        healthLoading = false
+        health = nil
+        changes = nil
         UserDefaults.standard.removeObject(forKey: Self.boardKey)
     }
 
@@ -256,12 +291,59 @@ final class JiraStore: ObservableObject {
                 sprintRaw = r.rawText
                 boardLoadedAt = Date()
                 boardPhase = .idle
+                afterSprintLoad(board: board, sprint: s)
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
                 failure(error) { boardPhase = $0 }
             }
         }
+    }
+
+    // MARK: Sprint health and changes
+
+    /// Snapshot today, compare with the last earlier snapshot, then fetch dates and dev info for the health view.
+    private func afterSprintLoad(board: JiraBoard, sprint: JiraSprint) {
+        snapshots = snapshotStore.save(board: board.id, sprint: sprint.id, issues: sprintIssues)
+        changes = JiraSprintChanges.compute(issues: sprintIssues, snapshots: snapshots)
+        recomputeHealth()
+        healthTask?.cancel()
+        let issues = sprintIssues
+        healthLoading = true
+        healthNote = nil
+        healthTask = Task { [client] in
+            var notes: [String] = []
+            // Linked code for everything that has started.
+            let started = issues.filter { JiraSprintHealth.category($0) > 0 }.map(\.key)
+            do {
+                let d = try await client.devInfo(keys: started)
+                guard !Task.isCancelled else { return }
+                dev.merge(d) { $1 }
+                recomputeHealth()
+            } catch is CancellationError { return } catch {
+                notes.append("Linked code is not available: \(error.localizedDescription)")
+            }
+            // Days in status for in-progress issues (one call each; kept while the status is unchanged).
+            for i in issues where JiraSprintHealth.category(i) == 1 && enteredStatus[i.key] != i.status {
+                guard !Task.isCancelled else { return }
+                do {
+                    if let d = try await client.enteredCurrentStatus(key: i.key, status: i.status) {
+                        entered[i.key] = d
+                        enteredStatus[i.key] = i.status
+                        recomputeHealth()
+                    }
+                } catch is CancellationError { return } catch {
+                    notes.append("Status dates are not available: \(error.localizedDescription)")
+                    break
+                }
+            }
+            healthLoading = false
+            healthNote = notes.isEmpty ? nil : notes.joined(separator: "\n")
+        }
+    }
+
+    private func recomputeHealth() {
+        health = JiraSprintHealth.compute(issues: sprintIssues, sprint: sprint, entered: entered, dev: dev, snapshots: snapshots)
     }
 
     // MARK: Detail
@@ -289,5 +371,119 @@ final class JiraStore: ObservableObject {
         detailKey = nil
         detail = nil
         detailError = nil
+    }
+}
+
+/// A saved JQL query for My Issues.
+struct JiraFilter: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var jql: String
+
+    static let defaults: [JiraFilter] = [
+        JiraFilter(id: "open", name: "Open", jql: JiraClient.assignedJQL),
+        JiraFilter(id: "in-progress", name: "In progress",
+                   jql: "assignee = currentUser() AND statusCategory = \"In Progress\" ORDER BY updated DESC"),
+        JiraFilter(id: "due-soon", name: "Due in 7 days",
+                   jql: "assignee = currentUser() AND resolution = Unresolved AND duedate <= 7d ORDER BY duedate ASC"),
+        JiraFilter(id: "recent", name: "Updated this week",
+                   jql: "assignee = currentUser() AND updated >= -7d ORDER BY updated DESC"),
+        JiraFilter(id: "reported", name: "Reported by me",
+                   jql: "reporter = currentUser() AND resolution = Unresolved ORDER BY updated DESC"),
+        JiraFilter(id: "watching", name: "Watching",
+                   jql: "watcher = currentUser() AND resolution = Unresolved ORDER BY updated DESC"),
+        JiraFilter(id: "all", name: "All assigned", jql: JiraClient.allAssignedJQL),
+    ]
+
+    static func load() -> [JiraFilter] {
+        guard let data = UserDefaults.standard.data(forKey: JiraStore.filtersKey),
+              let list = try? JSONDecoder().decode([JiraFilter].self, from: data), !list.isEmpty else { return defaults }
+        return list
+    }
+
+    static func save(_ list: [JiraFilter]) {
+        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: JiraStore.filtersKey) }
+    }
+}
+
+enum JiraSort: String, CaseIterable {
+    case server, updated, priority, status, due, created, key
+
+    var title: String {
+        switch self {
+        case .server: return "Filter's order (JQL)"
+        case .updated: return "Recently updated"
+        case .priority: return "Priority"
+        case .status: return "Status"
+        case .due: return "Due date"
+        case .created: return "Newest"
+        case .key: return "Key"
+        }
+    }
+
+    /// Highest first; unknown names last.
+    static func priorityRank(_ p: String?) -> Int {
+        switch (p ?? "").lowercased() {
+        case "blocker", "highest", "very high": return 0
+        case "critical", "high": return 1
+        case "major", "medium": return 2
+        case "minor", "low": return 3
+        case "trivial", "lowest", "very low": return 4
+        default: return 5
+        }
+    }
+
+    func sorted(_ list: [JiraIssue]) -> [JiraIssue] {
+        let indexed = Array(list.enumerated())
+        func cmp(_ a: (offset: Int, element: JiraIssue), _ b: (offset: Int, element: JiraIssue)) -> Bool {
+            let x = a.element, y = b.element
+            switch self {
+            case .server: break
+            case .updated:
+                if x.updated != y.updated { return (x.updated ?? .distantPast) > (y.updated ?? .distantPast) }
+            case .priority:
+                let rx = Self.priorityRank(x.priority), ry = Self.priorityRank(y.priority)
+                if rx != ry { return rx < ry }
+            case .status:
+                let cx = JiraSprintHealth.category(x), cy = JiraSprintHealth.category(y)
+                if cx != cy { return cx > cy }
+                if x.status != y.status { return (x.status ?? "") < (y.status ?? "") }
+            case .due:
+                if x.due != y.due { return (x.due ?? "9999") < (y.due ?? "9999") }
+            case .created:
+                if x.created != y.created { return (x.created ?? .distantPast) > (y.created ?? .distantPast) }
+            case .key:
+                if x.project != y.project { return x.project < y.project }
+                let nx = Int(x.key.split(separator: "-").last ?? "") ?? 0
+                let ny = Int(y.key.split(separator: "-").last ?? "") ?? 0
+                if nx != ny { return nx > ny }
+            }
+            return a.offset < b.offset
+        }
+        return indexed.sorted(by: cmp).map(\.element)
+    }
+}
+
+enum JiraGrouping: String, CaseIterable {
+    case project, status, type, priority, none
+
+    var title: String {
+        switch self {
+        case .project: return "Project"
+        case .status: return "Status"
+        case .type: return "Type"
+        case .priority: return "Priority"
+        case .none: return "No grouping"
+        }
+    }
+
+    func key(_ i: JiraIssue) -> String {
+        switch self {
+        case .project: return i.project
+        case .status: return i.status ?? "No status"
+        case .type: return i.type ?? "No type"
+        case .priority: return i.priority ?? "No priority"
+        case .none: return "All"
+        }
     }
 }

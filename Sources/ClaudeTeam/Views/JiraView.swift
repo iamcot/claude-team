@@ -102,18 +102,31 @@ func jiraStatusColor(_ category: String?) -> Color {
 struct MyIssuesView: View {
     @ObservedObject var store: JiraStore
     let filter: String
+    @State private var managing = false
 
     private struct Group: Identifiable {
         let id: String
         var issues: [JiraIssue]
     }
 
-    /// Grouped by project key, in the server's order (most recently updated first).
+    private var narrowed: [JiraIssue] {
+        let list = store.issues.filter { i in
+            jiraMatches(i, filter)
+                && (store.pickedStatus.isEmpty || store.pickedStatus.contains(i.status ?? ""))
+                && (store.pickedType.isEmpty || store.pickedType.contains(i.type ?? ""))
+                && (store.pickedPriority.isEmpty || store.pickedPriority.contains(i.priority ?? ""))
+                && (store.pickedProject.isEmpty || store.pickedProject.contains(i.project))
+        }
+        return store.sort.sorted(list)
+    }
+
+    /// Groups in order of first appearance in the sorted list.
     private var groups: [Group] {
         var out: [Group] = []
-        for i in store.issues where jiraMatches(i, filter) {
-            if let k = out.firstIndex(where: { $0.id == i.project }) { out[k].issues.append(i) }
-            else { out.append(Group(id: i.project, issues: [i])) }
+        for i in narrowed {
+            let k = store.grouping.key(i)
+            if let n = out.firstIndex(where: { $0.id == k }) { out[n].issues.append(i) }
+            else { out.append(Group(id: k, issues: [i])) }
         }
         return out
     }
@@ -121,19 +134,82 @@ struct MyIssuesView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Assigned to me").scaledFont(size: 12, weight: .semibold)
+                Menu {
+                    ForEach(store.filters) { f in
+                        Button { store.filterId = f.id } label: {
+                            if f.id == store.currentFilter.id { Label(f.name, systemImage: "checkmark") } else { Text(f.name) }
+                        }
+                    }
+                    Divider()
+                    Button("Manage Filters…") { managing = true }
+                } label: {
+                    Text(store.currentFilter.name).scaledFont(size: 12, weight: .semibold)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(store.currentFilter.jql)
                 if !store.issues.isEmpty { Text(countText).scaledFont(size: 11).foregroundStyle(.secondary) }
                 Spacer()
-                Toggle("Show resolved", isOn: $store.showResolved).toggleStyle(.checkbox)
+                pickMenu("Status", values: values(\.status), picked: $store.pickedStatus)
+                pickMenu("Type", values: values(\.type), picked: $store.pickedType)
+                pickMenu("Priority", values: values(\.priority), picked: $store.pickedPriority)
+                pickMenu("Project", values: Array(Set(store.issues.map(\.project))).sorted(), picked: $store.pickedProject)
+                Menu {
+                    Picker("Sort by", selection: $store.sort) {
+                        ForEach(JiraSort.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    Picker("Group by", selection: $store.grouping) {
+                        ForEach(JiraGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Sort and group")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .sheet(isPresented: $managing) { JiraFilterManager(store: store) }
+    }
+
+    private func values(_ path: KeyPath<JiraIssue, String?>) -> [String] {
+        Array(Set(store.issues.compactMap { $0[keyPath: path] })).sorted()
+    }
+
+    /// Multi-select menu; the label shows how many values are picked.
+    private func pickMenu(_ title: String, values: [String], picked: Binding<Set<String>>) -> some View {
+        Menu {
+            ForEach(values, id: \.self) { v in
+                Button {
+                    if picked.wrappedValue.contains(v) { picked.wrappedValue.remove(v) } else { picked.wrappedValue.insert(v) }
+                } label: {
+                    if picked.wrappedValue.contains(v) { Label(v, systemImage: "checkmark") } else { Text(v) }
+                }
+            }
+            if !picked.wrappedValue.isEmpty {
+                Divider()
+                Button("Show All") { picked.wrappedValue = [] }
+            }
+        } label: {
+            Text(picked.wrappedValue.isEmpty ? title : "\(title) (\(picked.wrappedValue.count))")
+                .scaledFont(size: 11)
+                .foregroundStyle(picked.wrappedValue.isEmpty ? Color.secondary : Color.accentColor)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(values.isEmpty)
     }
 
     private var countText: String {
+        let n = narrowed.count
+        if n != store.issues.count { return "\(n) of \(store.issues.count)" }
         if let t = store.total, t > store.issues.count { return "\(store.issues.count) of \(t)" }
         return "\(store.issues.count)"
     }
@@ -144,6 +220,7 @@ struct MyIssuesView: View {
             MessageScreen(icon: "exclamationmark.triangle", title: "Jira is not available", detail: msg) {
                 HStack {
                     Button("Try Again") { store.refresh() }.buttonStyle(.borderedProminent)
+                    Button("Manage Filters…") { managing = true }
                     Button("Sign In Again") { store.signIn() }
                 }
             }
@@ -152,15 +229,19 @@ struct MyIssuesView: View {
         } else if let raw = store.rawText, store.issues.isEmpty {
             RawTextView(text: raw)
         } else if store.issues.isEmpty {
-            MessageScreen(icon: "checkmark.circle", title: store.loadedAt == nil ? "Not loaded yet" : "Nothing assigned to you",
-                          detail: store.showResolved ? "No issues are assigned to you." : "No open issues are assigned to you.") {
+            MessageScreen(icon: "checkmark.circle", title: store.loadedAt == nil ? "Not loaded yet" : "No issues",
+                          detail: "Nothing matches the filter \"\(store.currentFilter.name)\".") {
                 Button("Reload") { store.refresh() }
             }
         } else {
             List {
                 ForEach(groups) { g in
-                    Section("\(g.id) (\(g.issues.count))") {
+                    if store.grouping == .none {
                         ForEach(g.issues) { i in JiraIssueRow(issue: i) { store.showDetail(i.key) } }
+                    } else {
+                        Section("\(g.id) (\(g.issues.count))") {
+                            ForEach(g.issues) { i in JiraIssueRow(issue: i) { store.showDetail(i.key) } }
+                        }
                     }
                 }
             }
@@ -169,6 +250,96 @@ struct MyIssuesView: View {
                 if store.phase == .loading { ProgressView().controlSize(.small).padding(6) }
             }
         }
+    }
+}
+
+/// Add, rename, edit (JQL), reorder and delete the saved filters of My Issues.
+struct JiraFilterManager: View {
+    @ObservedObject var store: JiraStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Filters").scaledFont(size: 13, weight: .semibold)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+            Divider()
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    List(selection: $selection) {
+                        ForEach(store.filters) { f in Text(f.name).tag(f.id as String?) }
+                            .onMove { store.filters.move(fromOffsets: $0, toOffset: $1) }
+                    }
+                    HStack(spacing: 4) {
+                        Button { add() } label: { Image(systemName: "plus") }.help("New filter")
+                        Button { remove() } label: { Image(systemName: "minus") }
+                            .disabled(selection == nil || store.filters.count <= 1)
+                            .help("Delete the selected filter")
+                        Spacer()
+                        Button("Restore Defaults") {
+                            store.filters = JiraFilter.defaults
+                            selection = store.filters.first?.id
+                        }
+                        .controlSize(.small)
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(6)
+                }
+                .frame(width: 210)
+                Divider()
+                if let id = selection, store.filters.contains(where: { $0.id == id }) {
+                    Form {
+                        TextField("Name", text: field(id, \.name))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("JQL").scaledFont(size: 11).foregroundStyle(.secondary)
+                            TextEditor(text: field(id, \.jql))
+                                .font(.system(size: 12, design: .monospaced))
+                                .frame(minHeight: 90)
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+                            Text("For example: assignee = currentUser() AND project = SDFENG AND resolution = Unresolved ORDER BY priority DESC")
+                                .scaledFont(size: 10).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                        Button("Use This Filter") {
+                            store.filterId = id
+                            store.refresh()
+                            dismiss()
+                        }
+                    }
+                    .formStyle(.grouped)
+                } else {
+                    Text("Select a filter").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(width: 680, height: 420)
+        .onAppear { selection = store.currentFilter.id }
+    }
+
+    /// Binding to one field of the filter with `id` (by id, so deleting another filter cannot break it).
+    private func field(_ id: String, _ path: WritableKeyPath<JiraFilter, String>) -> Binding<String> {
+        Binding(
+            get: { store.filters.first { $0.id == id }?[keyPath: path] ?? "" },
+            set: { v in
+                if let i = store.filters.firstIndex(where: { $0.id == id }) { store.filters[i][keyPath: path] = v }
+            })
+    }
+
+    private func add() {
+        let f = JiraFilter(id: UUID().uuidString, name: "New filter",
+                           jql: "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+        store.filters.append(f)
+        selection = f.id
+    }
+
+    private func remove() {
+        guard let id = selection, store.filters.count > 1 else { return }
+        store.filters.removeAll { $0.id == id }
+        if store.filterId == id { store.filterId = store.filters[0].id }
+        selection = store.filters.first?.id
     }
 }
 
@@ -199,12 +370,29 @@ struct JiraIssueRow: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
+            OpenInBrowserButton(url: issue.url)
         }
         .padding(.vertical, 3)
         .contentShape(Rectangle())
         .onTapGesture { onOpen() }
         .contextMenu { JiraIssueMenu(issue: issue) }
         .help("Click for details")
+    }
+}
+
+/// Small arrow that opens the issue on the Jira web site (the row itself opens the detail view).
+struct OpenInBrowserButton: View {
+    let url: URL?
+
+    var body: some View {
+        if let url {
+            Button { NSWorkspace.shared.open(url) } label: {
+                Image(systemName: "arrow.up.right.square").scaledFont(size: 11)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Open in Jira (browser)")
+        }
     }
 }
 
@@ -267,6 +455,9 @@ struct SprintBoardView: View {
     /// nil = everyone, "" = only me, else a person's name.
     @State private var person: String?
     @State private var query = ""
+    @State private var page: Page = .board
+
+    enum Page: String { case board, health, changes }
 
     var body: some View {
         if let board = store.board {
@@ -347,6 +538,15 @@ struct SprintBoardView: View {
                 }
                 if let s = store.sprint { Text(dates(s)).scaledFont(size: 10).foregroundStyle(.secondary) }
                 Spacer()
+                Picker("", selection: $page) {
+                    Text("Board").tag(Page.board)
+                    Text(healthTitle).tag(Page.health)
+                    Text(changesTitle).tag(Page.changes)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .controlSize(.small)
                 Menu {
                     Button("Everyone") { person = nil }
                     if store.myName != nil { Button("Only Mine") { person = "" } }
@@ -379,6 +579,17 @@ struct SprintBoardView: View {
         .padding(.vertical, 8)
     }
 
+    private var healthTitle: String {
+        let n = store.health.map { Set($0.warnings.keys).count } ?? 0
+        return n > 0 ? "Health (\(n))" : "Health"
+    }
+
+    private var changesTitle: String {
+        guard let c = store.changes, c.since != nil else { return "Changes" }
+        let n = c.moved.count + c.added.count + c.removed.count + c.reassigned.count
+        return n > 0 ? "Changes (\(n))" : "Changes"
+    }
+
     private func dates(_ s: JiraSprint) -> String {
         let f = DateFormatter()
         f.dateFormat = "MMM d"
@@ -406,15 +617,16 @@ struct SprintBoardView: View {
         }
     }
 
-    private var shown: [JiraIssue] {
-        store.sprintIssues.filter { i in
-            guard jiraMatches(i, filter) else { return false }
-            switch person {
-            case nil: return true
-            case "": return i.assignee != nil && i.assignee == store.myName
-            case let p?: return i.assignee == p
-            }
+    private func personMatches(_ i: JiraIssue) -> Bool {
+        switch person {
+        case nil: return true
+        case "": return i.assignee != nil && i.assignee == store.myName
+        case let p?: return i.assignee == p
         }
+    }
+
+    private var shown: [JiraIssue] {
+        store.sprintIssues.filter { jiraMatches($0, filter) && personMatches($0) }
     }
 
     private struct Column: Identifiable {
@@ -463,12 +675,16 @@ struct SprintBoardView: View {
             }
         } else if let raw = store.sprintRaw, store.sprintIssues.isEmpty {
             RawTextView(text: raw)
+        } else if page == .health {
+            SprintHealthView(store: store, keep: { i in jiraMatches(i, filter) && personMatches(i) })
+        } else if page == .changes {
+            SprintChangesView(store: store, keep: { i in jiraMatches(i, filter) && personMatches(i) })
         } else {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(columns) { col in
                         BoardColumn(title: col.id, color: jiraStatusColor(col.category), issues: col.issues,
-                                    me: store.myName) { store.showDetail($0) }
+                                    me: store.myName, health: store.health) { store.showDetail($0) }
                     }
                 }
                 .padding(12)
@@ -485,6 +701,7 @@ private struct BoardColumn: View {
     let color: Color
     let issues: [JiraIssue]
     let me: String?
+    let health: JiraSprintHealth?
     let onOpen: (String) -> Void
 
     var body: some View {
@@ -497,7 +714,8 @@ private struct BoardColumn: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 6) {
                     ForEach(issues) { i in
-                        BoardCard(issue: i, mine: me != nil && i.assignee == me).onTapGesture { onOpen(i.key) }
+                        BoardCard(issue: i, mine: me != nil && i.assignee == me, days: health?.daysInStatus[i.key],
+                                  warnings: health?.warnings[i.key] ?? []).onTapGesture { onOpen(i.key) }
                     }
                 }
             }
@@ -512,6 +730,8 @@ private struct BoardColumn: View {
 private struct BoardCard: View {
     let issue: JiraIssue
     let mine: Bool
+    var days: Int?
+    var warnings: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -523,6 +743,19 @@ private struct BoardCard: View {
                 Text(issue.key).scaledFont(size: 10, weight: .semibold, design: .monospaced).foregroundStyle(.secondary)
                 if let t = issue.type { Text(t).scaledFont(size: 10).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
+                OpenInBrowserButton(url: issue.url)
+                if !warnings.isEmpty {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.orange)
+                        .help(warnings.joined(separator: "\n"))
+                }
+                if let d = days {
+                    Text("\(d)d")
+                        .scaledFont(size: 9, weight: .semibold)
+                        .foregroundStyle(d >= 7 ? Color.red : d >= 3 ? Color.orange : Color.secondary)
+                        .help("\(d) day\(d == 1 ? "" : "s") in \(issue.status ?? "this status")")
+                }
                 if let a = issue.assignee {
                     Text(initials(a))
                         .scaledFont(size: 9, weight: .semibold)
@@ -543,6 +776,125 @@ private struct BoardCard: View {
     private func initials(_ name: String) -> String {
         let parts = name.split(whereSeparator: { $0 == " " || $0 == "," }).prefix(2)
         return parts.compactMap(\.first).map { String($0).uppercased() }.joined()
+    }
+}
+
+// MARK: Sprint health and changes
+
+struct SprintHealthView: View {
+    @ObservedObject var store: JiraStore
+    let keep: (JiraIssue) -> Bool
+
+    var body: some View {
+        if let h = store.health {
+            List {
+                if store.healthLoading || store.healthNote != nil {
+                    HStack(spacing: 6) {
+                        if store.healthLoading {
+                            ProgressView().controlSize(.small)
+                            Text("Reading status dates and linked code…")
+                        }
+                        if let n = store.healthNote { Text(n).foregroundStyle(.secondary) }
+                    }
+                    .scaledFont(size: 11)
+                }
+                flags("Stuck (3+ days in the same status)", h.stuck.filter { keep($0.issue) }, empty: "Nothing is stuck.")
+                flags("Code and Jira don't match", h.mismatches.filter { keep($0.issue) }, empty: "Linked code matches the board.")
+                let late = h.addedLate.filter(keep)
+                Section("Added after the sprint started (\(late.count))") {
+                    if late.isEmpty { Text("No scope added.").foregroundStyle(.secondary) }
+                    ForEach(late) { i in JiraIssueRow(issue: i, showAssignee: true) { store.showDetail(i.key) } }
+                }
+                Section("Workload") {
+                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                        GridRow {
+                            Text("Person")
+                            Text("To do")
+                            Text("In progress")
+                            Text("Done")
+                        }
+                        .foregroundStyle(.secondary)
+                        ForEach(h.workload, id: \.person) { l in
+                            GridRow {
+                                Text(l.person).fontWeight(l.person == store.myName ? .semibold : .regular)
+                                Text("\(l.todo)")
+                                Text("\(l.inProgress)").foregroundStyle(l.inProgress >= 3 ? Color.orange : Color.primary)
+                                Text("\(l.done)")
+                            }
+                        }
+                    }
+                    .scaledFont(size: 11)
+                }
+            }
+            .listStyle(.inset)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func flags(_ title: String, _ list: [JiraSprintHealth.Flag], empty: String) -> some View {
+        Section("\(title) (\(list.count))") {
+            if list.isEmpty { Text(empty).foregroundStyle(.secondary) }
+            ForEach(list, id: \.issue.key) { f in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(f.text).scaledFont(size: 10, weight: .semibold).foregroundStyle(.orange)
+                    JiraIssueRow(issue: f.issue, showAssignee: true) { store.showDetail(f.issue.key) }
+                }
+            }
+        }
+    }
+}
+
+struct SprintChangesView: View {
+    @ObservedObject var store: JiraStore
+    let keep: (JiraIssue) -> Bool
+
+    var body: some View {
+        if let c = store.changes, let since = c.since {
+            List {
+                Text("Since \(since). The app saves the sprint each time it loads, once a day is enough.")
+                    .scaledFont(size: 10).foregroundStyle(.secondary)
+                let moved = c.moved.filter { keep($0.issue) }
+                Section("Moved (\(moved.count))") {
+                    ForEach(moved, id: \.issue.key) { m in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(m.from ?? "?") → \(m.to ?? "?")").scaledFont(size: 10, weight: .semibold).foregroundStyle(.blue)
+                            JiraIssueRow(issue: m.issue, showAssignee: true) { store.showDetail(m.issue.key) }
+                        }
+                    }
+                }
+                let added = c.added.filter(keep)
+                Section("New in the sprint (\(added.count))") {
+                    ForEach(added) { i in JiraIssueRow(issue: i, showAssignee: true) { store.showDetail(i.key) } }
+                }
+                let re = c.reassigned.filter { keep($0.issue) }
+                Section("Reassigned (\(re.count))") {
+                    ForEach(re, id: \.issue.key) { m in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(m.from ?? "Unassigned") → \(m.to ?? "Unassigned")").scaledFont(size: 10, weight: .semibold).foregroundStyle(.purple)
+                            JiraIssueRow(issue: m.issue) { store.showDetail(m.issue.key) }
+                        }
+                    }
+                }
+                Section("Removed from the sprint (\(c.removed.count))") {
+                    ForEach(c.removed, id: \.key) { r in
+                        HStack(spacing: 8) {
+                            Text(r.key).scaledFont(size: 11, weight: .semibold, design: .monospaced).foregroundStyle(.secondary)
+                            Text(r.entry.summary).lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.showDetail(r.key) }
+                    }
+                }
+            }
+            .listStyle(.inset)
+        } else {
+            MessageScreen(icon: "clock.arrow.circlepath", title: "First look at this sprint",
+                          detail: "The app saved today's state of the sprint. From tomorrow this page shows what moved, what was added or removed, and who was reassigned since the last time you opened the board.") {
+                EmptyView()
+            }
+        }
     }
 }
 
