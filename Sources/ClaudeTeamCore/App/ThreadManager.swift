@@ -25,6 +25,10 @@ public final class ThreadManager: ObservableObject {
     public var onSpawn: ((ChatThread) -> Void)?
     /// Last stored running cost of a claude session (continues its cost meter after an app restart).
     public var costBaseline: (String) -> Double = { _ in 0 }
+    /// Engine of a thread when spawn_thread gives none (project setting).
+    public var defaultEngine: () -> ThreadEngine = { .claude }
+    /// Codex CLI found on this Mac (spawn_thread(engine: codex) fails otherwise).
+    public var codexAvailable: () -> Bool = { false }
 
     private let store: ThreadStore
     private let directory: ThreadDirectory
@@ -122,11 +126,22 @@ public final class ThreadManager: ObservableObject {
         else { return .failure(AppSocketError("title and prompt are required")) }
         // "work" (tool name) and legacy "code" both mean a thread that may change files.
         let mode: ThreadMode = params["mode"]?.stringValue == "research" ? .research : .code
-        let model = params["model"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? project.model
+        let askedEngine = params["engine"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        if let askedEngine, ThreadEngine.parse(askedEngine) == nil {
+            return .failure(AppSocketError("unknown engine \(askedEngine): use claude or codex"))
+        }
+        let engine = ThreadEngine.parse(askedEngine) ?? defaultEngine()
+        if engine == .codex && !codexAvailable() {
+            return .failure(AppSocketError("The Codex CLI (codex) was not found on this Mac. Install it or set its path in Settings, or use engine claude."))
+        }
+        let askedModel = params["model"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        // The project model is a Claude model: a Codex thread without a model uses the Codex default.
+        let model = engine == .codex ? askedModel : (askedModel ?? project.model)
         let id = UUID().uuidString.lowercased()
         let slug = Git.slug(title) + "-" + String(id.prefix(6))
 
-        var t = ChatThread(id: id, projectId: project.id, title: title, mode: mode, status: .queued, model: model)
+        var t = ChatThread(id: id, projectId: project.id, title: title, mode: mode, status: .queued, model: model,
+                           engine: engine)
         switch mode {
         case .code:
             // Default: the thread works directly in the project folder, on the branch checked out there (simplest for
@@ -154,7 +169,8 @@ public final class ThreadManager: ObservableObject {
         }
         do { try store.insert(t) } catch { return .failure(AppSocketError("Could not save the thread: \(error)")) }
         _ = try? store.appendEvent(threadId: id, kind: .spawn,
-                               payloadJSON: (["mode": .string(mode.rawValue), "model": model.map(JSONValue.string) ?? .null] as JSONValue).compactString())
+                               payloadJSON: (["mode": .string(mode.rawValue), "model": model.map(JSONValue.string) ?? .null,
+                                              "engine": .string(engine.rawValue)] as JSONValue).compactString())
         directory.register(threadId: id, projectId: project.id, mode: mode)
         threads.append(t)
         pendingPrompts[id] = prompt
@@ -176,7 +192,7 @@ public final class ThreadManager: ObservableObject {
         if let s = sessions[id] {
             texts = s.items.filter { $0.kind == .assistant && !$0.text.isEmpty }.suffix(n).map(\.text)
         } else if let sid = t.sessionId {
-            texts = TranscriptLoader.load(sessionId: sid).filter { $0.role == .assistant && !$0.text.isEmpty }.suffix(n).map(\.text)
+            texts = CodexTranscriptLoader.history(engine: t.engine, sessionId: sid).filter { $0.role == .assistant && !$0.text.isEmpty }.suffix(n).map(\.text)
         }
         var out = summary(t).objectValue ?? [:]
         out["messages"] = .array(texts.map { .string(Self.truncate($0, 4000)) })
@@ -336,11 +352,11 @@ public final class ThreadManager: ObservableObject {
         let folderBranch = t.worktreePath == nil && t.mode == .code && Git.topLevel(project.folder) != nil
             ? (WorktreeOps.baseBranch(repo: project.folder) ?? "HEAD") : nil
         let role = Prompts.threadRole(mode: t.mode, title: t.title, branch: t.worktreePath == nil ? nil : t.branch,
-                                      cwd: cwd, folderBranch: folderBranch)
-        let history = t.sessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []
+                                      cwd: cwd, folderBranch: folderBranch, engine: t.engine)
+        let history = t.sessionId.map { CodexTranscriptLoader.history(engine: t.engine, sessionId: $0) } ?? []
         let snapshot = t
         let s = ChatSession(threadId: id, sessionId: t.sessionId, model: t.model, rolePrompt: role, history: history,
-                            costBaseline: t.sessionId.map(costBaseline) ?? 0) { [weak self] model in
+                            costBaseline: t.sessionId.map(costBaseline) ?? 0, engine: t.engine) { [weak self] model in
             let current = self?.thread(id) ?? snapshot
             return self?.makeConfig(current, model) ?? SessionConfig(executable: "/usr/bin/false", cwd: cwd)
         }
@@ -448,6 +464,7 @@ public final class ThreadManager: ObservableObject {
         if let b = t.branch { o["branch"] = .string(b) }
         if let w = t.worktreePath { o["worktree"] = .string(w) }
         if let m = t.model { o["model"] = .string(m) }
+        o["engine"] = .string(t.engine.rawValue)
         if let s = t.lastSummary { o["last_summary"] = .string(s) }
         return .object(o)
     }

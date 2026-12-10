@@ -110,7 +110,7 @@ public enum TranscriptLoader {
 
     // MARK: - Nội bộ
 
-    private static func userEntry(text: String, timestamp: Date?) -> TranscriptEntry? {
+    static func userEntry(text: String, timestamp: Date?) -> TranscriptEntry? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         // Internal messages Claude Code writes as "user" (background task results, slash commands, reminders).
@@ -172,7 +172,7 @@ public enum TranscriptLoader {
     }
 
     /// Bỏ dòng `[now …]` đầu tin người dùng.
-    private static func stripNow(_ text: String) -> String {
+    static func stripNow(_ text: String) -> String {
         guard text.hasPrefix("[now ") else { return text }
         guard let close = text.firstIndex(of: "]") else { return text }
         var rest = text[text.index(after: close)...]
@@ -205,7 +205,7 @@ public enum TranscriptLoader {
         return out
     }
 
-    private static func parseDate(_ s: String) -> Date? {
+    static func parseDate(_ s: String) -> Date? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: s) { return d }

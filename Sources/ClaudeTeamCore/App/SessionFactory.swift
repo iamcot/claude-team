@@ -6,10 +6,12 @@ public struct LaunchContext: Sendable {
     public var mcpBinaryPath: String
     public var socketPath: String
     public var token: String
+    /// `codex` binary for threads run with Codex; nil = not installed.
+    public var codexPath: String?
 
-    public init(claudePath: String, mcpBinaryPath: String, socketPath: String, token: String) {
+    public init(claudePath: String, mcpBinaryPath: String, socketPath: String, token: String, codexPath: String? = nil) {
         self.claudePath = claudePath; self.mcpBinaryPath = mcpBinaryPath
-        self.socketPath = socketPath; self.token = token
+        self.socketPath = socketPath; self.token = token; self.codexPath = codexPath
     }
 }
 
@@ -71,6 +73,34 @@ public enum SessionFactory {
         return c
     }
 
+    /// A child thread run by `codex exec` (`CodexHost`). The app's MCP server is added with `-c mcp_servers.claudeteam.*`
+    /// (its tools auto-approved), the team prompt goes in `developer_instructions`, and codex's own sandbox replaces the
+    /// app's approval cards: work threads write inside their folder (`workspace-write`, network on), research threads
+    /// are read-only. `approval_policy=never`: a command the sandbox blocks fails back to the model, nothing waits for
+    /// the user (codex exec has no way to ask).
+    public static func codexChild(_ ctx: LaunchContext, codexPath: String, project: Project, thread: ChatThread,
+                                  model: String?) -> SessionConfig {
+        var c = SessionConfig(executable: codexPath, cwd: thread.worktreePath ?? project.folder)
+        c.engine = .codex
+        c.pidTag = thread.id
+        c.model = model
+        c.promptCacheTTL = nil
+        c.codexSandbox = thread.mode == .code ? "workspace-write" : "read-only"
+        var o: [(key: String, value: String)] = [
+            ("approval_policy", TOML.string("never")),
+            ("developer_instructions", TOML.string(Prompts.codexTeam)),
+            ("mcp_servers.claudeteam.command", TOML.string(ctx.mcpBinaryPath)),
+            ("mcp_servers.claudeteam.args", TOML.array([])),
+            ("mcp_servers.claudeteam.env.CLAUDETEAM_SOCK", TOML.string(ctx.socketPath)),
+            ("mcp_servers.claudeteam.env.CLAUDETEAM_TOKEN", TOML.string(ctx.token)),
+            ("mcp_servers.claudeteam.env.CLAUDETEAM_THREAD_ID", TOML.string(thread.id)),
+            ("mcp_servers.claudeteam.default_tools_approval_mode", TOML.string("approve")),
+        ]
+        if thread.mode == .code { o.append(("sandbox_workspace_write.network_access", "true")) }
+        c.codexOverrides = o
+        return c
+    }
+
     public static func orchestrator(_ ctx: LaunchContext, project: Project, model: String?) -> SessionConfig {
         var c = base(ctx, cwd: project.folder, threadId: ThreadIdentity.orchestrator(projectId: project.id), model: model)
         c.permissionMode = "default"
@@ -94,4 +124,12 @@ public struct ModelChoice: Equatable, Sendable, Identifiable {
 
     /// Model mặc định cho project mới (giống deskbuddy: rẻ, đủ cho điều phối).
     public static let defaultAlias = "sonnet"
+
+    /// Choices on the badge of a Codex thread (`codex --model`); nil = the model in the user's codex config.
+    /// From the Codex models page (2026-12); "Other model…" takes any name.
+    public static let codex: [ModelChoice] = [
+        ModelChoice(alias: "gpt-6.2-sol", label: "gpt-6.2-sol"),
+        ModelChoice(alias: "gpt-6.2-astra", label: "gpt-6.2-astra"),
+        ModelChoice(alias: "gpt-6.1-sol", label: "gpt-6.1-sol"),
+    ]
 }

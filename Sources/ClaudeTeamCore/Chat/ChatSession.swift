@@ -30,6 +30,8 @@ public final class ChatSession: ObservableObject {
     @Published public private(set) var sessionId: String?
 
     public let threadId: String
+    /// CLI of this chat (orchestrators and most threads: claude).
+    public let engine: ThreadEngine
     public var onSessionId: ((String?) -> Void)?
     public var onModelChange: ((String?) -> Void)?
     /// Lượt bị ngắt, đổi model hoặc process chết: app huỷ thẻ quyền đang chờ của thread.
@@ -42,7 +44,9 @@ public final class ChatSession: ObservableObject {
     public var onDeliver: (() -> Void)?
 
     private var log: ChatLog
-    private var host: SessionHost?
+    private var host: EngineHost?
+    /// Engine of the last started process (`SessionConfig.engine`), for messages.
+    private var engineName = "claude"
     /// Role block sent with the first message of each process (settable: the orchestrator's role includes project
     /// notes and instructions, refreshed at a handoff).
     public var rolePrompt: String?
@@ -62,8 +66,11 @@ public final class ChatSession: ObservableObject {
     private var turnContext: Int?
 
     public init(threadId: String, sessionId: String?, model: String?, rolePrompt: String?,
-                history: [TranscriptEntry] = [], costBaseline: Double = 0, makeConfig: @escaping (_ model: String?) -> SessionConfig) {
+                history: [TranscriptEntry] = [], costBaseline: Double = 0, engine: ThreadEngine = .claude,
+                makeConfig: @escaping (_ model: String?) -> SessionConfig) {
         self.threadId = threadId
+        self.engine = engine
+        self.engineName = engine.binaryName
         self.sessionId = sessionId
         self.model = model
         self.rolePrompt = rolePrompt
@@ -95,7 +102,8 @@ public final class ChatSession: ObservableObject {
         costMeter.processStarted(resumed: cfg.resume != nil)
         turnsThisProcess = 0
         lastResultAt = nil
-        let h = SessionHost(config: cfg)
+        engineName = cfg.engine.binaryName
+        let h: EngineHost = cfg.engine == .codex ? CodexHost(config: cfg) : SessionHost(config: cfg)
         let hid = ObjectIdentifier(h)
         h.onEvent = { [weak self] ev in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(ev, host: hid) } }
@@ -108,7 +116,7 @@ public final class ChatSession: ObservableObject {
             try h.start()
         } catch {
             host = nil
-            note(.error, "Could not start claude (\(cfg.executable)): \(error.localizedDescription)")
+            note(.error, "Could not start \(engineName) (\(cfg.executable)): \(error.localizedDescription)")
             DiagLog.shared.log("session could not start \(threadId): \(error.localizedDescription)")
         }
     }
@@ -205,7 +213,7 @@ public final class ChatSession: ObservableObject {
             state = .stopped
             onTurnAborted?()
         }
-        note(.info, "Switched model to \(normalized ?? "claude default"). The next turn re-reads the history without cache.")
+        note(.info, "Switched model to \(normalized ?? "\(engineName) default"). The next turn re-reads the history without cache.")
     }
 
     public func addPermission(_ ask: PermissionAsk) {
@@ -259,6 +267,8 @@ public final class ChatSession: ObservableObject {
             var s = "API error, retrying \(r.attempt)/\(r.maxRetries)"
             if let code = r.errorStatus { s += " (HTTP \(code))" }
             statusNote = s + "…"
+        case .other(let type, _, let raw) where type == "codex.notice":
+            statusNote = raw["message"]?.stringValue
         case .result(let r):
             statusNote = nil
             lastDelivered = nil
@@ -323,9 +333,9 @@ public final class ChatSession: ObservableObject {
             }
         case .exited(let code, let tail):
             let detail = tail.isEmpty ? "" : "\n\(tail)"
-            note(.error, "claude exited (code \(code)). Send another message to restart it.\(detail)")
+            note(.error, "\(engineName) exited (code \(code)). Send another message to restart it.\(detail)")
         case .launch(let msg):
-            note(.error, "Could not start claude: \(msg)")
+            note(.error, "Could not start \(engineName): \(msg)")
         }
     }
 

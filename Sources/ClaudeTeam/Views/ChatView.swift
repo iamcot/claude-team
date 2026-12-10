@@ -112,7 +112,7 @@ struct ComposerFooter: View {
                 Text("cache \(Int((r * 100).rounded()))%")
                     .help("Cache hit rate of the last turn (cache reads / total input)")
             }
-            ModelBadge(current: session.model, running: session.runningModel) { m in
+            ModelBadge(current: session.model, running: session.runningModel, engine: session.engine) { m in
                 session.changeModel(m)
             }
             if session.isBusy {
@@ -133,13 +133,14 @@ struct ComposerFooter: View {
 struct ModelBadge: View {
     let current: String?
     let running: String?
+    var engine: ThreadEngine = .claude
     let onSelect: (String?) -> Void
     @State private var showCustom = false
     @State private var custom = ""
 
     var body: some View {
         Menu {
-            ForEach(ModelChoice.builtIn) { c in
+            ForEach(engine == .codex ? ModelChoice.codex : ModelChoice.builtIn) { c in
                 Button {
                     onSelect(c.alias)
                 } label: {
@@ -151,11 +152,11 @@ struct ModelBadge: View {
                 custom = current ?? ""
                 showCustom = true
             }
-            Button("claude default") { onSelect(nil) }
+            Button("\(engine.binaryName) default") { onSelect(nil) }
             Divider()
             Text("Switching models skips the cache for the next turn")
         } label: {
-            Text(current ?? "default")
+            Text((engine == .codex ? "Codex · " : "") + (current ?? "default"))
                 .scaledFont(size: 11, weight: .medium, design: .monospaced)
         }
         .menuStyle(.borderlessButton)
@@ -164,7 +165,7 @@ struct ModelBadge: View {
         .popover(isPresented: $showCustom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Model name (alias or full name)").scaledFont(size: 10)
-                TextField("e.g. claude-sonnet-5-5", text: $custom)
+                TextField(engine == .codex ? "e.g. gpt-6.2-sol" : "e.g. claude-sonnet-5-5", text: $custom)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 260)
                 HStack {

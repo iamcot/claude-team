@@ -17,6 +17,11 @@ public enum ExternalTools {
         "cd \(shellQuote(cwd)) && \(shellQuote(claudePath)) --resume \(shellQuote(sessionId))"
     }
 
+    /// Same for a Codex thread: the interactive `codex resume <id>`.
+    public static func codexResumeCommand(cwd: String, codexPath: String, sessionId: String) -> String {
+        "cd \(shellQuote(cwd)) && \(shellQuote(codexPath)) resume \(shellQuote(sessionId))"
+    }
+
     /// AppleScript that opens a new Terminal window running `command`.
     public static func terminalScript(command: String) -> String {
         """

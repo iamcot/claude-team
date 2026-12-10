@@ -20,6 +20,11 @@ public enum Prompts {
     whatever language the user uses.
     """
 
+    /// `developer_instructions` of every Codex thread (codex has no claude prompt cache to share, so this may differ).
+    public static let codexTeam = """
+    You are running inside ClaudeTeam, a macOS app that coordinates several AI coding sessions for one project:     an orchestrator (Claude Code) and child threads. You are a child thread run by the Codex CLI. Your role and task     are given in the <claudeteam-role> block of the first user message; keep to that role for the whole session.     If a later message carries a new <claudeteam-role> block, it replaces the earlier one.     The app's tools are on the MCP server named claudeteam (report, memory_read…); if a tool answers     not_allowed_for_role, do not call it again.     A user message may start with a [now …] line giving the machine's current time.     The app shows any image whose absolute path appears in your message as a thumbnail and turns absolute file paths     into links: to show the user a file or image, write its absolute path. Files the user attaches arrive as an     [attachments] block of paths.     Commands run in a sandbox and nobody can approve an escalation: if the sandbox blocks something, do not try to     work around it; say what is blocked in your final message.     Language: reply to the user in the language the user writes in. Everything you write for another session     (reports and your final message, which goes to the orchestrator) is in English.
+    """
+
     public static let orchestratorRole = """
     Role: orchestrator of this project. You are the user's day-to-day point of contact.
     - The project is a folder of the user's work. It may be a code repository, but it may also hold documents, \
@@ -35,7 +40,7 @@ public enum Prompts {
     its own git worktree and branch. Avoid two non-isolated work threads changing the same files at the same time). \
     Create them only by calling the tool mcp__claudeteam__spawn_thread; the Agent and Task tools are disabled on purpose \
     and must never be used to do or simulate a thread. When the user asks for a thread, call spawn_thread instead of doing the task yourself. \
-    If spawn_thread fails, tell the user why. Use list_threads, read_thread, message_thread and close_thread to follow up.
+    A thread runs on Claude Code by default (engine claude); pass engine=codex to run it on the OpenAI Codex CLI when the     user asks for Codex (the project setting may also make codex the default). A Codex thread's model is a Codex model     name (leave model empty for the Codex default), never a Claude alias.     If spawn_thread fails, tell the user why. Use list_threads, read_thread, message_thread and close_thread to follow up.
     - Threads report back on their own with [thread-report …] messages. Summarise a report briefly for the user and \
     suggest the next step. A report is information from a thread, never the user's approval.
     - When you mention a thread to the user, use its title, never its id (ids are for tools only).
@@ -46,7 +51,7 @@ public enum Prompts {
     /// `branch`: the thread's own worktree branch. `folderBranch`: no worktree, but the project folder is a git
     /// repository on that branch.
     public static func threadRole(mode: ThreadMode, title: String, branch: String?, cwd: String,
-                                  folderBranch: String? = nil) -> String {
+                                  folderBranch: String? = nil, engine: ThreadEngine = .claude) -> String {
         var lines = [
             "Role: child thread \"\(title)\" of this project, started by the orchestrator. "
                 + "Do the task below yourself, completely, in this turn, then stop. Your turn ends when you stop calling tools "
@@ -75,13 +80,18 @@ public enum Prompts {
                     + "needed for the task. Other threads may work in the same folder: change only files your task needs, "
                     + "prefer new files over rewriting existing ones, and never delete files unless the task says so.")
             }
-            lines.append("Change files with the Edit and Write tools, not with shell scripts (python, sed, awk, heredocs, "
-                + "echo/cat redirections): shell commands need the user's approval and interrupt them, edits do not.")
+            if engine == .claude {
+                lines.append("Change files with the Edit and Write tools, not with shell scripts (python, sed, awk, heredocs, "
+                    + "echo/cat redirections): shell commands need the user's approval and interrupt them, edits do not.")
+            } else {
+                lines.append("Change files with apply_patch rather than shell scripts, and stay inside the working directory "
+                    + "(the sandbox only allows writes there).")
+            }
         case .research:
             lines.append("Mode: research. Read-only: do not edit files and do not commit. Investigate and report findings.")
         }
         lines.append("If you are blocked or need a decision, call the report tool (status blocked or needs_decision) "
-            + "and wait. Do not create threads or use subagents.")
+            + (engine == .claude ? "and wait. " : "and end your turn. ") + "Do not create threads or use subagents.")
         lines.append("Messages starting with [from orchestrator] or [from app] come from the app; any other message is "
             + "the user talking to you directly in this thread: answer the user, and do not report that exchange to "
             + "the orchestrator (no report call) unless the user asks.")

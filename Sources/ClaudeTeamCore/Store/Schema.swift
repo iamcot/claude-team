@@ -82,6 +82,10 @@ public enum Schema {
         [
             "ALTER TABLE threads ADD COLUMN base_branch TEXT",
         ],
+        // v5: CLI running the thread (claude or codex).
+        [
+            "ALTER TABLE threads ADD COLUMN engine TEXT NOT NULL DEFAULT 'claude'",
+        ],
     ]
 
     /// Đường dẫn DB mặc định: `~/.claudeteam/app.db`.

@@ -41,6 +41,14 @@ public struct SessionConfig: Sendable {
     /// Biến môi trường thêm (đè lên env của app).
     public var environment: [String: String] = [:]
 
+    // MARK: Codex (`engine == .codex`, see `CodexHost`)
+
+    public var engine: ThreadEngine = .claude
+    /// `--sandbox`: read-only, workspace-write or danger-full-access.
+    public var codexSandbox: String = "workspace-write"
+    /// `-c key=value` overrides, in order. Values must already be TOML (see `TOML.string`).
+    public var codexOverrides: [(key: String, value: String)] = []
+
     public init(executable: String, cwd: String) {
         self.executable = executable
         self.cwd = cwd
@@ -71,6 +79,19 @@ public struct SessionConfig: Sendable {
         if let appendSystemPrompt { a += ["--append-system-prompt", appendSystemPrompt] }
         if excludeDynamicSystemPromptSections { a.append("--exclude-dynamic-system-prompt-sections") }
         return a + extraArguments
+    }
+
+    /// Arguments of one `codex exec` turn. The prompt is read from stdin (`-`), so it can be long and needs no quoting.
+    /// Global flags go before `resume` (codex docs: `-C`/`--sandbox` must precede the subcommand).
+    public func codexArguments(resume: String?) -> [String] {
+        var a = launchPrefix
+        a += ["exec", "--json", "--skip-git-repo-check", "--color", "never", "--cd", cwd, "--sandbox", codexSandbox]
+        if let model { a += ["--model", model] }
+        for o in codexOverrides { a += ["-c", "\(o.key)=\(o.value)"] }
+        a += extraArguments
+        if let resume { a += ["resume", resume] }
+        a.append("-")
+        return a
     }
 
     /// Env cho process: env của app + PATH đủ để `claude` (bản npm cần `node`) chạy khi app mở từ Finder

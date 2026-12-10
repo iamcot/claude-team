@@ -48,14 +48,17 @@ public struct ChatThread: Equatable, Identifiable {
     public var resolvedAt: Date?
     public var lastSummary: String?
     public var model: String?
+    /// CLI running the thread (claude or codex); fixed at spawn.
+    public var engine: ThreadEngine
 
     public init(id: String = UUID().uuidString, projectId: String, title: String,
                 mode: ThreadMode = .code, status: ThreadStatus = .queued,
                 sessionId: String? = nil, worktreePath: String? = nil, branch: String? = nil,
                 createdAt: Date = Date(), updatedAt: Date = Date(),
                 resolvedAt: Date? = nil, lastSummary: String? = nil, model: String? = nil,
-                baseBranch: String? = nil) {
+                baseBranch: String? = nil, engine: ThreadEngine = .claude) {
         self.id = id; self.projectId = projectId; self.title = title
+        self.engine = engine
         self.mode = mode; self.status = status; self.sessionId = sessionId
         self.worktreePath = worktreePath; self.branch = branch
         self.createdAt = createdAt; self.updatedAt = updatedAt

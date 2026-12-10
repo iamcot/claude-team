@@ -176,6 +176,7 @@ struct ThreadsTab: View {
                     Text(t.title).scaledFont(size: 13, weight: .medium).lineLimit(1)
                     HStack(spacing: 6) {
                         Text(t.mode == .code ? (t.branch ?? "work") : "research")
+                        if t.engine == .codex { Text("· codex") }
                         if let m = t.model { Text("· \(m)") }
                     }
                     .scaledFont(size: 10, design: .monospaced)

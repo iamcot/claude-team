@@ -21,6 +21,12 @@ enum ProjectPrefs {
         UserDefaults.standard.object(forKey: key(id, "autoApprove")) as? Bool ?? true
     }
     static func setAutoApprove(_ id: String, _ v: Bool) { UserDefaults.standard.set(v, forKey: key(id, "autoApprove")) }
+
+    /// Engine of new threads when the orchestrator does not pick one (Claude Code unless set to Codex).
+    static func threadEngine(_ id: String) -> ThreadEngine {
+        ThreadEngine.parse(UserDefaults.standard.string(forKey: key(id, "threadEngine"))) ?? .claude
+    }
+    static func setThreadEngine(_ id: String, _ v: ThreadEngine) { UserDefaults.standard.set(v.rawValue, forKey: key(id, "threadEngine")) }
 }
 
 /// Sheet: name, default model, thread limit, file-edit approvals, instructions, remove.
@@ -35,6 +41,7 @@ struct ProjectSettingsView: View {
     @State private var limit = 3
     @State private var askBeforeEdits = false
     @State private var autoApprove = true
+    @State private var engine = ThreadEngine.claude
     @State private var instructions = ""
     @State private var confirmRemove = false
 
@@ -57,6 +64,16 @@ struct ProjectSettingsView: View {
                     }
                 }
                 Section("Threads") {
+                    Picker("Run new threads with", selection: $engine) {
+                        ForEach(ThreadEngine.allCases, id: \.self) { e in Text(e.displayName).tag(e) }
+                    }
+                    Text(engine == .codex
+                         ? (AppModel.codexPath() == nil
+                            ? "Codex was not found on this Mac. Install it, or set its path in Settings ▸ General."
+                            : "Threads run on the Codex CLI unless the orchestrator picks Claude Code. Codex uses its own sandbox instead of approval cards: work threads may write only inside their folder, research threads are read-only.")
+                         : "The orchestrator can still start a thread on Codex when you ask it to.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(engine == .codex && AppModel.codexPath() == nil ? Color.red : Color.secondary)
                     Toggle("Own limit of threads running at once", isOn: $customLimit)
                     if customLimit {
                         Stepper("At most \(limit) running at once", value: $limit, in: 1...10)
@@ -114,6 +131,7 @@ struct ProjectSettingsView: View {
         limit = own ?? 3
         askBeforeEdits = ProjectPrefs.askBeforeEdits(project.id)
         autoApprove = ProjectPrefs.autoApprove(project.id)
+        engine = ProjectPrefs.threadEngine(project.id)
         instructions = memory.instructions
     }
 
@@ -123,6 +141,7 @@ struct ProjectSettingsView: View {
         ProjectPrefs.setMaxThreads(project.id, customLimit ? limit : nil)
         ProjectPrefs.setAskBeforeEdits(project.id, askBeforeEdits)
         ProjectPrefs.setAutoApprove(project.id, autoApprove)
+        ProjectPrefs.setThreadEngine(project.id, engine)
         app.refreshAutoApprove(projectId: project.id)
         if instructions.trimmingCharacters(in: .whitespacesAndNewlines) != memory.instructions {
             try? memory.setInstructions(instructions)

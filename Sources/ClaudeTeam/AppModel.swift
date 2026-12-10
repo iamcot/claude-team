@@ -119,6 +119,7 @@ final class AppModel: ObservableObject {
     private var keyMonitor: Any?
 
     static let claudePathKey = "claudeteam.claudePath"
+    static let codexPathKey = "claudeteam.codexPath"
     static let lastProjectKey = "claudeteam.lastProjectId"
     static let defaultModelKey = "claudeteam.defaultModel"
     static let maxThreadsKey = "claudeteam.maxThreads"
@@ -219,6 +220,12 @@ final class AppModel: ObservableObject {
 
     func locateClaude() {
         claudePath = ClaudeLocator.find(setting: UserDefaults.standard.string(forKey: Self.claudePathKey))
+    }
+
+    /// `codex` binary for Codex threads (setting, then the usual install places). Looked up at each spawn and turn,
+    /// so installing codex or changing the setting needs no restart.
+    nonisolated static func codexPath() -> String? {
+        CodexLocator.find(setting: UserDefaults.standard.string(forKey: codexPathKey))
     }
 
     /// `claudeteam-mcp` nằm cạnh file chạy của app (cùng thư mục build, hoặc Contents/MacOS trong .app).
@@ -391,9 +398,16 @@ final class AppModel: ObservableObject {
         s.onUsage = { [weak self] sample in self?.recordUsage(projectId: pid, threadId: tid, sample) }
 
         let m = ThreadManager(project: p, store: store, directory: directory) { thread, model in
-            SessionFactory.child(ctx, project: p, thread: thread, model: model,
-                                 askBeforeEdits: ProjectPrefs.askBeforeEdits(pid))
+            if thread.engine == .codex {
+                // Not found (uninstalled since the spawn): the launch fails with a "Could not start codex" notice.
+                return SessionFactory.codexChild(ctx, codexPath: AppModel.codexPath() ?? "codex (not found)",
+                                                 project: p, thread: thread, model: model)
+            }
+            return SessionFactory.child(ctx, project: p, thread: thread, model: model,
+                                        askBeforeEdits: ProjectPrefs.askBeforeEdits(pid))
         }
+        m.defaultEngine = { ProjectPrefs.threadEngine(pid) }
+        m.codexAvailable = { AppModel.codexPath() != nil }
         m.onReport = { [weak s] raw, attributes, body in
             s?.deliverReport(raw: raw, attributes: attributes, body: body)
         }
@@ -801,14 +815,21 @@ final class AppModel: ObservableObject {
         if let s = session, s.state.isRunning {
             let alert = NSAlert()
             alert.messageText = "“\(t.title)” is running in ClaudeTeam"
-            alert.informativeText = "Two claude processes on the same session would mix up its history. "
+            alert.informativeText = "Two \(t.engine.binaryName) processes on the same session would mix up its history. "
                 + "Stop it in the app and continue in Terminal?"
             alert.addButton(withTitle: "Stop and Open in Terminal")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             s.stop()
         }
-        let cmd = ExternalTools.resumeCommand(cwd: t.worktreePath ?? m.project.folder, claudePath: claude, sessionId: sid)
+        let cwd = t.worktreePath ?? m.project.folder
+        let cmd: String
+        if t.engine == .codex {
+            guard let codex = AppModel.codexPath() else { return }
+            cmd = ExternalTools.codexResumeCommand(cwd: cwd, codexPath: codex, sessionId: sid)
+        } else {
+            cmd = ExternalTools.resumeCommand(cwd: cwd, claudePath: claude, sessionId: sid)
+        }
         var err: NSDictionary?
         NSAppleScript(source: ExternalTools.terminalScript(command: cmd))?.executeAndReturnError(&err)
         if let err {

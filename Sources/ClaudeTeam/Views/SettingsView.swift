@@ -22,6 +22,7 @@ struct SettingsView: View {
 struct GeneralSettings: View {
     @ObservedObject var app: AppModel
     @AppStorage(AppModel.claudePathKey) private var claudePathSetting = ""
+    @AppStorage(AppModel.codexPathKey) private var codexPathSetting = ""
     @AppStorage(AppModel.defaultModelKey) private var defaultModel = ModelChoice.defaultAlias
     @AppStorage(AppModel.maxThreadsKey) private var maxThreads = 3
     @AppStorage(AppModel.idleMinutesKey) private var idleMinutes = 30
@@ -48,6 +49,20 @@ struct GeneralSettings: View {
                     Button("Choose…") { app.chooseClaudeBinary() }
                     Button("Detect Again") { app.setClaudePath(claudePathSetting) }
                 }
+            }
+            Section("Codex (optional)") {
+                let found = AppModel.codexPath()
+                LabeledContent("Found at") {
+                    Text(found ?? "not found")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                TextField("Custom path", text: $codexPathSetting, prompt: Text("empty = detect automatically"))
+                Text("Threads can run on the OpenAI Codex CLI instead of Claude Code: pick it per project in Project Settings, or ask the orchestrator for a Codex thread. Codex uses its own sign-in and config (~/.codex).")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
             }
             Section("New projects") {
                 Picker("Default model", selection: $defaultModel) {
