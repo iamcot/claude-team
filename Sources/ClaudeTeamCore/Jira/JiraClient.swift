@@ -26,6 +26,8 @@ public actor JiraClient {
     /// Input-schema properties per tool (read once per sign-in).
     private var schemas: [String: [String: JSONValue]]?
     private var avatarCache: [URL: Data] = [:]
+    /// One log line per kind of try (with/without token), to see why avatars do not load.
+    private var avatarLogged: Set<Bool> = []
 
     public init(serverURL: URL = JiraClient.configuredServer(), file: OAuthStateFile = OAuthStateFile(),
                 session: URLSession = .shared) {
@@ -258,9 +260,19 @@ public actor JiraClient {
         for token in tries {
             var req = URLRequest(url: url, timeoutInterval: 15)
             if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            guard let (data, resp) = try? await mcp.session.data(for: req), let http = resp as? HTTPURLResponse,
-                  http.statusCode == 200,
-                  (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().hasPrefix("image/") else { continue }
+            let got: (Data, URLResponse)
+            do { got = try await mcp.session.data(for: req) } catch {
+                DiagLog.shared.log("jira avatar: \(token == nil ? "no token" : "token"): \(error.localizedDescription)")
+                continue
+            }
+            let (data, resp) = got
+            guard let http = resp as? HTTPURLResponse else { continue }
+            let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            if !avatarLogged.contains(token == nil) {
+                avatarLogged.insert(token == nil)
+                DiagLog.shared.log("jira avatar: \(token == nil ? "no token" : "token"): HTTP \(http.statusCode) \(type) \(data.count) bytes, final \(http.url?.host ?? "")\(http.url?.path ?? "")")
+            }
+            guard http.statusCode == 200, type.hasPrefix("image/") else { continue }
             avatarCache[url] = data
             return data
         }
