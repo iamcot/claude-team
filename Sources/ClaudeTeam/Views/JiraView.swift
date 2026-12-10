@@ -144,43 +144,10 @@ struct MyIssuesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(store.filters) { f in
-                        Button { store.filterId = f.id } label: {
-                            if f.id == store.currentFilter.id { Label(f.name, systemImage: "checkmark") } else { Text(f.name) }
-                        }
-                    }
-                    Divider()
-                    Button("Manage Filters…") { managing = true }
-                } label: {
-                    Text(store.currentFilter.name).scaledFont(size: 12, weight: .semibold)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(store.currentFilter.jql)
-                if !store.issues.isEmpty { Text(countText).scaledFont(size: 11).foregroundStyle(.secondary) }
-                Spacer()
-                pickMenu("Status", values: values(\.status), picked: $store.pickedStatus)
-                pickMenu("Type", values: values(\.type), picked: $store.pickedType)
-                pickMenu("Priority", values: values(\.priority), picked: $store.pickedPriority)
-                pickMenu("Project", values: Array(Set(store.issues.map(\.project))).sorted(), picked: $store.pickedProject)
-                Menu {
-                    Picker("Sort by", selection: $store.sort) {
-                        ForEach(JiraSort.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    Picker("Group by", selection: $store.grouping) {
-                        ForEach(JiraGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Sort and group")
+            // A narrow panel scrolls the bar instead of growing past the column.
+            ViewThatFits(in: .horizontal) {
+                filterBar
+                ScrollView(.horizontal, showsIndicators: false) { filterBar }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -188,6 +155,47 @@ struct MyIssuesView: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .sheet(isPresented: $managing) { JiraFilterManager(store: store) }
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(store.filters) { f in
+                    Button { store.filterId = f.id } label: {
+                        if f.id == store.currentFilter.id { Label(f.name, systemImage: "checkmark") } else { Text(f.name) }
+                    }
+                }
+                Divider()
+                Button("Manage Filters…") { managing = true }
+            } label: {
+                Text(store.currentFilter.name).scaledFont(size: 12, weight: .semibold)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(store.currentFilter.jql)
+            if !store.issues.isEmpty { Text(countText).scaledFont(size: 11).foregroundStyle(.secondary) }
+            Spacer()
+            pickMenu("Status", values: values(\.status), picked: $store.pickedStatus)
+            pickMenu("Type", values: values(\.type), picked: $store.pickedType)
+            pickMenu("Priority", values: values(\.priority), picked: $store.pickedPriority)
+            pickMenu("Project", values: Array(Set(store.issues.map(\.project))).sorted(), picked: $store.pickedProject)
+            Menu {
+                Picker("Sort by", selection: $store.sort) {
+                    ForEach(JiraSort.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Picker("Group by", selection: $store.grouping) {
+                    ForEach(JiraGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Sort and group")
+        }
     }
 
     private func values(_ path: KeyPath<JiraIssue, String?>) -> [String] {
@@ -560,92 +568,119 @@ struct SprintBoardView: View {
 
     // Header: board, sprint, dates, progress, filters
 
-    /// Left: sprint, dates, progress, goal. Middle: burndown. Right: pages and filters.
+    /// Wide: sprint | burndown | pages and filters. Narrower panels drop the burndown, then stack the rows,
+    /// so the header never pushes the panel (and its window buttons) wider than the column.
     private func header(_ board: JiraBoard) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    if store.sprints.count > 1 {
-                        Menu {
-                            ForEach(store.sprints) { s in Button(s.name) { store.chooseSprint(s) } }
-                        } label: {
-                            Text(store.sprint?.name ?? "Sprint").scaledFont(size: 12, weight: .semibold)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                    } else {
-                        Text(store.sprint?.name ?? "No active sprint").scaledFont(size: 12, weight: .semibold)
-                    }
-                    if let s = store.sprint { Text(dates(s)).scaledFont(size: 10).foregroundStyle(.secondary) }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                sprintInfo.frame(width: 300, alignment: .leading)
+                if let s = store.sprint, let start = s.start, let end = s.end, !store.sprintIssues.isEmpty {
+                    BurndownChart(issues: store.sprintIssues, start: start, end: end, byPoints: store.byPoints)
+                        .frame(width: 320, height: 85)
                 }
-                if !store.sprintIssues.isEmpty {
-                    let pts = store.byPoints
-                    let total = store.sprintIssues.reduce(0) { $0 + JiraBurndown.weight($1, points: pts) }
-                    let done = store.sprintIssues.filter { JiraSprintHealth.category($0) == 2 }
-                        .reduce(0) { $0 + JiraBurndown.weight($1, points: pts) }
-                    HStack(spacing: 8) {
-                        ProgressView(value: done, total: max(total, 1))
-                            .frame(maxWidth: 200)
-                        Text("\(fmt(done)) of \(fmt(total)) \(pts ? "points" : "issues") done")
-                            .scaledFont(size: 10).foregroundStyle(.secondary)
-                    }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 6) {
+                    pagePicker
+                    controls(board)
                 }
-                if let g = store.sprint?.goal { SprintGoal(text: g) }
             }
-            .frame(minWidth: 220, maxWidth: 340, alignment: .leading)
-            if let s = store.sprint, let start = s.start, let end = s.end, !store.sprintIssues.isEmpty {
-                BurndownChart(issues: store.sprintIssues, start: start, end: end, byPoints: store.byPoints)
-                    .frame(minWidth: 200, maxWidth: 420, minHeight: 80, maxHeight: 90)
-            }
-            Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 6) {
-                Picker("", selection: $page) {
-                    Text("Board").tag(Page.board)
-                    Text(healthTitle).tag(Page.health)
-                    Text(changesTitle).tag(Page.changes)
+                HStack(alignment: .top, spacing: 12) {
+                    sprintInfo.frame(width: 260, alignment: .leading)
+                    Spacer(minLength: 0)
+                    pagePicker
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .controlSize(.small)
-                HStack(spacing: 10) {
-                    Menu {
-                        Button("Everyone") { person = nil }
-                        if store.myName != nil { Button("Only Mine") { person = "" } }
-                        Divider()
-                        ForEach(people, id: \.self) { p in Button(p) { person = p } }
-                    } label: {
-                        Label(personLabel, systemImage: "person.crop.circle").scaledFont(size: 11)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    Button { askingSprint = true } label: {
-                        Label("Ask Claude", systemImage: "sparkles").scaledFont(size: 11).lineLimit(1).fixedSize()
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .help("Ask the orchestrator about this sprint (the board's data is sent with the question)")
-                    .popover(isPresented: $askingSprint) { SprintAskView(store: store) { askingSprint = false } }
-                    Button { editingFilter = true } label: {
-                        Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
-                            .scaledFont(size: 11).lineLimit(1).fixedSize()
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(store.boardJQL.isEmpty ? Color.secondary : Color.accentColor)
-                    .help(store.boardJQL.isEmpty ? "Show only part of the board (JQL), e.g. your component" : store.boardJQL)
-                    .popover(isPresented: $editingFilter) { BoardFilterEditor(store: store) }
-                    Button("Change Board") { store.changeBoard() }
-                        .buttonStyle(.plain)
-                        .scaledFont(size: 11)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .foregroundStyle(.secondary)
-                        .help("Board: \(board.name)")
-                }
+                controls(board)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                sprintInfo.frame(maxWidth: .infinity, alignment: .leading)
+                pagePicker
+                ScrollView(.horizontal, showsIndicators: false) { controls(board) }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private var sprintInfo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if store.sprints.count > 1 {
+                    Menu {
+                        ForEach(store.sprints) { s in Button(s.name) { store.chooseSprint(s) } }
+                    } label: {
+                        Text(store.sprint?.name ?? "Sprint").scaledFont(size: 12, weight: .semibold)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                } else {
+                    Text(store.sprint?.name ?? "No active sprint").scaledFont(size: 12, weight: .semibold)
+                }
+                if let s = store.sprint { Text(dates(s)).scaledFont(size: 10).foregroundStyle(.secondary) }
+            }
+            if !store.sprintIssues.isEmpty {
+                let pts = store.byPoints
+                let total = store.sprintIssues.reduce(0) { $0 + JiraBurndown.weight($1, points: pts) }
+                let done = store.sprintIssues.filter { JiraSprintHealth.category($0) == 2 }
+                    .reduce(0) { $0 + JiraBurndown.weight($1, points: pts) }
+                HStack(spacing: 8) {
+                    ProgressView(value: done, total: max(total, 1))
+                        .frame(maxWidth: 200)
+                    Text("\(fmt(done)) of \(fmt(total)) \(pts ? "points" : "issues") done")
+                        .scaledFont(size: 10).foregroundStyle(.secondary)
+                }
+            }
+            if let g = store.sprint?.goal { SprintGoal(text: g) }
+        }
+    }
+
+    private var pagePicker: some View {
+        Picker("", selection: $page) {
+            Text("Board").tag(Page.board)
+            Text(healthTitle).tag(Page.health)
+            Text(changesTitle).tag(Page.changes)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .controlSize(.small)
+    }
+
+    private func controls(_ board: JiraBoard) -> some View {
+        HStack(spacing: 10) {
+            Menu {
+                Button("Everyone") { person = nil }
+                if store.myName != nil { Button("Only Mine") { person = "" } }
+                Divider()
+                ForEach(people, id: \.self) { p in Button(p) { person = p } }
+            } label: {
+                Label(personLabel, systemImage: "person.crop.circle").scaledFont(size: 11)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            Button { askingSprint = true } label: {
+                Label("Ask Claude", systemImage: "sparkles").scaledFont(size: 11).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+            .help("Ask the orchestrator about this sprint (the board's data is sent with the question)")
+            .popover(isPresented: $askingSprint) { SprintAskView(store: store) { askingSprint = false } }
+            Button { editingFilter = true } label: {
+                Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
+                    .scaledFont(size: 11).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(store.boardJQL.isEmpty ? Color.secondary : Color.accentColor)
+            .help(store.boardJQL.isEmpty ? "Show only part of the board (JQL), e.g. your component" : store.boardJQL)
+            .popover(isPresented: $editingFilter) { BoardFilterEditor(store: store) }
+            Button("Change Board") { store.changeBoard() }
+                .buttonStyle(.plain)
+                .scaledFont(size: 11)
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(.secondary)
+                .help("Board: \(board.name)")
+        }
     }
 
     private var healthTitle: String {
