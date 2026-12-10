@@ -213,4 +213,19 @@ final class JiraTests: XCTestCase {
         XCTAssertTrue(ctx.contains("- A-1 | Open | Me | - | - | Fix it"))
         XCTAssertTrue(ctx.contains("0 of 1 issues done"))
     }
+
+    func testThreadToolsReadAndWriteSplit() {
+        XCTAssertTrue(JiraClient.isReadTool("jira_search"))
+        XCTAssertTrue(JiraClient.isReadTool("jira_get_issue", annotations: ["readOnlyHint": true]))
+        XCTAssertTrue(JiraClient.isReadTool("jira_batch_get_changelogs"))
+        XCTAssertFalse(JiraClient.isReadTool("jira_create_issue"))
+        XCTAssertFalse(JiraClient.isReadTool("jira_get_issue", annotations: ["readOnlyHint": false]))
+        XCTAssertTrue(JiraClient.isWriteTool("jira_create_issue"))
+        XCTAssertTrue(JiraClient.isWriteTool("jira_add_comment"))
+        XCTAssertFalse(JiraClient.isWriteTool("jira_delete_issue"))
+        XCTAssertFalse(JiraClient.isWriteTool("jira_search"))
+        XCTAssertFalse(JiraClient.isWriteTool("jira_download_attachments"))
+        XCTAssertTrue(ClaudeTeamTools.names.contains("jira_read"))
+        XCTAssertTrue(ClaudeTeamTools.names.contains("jira_write"))
+    }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// Messages the Jira tab sends to the orchestrator (in English, like every prompt of the app). They carry the
 /// data the app already has, so Claude does not need to look it up, and say that Jira must not be changed.
 public enum JiraPrompts {
-    static let readOnlyNote = "Do not change anything in Jira (no transitions, comments, edits or links) unless I ask for it explicitly."
+    static let readOnlyNote = "Do not change anything in Jira (no transitions, comments, edits or links) unless I ask for it explicitly; when I do, use the jira_write tool."
 
     /// Issue keys in a text (`SDFENG-6167`), for linking threads to issues by their title.
     public static func issueKeys(in text: String) -> [String] {
@@ -49,7 +49,7 @@ public enum JiraPrompts {
         """
         Please start a thread to work on this Jira issue. Begin the thread's title with the issue key \(i.key) so the \
         app can link the thread to the issue. Give the thread the details below. The thread can read more with the \
-        Jira MCP tools if they are available. \(readOnlyNote)
+        app's jira_read tool if needed. \(readOnlyNote)
 
         \(issueContext(i, detail: detail))
         """
@@ -59,7 +59,7 @@ public enum JiraPrompts {
         """
         \(question)
 
-        Answer from the Jira issue below (read more with the Jira MCP tools if needed). \(readOnlyNote)
+        Answer from the Jira issue below (read more with the app's jira_read tool if needed). \(readOnlyNote)
 
         \(issueContext(i, detail: detail))
         """
@@ -115,7 +115,7 @@ public enum JiraPrompts {
         """
         \(question)
 
-        Answer from the sprint data below, which the ClaudeTeam app read from Jira just now (use the Jira MCP tools \
+        Answer from the sprint data below, which the ClaudeTeam app read from Jira just now (use the app's jira_read tool \
         only if you need more). \(readOnlyNote)
 
         \(context)

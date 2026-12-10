@@ -163,7 +163,9 @@ final class AppModel: ObservableObject {
                 return AutoApprove.allows(toolName: toolName, input: input, folder: folder)
             })
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
-            await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
+            if method == "jira_read" { return await AppModel.jiraRead(params) }
+            if method == "jira_write" { return await AppModel.jiraWrite(params) }
+            return await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
         })
         AppModel.current = self
 
@@ -1006,6 +1008,45 @@ final class AppModel: ObservableObject {
         }
         if let r = rt.memory.handle(method: method, params: params) { return r }
         return rt.threads.handle(method: method, params: params, caller: threadId)
+    }
+
+    /// `jira_read` from any session: one read tool of the Jira MCP server, called with the Jira tab's sign-in.
+    /// `JiraClient` refuses every tool that is not a read.
+    nonisolated static func jiraRead(_ params: JSONValue) async -> Result<JSONValue, AppSocketError> {
+        guard let client = await MainActor.run(body: { AppModel.current?.jira.client }) else {
+            return .failure(AppSocketError("The ClaudeTeam app is not ready."))
+        }
+        guard await client.hasToken else {
+            return .failure(AppSocketError("Jira is not signed in. Ask the user to sign in from the Jira tab of the ClaudeTeam app."))
+        }
+        let tool = (params["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+        do {
+            if tool.isEmpty || tool == "list" { return .success(.string(try await client.readTools().compactString())) }
+            var text = try await client.callReadTool(tool, arguments: params["arguments"] ?? .object([:]))
+            let cap = 60_000
+            if text.count > cap { text = String(text.prefix(cap)) + "\n[cut at \(cap) characters: ask for fewer fields or a smaller limit]" }
+            return .success(.string(text))
+        } catch {
+            return .failure(AppSocketError(error.localizedDescription))
+        }
+    }
+
+    /// `jira_write`: runs right away, no card (user decision 2026-12-10: cards are too much). `JiraClient`
+    /// refuses reads and deletes here.
+    nonisolated static func jiraWrite(_ params: JSONValue) async -> Result<JSONValue, AppSocketError> {
+        guard let client = await MainActor.run(body: { AppModel.current?.jira.client }) else {
+            return .failure(AppSocketError("The ClaudeTeam app is not ready."))
+        }
+        guard await client.hasToken else {
+            return .failure(AppSocketError("Jira is not signed in. Ask the user to sign in from the Jira tab of the ClaudeTeam app."))
+        }
+        let tool = (params["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+        do {
+            if tool.isEmpty || tool == "list" { return .success(.string(try await client.writeTools().compactString())) }
+            return .success(.string(try await client.callWriteTool(tool, arguments: params["arguments"] ?? .object([:]))))
+        } catch {
+            return .failure(AppSocketError(error.localizedDescription))
+        }
     }
 
     func openThread(_ id: String) {

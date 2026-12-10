@@ -3,17 +3,22 @@ import Foundation
 public enum JiraError: Error, LocalizedError, Equatable {
     case notSignedIn
     case noTool(String)
+    case notReadTool(String)
+    case notWriteTool(String)
 
     public var errorDescription: String? {
         switch self {
         case .notSignedIn: return "Sign in to Jira to see your issues."
         case .noTool(let t): return "The Jira server has no \(t) tool."
+        case .notReadTool(let t): return "\(t) is not a read tool: call it with jira_write."
+        case .notWriteTool(let t): return "\(t) cannot be called with jira_write (reads go through jira_read; deletes are done by the user in Jira)."
         }
     }
 }
 
 /// The company Jira MCP server, used read-only: sign in (OAuth + DCR + PKCE, loopback redirect),
-/// keep and refresh the token, search issues with `jira_search`. Write tools are never called.
+/// keep and refresh the token, search issues with `jira_search`. The tab only reads; threads may write through
+/// `jira_write` (no deletes).
 public actor JiraClient {
     public static let defaultServer = URL(string: "https://mcp.jira.tools.sap/mcp")!
     public static let serverKey = "claudeteam.jiraServerURL"
@@ -25,6 +30,8 @@ public actor JiraClient {
     private var state: OAuthState?
     /// Input-schema properties per tool (read once per sign-in).
     private var schemas: [String: [String: JSONValue]]?
+    /// The server's tool definitions (name, description, inputSchema, annotations), read with `schemas`.
+    private var toolDefs: [JSONValue] = []
     private var avatarCache: [URL: Data] = [:]
     private var avatarLogged = false
 
@@ -310,6 +317,85 @@ public actor JiraClient {
         return out
     }
 
+    // MARK: Read tools for threads (jira_read)
+
+    /// A tool threads may call through the app: its name must read as a read (jira_get_…, jira_search…,
+    /// jira_batch_get_…) and the server must not mark it as writing. Everything else is refused, whatever it is called.
+    public static func isReadTool(_ name: String, annotations: JSONValue? = nil) -> Bool {
+        let n = name.lowercased()
+        guard ["jira_get_", "jira_search", "jira_batch_get_"].contains(where: { n.hasPrefix($0) }) else { return false }
+        if annotations?["readOnlyHint"]?.boolValue == false { return false }
+        if annotations?["destructiveHint"]?.boolValue == true { return false }
+        return true
+    }
+
+    /// The server's read tools: name, description and argument schema, for a thread that asks what it can call.
+    public func readTools() async throws -> JSONValue {
+        try await withToken { (token: String) -> JSONValue in
+            _ = try await toolSchemas(token: token)
+            let tools = toolDefs.compactMap { t -> JSONValue? in
+                guard let name = t["name"]?.stringValue, Self.isReadTool(name, annotations: t["annotations"]) else { return nil }
+                var o: [String: JSONValue] = ["name": .string(name)]
+                if let d = t["description"]?.stringValue { o["description"] = .string(String(d.prefix(600))) }
+                if let props = t["inputSchema"]?["properties"] { o["arguments"] = props }
+                if let req = t["inputSchema"]?["required"] { o["required"] = req }
+                return .object(o)
+            }
+            return .array(tools)
+        }
+    }
+
+    /// A tool `jira_write` may call: any tool of the server that is not a
+    /// read, except deletes (`jira_delete_issue`…), which the user does in Jira.
+    public static func isWriteTool(_ name: String, annotations: JSONValue? = nil) -> Bool {
+        let n = name.lowercased()
+        return n.hasPrefix("jira_") && !isReadTool(name, annotations: annotations) && !n.contains("delete")
+            && !n.hasPrefix("jira_download")
+    }
+
+    /// The write tools `jira_write` accepts, with their arguments (names only, no call).
+    public func writeTools() async throws -> JSONValue {
+        try await withToken { (token: String) -> JSONValue in
+            _ = try await toolSchemas(token: token)
+            return .array(toolDefs.compactMap { t -> JSONValue? in
+                guard let name = t["name"]?.stringValue, Self.isWriteTool(name, annotations: t["annotations"]) else { return nil }
+                var o: [String: JSONValue] = ["name": .string(name)]
+                if let d = t["description"]?.stringValue { o["description"] = .string(String(d.prefix(600))) }
+                if let props = t["inputSchema"]?["properties"] { o["arguments"] = props }
+                if let req = t["inputSchema"]?["required"] { o["required"] = req }
+                return .object(o)
+            })
+        }
+    }
+
+    /// Calls one read tool for a thread and returns its text. Numbers are clamped to the schema (limit ≤ 50).
+    public func callReadTool(_ tool: String, arguments: JSONValue) async throws -> String {
+        try await callTool(tool, arguments: arguments, write: false)
+    }
+
+    /// Calls one write tool (`jira_write`, only when the user asked for the change).
+    public func callWriteTool(_ tool: String, arguments: JSONValue) async throws -> String {
+        try await callTool(tool, arguments: arguments, write: true)
+    }
+
+    private func callTool(_ tool: String, arguments: JSONValue, write: Bool) async throws -> String {
+        try await withToken { (token: String) -> String in
+            let schemas = try await toolSchemas(token: token)
+            let def = toolDefs.first { $0["name"]?.stringValue == tool }
+            let ok = write ? Self.isWriteTool(tool, annotations: def?["annotations"])
+                           : Self.isReadTool(tool, annotations: def?["annotations"])
+            guard ok else { throw write ? JiraError.notWriteTool(tool) : JiraError.notReadTool(tool) }
+            guard let props = schemas[tool] else { throw JiraError.noTool(tool) }
+            var out: [String: JSONValue] = [:]
+            for (k, v) in arguments.objectValue ?? [:] {
+                out[k] = Self.clamp(Self.coerce(v, to: Self.type(of: props[k])), to: props[k])
+            }
+            let result = try await mcp.callTool(tool, arguments: .object(out), token: token)
+            if let t = MCPHTTPClient.text(of: result) { return t }
+            return MCPHTTPClient.json(of: result)?.compactString() ?? result.compactString()
+        }
+    }
+
     /// Calls a tool with arguments named as its input schema names them: each entry gives candidate names
     /// (the first one the schema has wins; `required` ones fall back to the first candidate) and a value,
     /// turned into a number or a string to match the schema's type.
@@ -362,6 +448,7 @@ public actor JiraClient {
             guard let name = t["name"]?.stringValue else { continue }
             out[name] = t["inputSchema"]?["properties"]?.objectValue ?? [:]
         }
+        toolDefs = list["tools"]?.arrayValue ?? []
         schemas = out
         return out
     }
