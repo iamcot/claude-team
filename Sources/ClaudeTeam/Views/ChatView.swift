@@ -8,19 +8,29 @@ struct ChatView: View {
     var onOpenThread: ((String) -> Void)? = nil
     @State private var draft = ""
     @State private var attachments: [URL] = []
+    @State private var shown = ChatView.page
+    private static let page = 150
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
+                    // Plain VStack, not LazyVStack: lazy rows with wrapped text get estimated heights, and when the
+                    // pane width changes (thread pane opens/closes) or the chat switches, the estimate leaves a
+                    // blank area until the user scrolls. Long chats only render the last `shown` items.
+                    VStack(alignment: .leading, spacing: 16) {
+                        if session.items.count > shown {
+                            Button("Show earlier messages (\(session.items.count - shown) more)") { shown += Self.page }
+                                .buttonStyle(.link)
+                                .frame(maxWidth: .infinity)
+                        }
                         if session.items.isEmpty {
                             Text("Start with a question or a task for this project.")
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
-                        ForEach(session.items) { item in
+                        ForEach(session.items.suffix(shown)) { item in
                             MessageRow(item: item, onDecide: onDecide, onOpenThread: onOpenThread)
                                 .id(item.id)
                         }
@@ -31,8 +41,7 @@ struct ChatView: View {
                     .frame(maxWidth: 860)
                     .frame(maxWidth: .infinity)
                 }
-                // Start at the bottom without a scrollTo before layout (a LazyVStack scrolled before its rows
-                // are measured showed a blank area until the user scrolled).
+                // Start at the bottom without waiting for a scrollTo after layout.
                 .defaultScrollAnchor(.bottom)
                 // A new ScrollView per thread: the old offset never carries over to a shorter chat.
                 .id(ObjectIdentifier(session))
@@ -40,6 +49,10 @@ struct ChatView: View {
                     DispatchQueue.main.async { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
                 }
                 .onAppear {
+                    DispatchQueue.main.async { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                }
+                .onChange(of: ObjectIdentifier(session)) { _, _ in
+                    shown = Self.page
                     DispatchQueue.main.async { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
                 }
             }

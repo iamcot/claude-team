@@ -125,3 +125,4 @@
 
 - ChatView dùng `.defaultScrollAnchor(.bottom)` và `.id(session)` cho ScrollView: mỗi thread một ScrollView mới, không mang offset cũ sang chat ngắn hơn; `scrollTo` đẩy sang vòng main sau khi layout. Trước đây LazyVStack bị cuộn trước khi đo hàng nên hiện vùng trắng tới khi người dùng kéo.
 - `reloadProjects` nạp rule và "Run commands without asking" cho mọi project, không chỉ project đang mở, để thread của project chạy nền cũng được tự cho phép.
+- (2026-12-10) Vẫn trắng ở khung orchestrator khi mở/đóng khung thread (đổi bề rộng): bỏ LazyVStack, dùng VStack thường. Chat dài chỉ vẽ 150 mục cuối, có nút "Show earlier messages". Bài học: LazyVStack + chữ xuống dòng + đổi bề rộng ScrollView trên macOS dễ để lại vùng trắng.
