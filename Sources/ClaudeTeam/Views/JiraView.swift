@@ -972,12 +972,20 @@ struct JiraRichText: View {
     let html: String?
     let text: String
     @State private var rendered: AttributedString?
+    @State private var height: CGFloat = 40
 
     var body: some View {
-        Text(rendered ?? AttributedString(text))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .task(id: (html ?? "") + text) { rendered = render() }
+        if (html ?? "").isEmpty, JiraMarkdownView.markedJS != nil {
+            // Markdown from the server: rendered as GFM (tables, lists) in a small web view.
+            JiraMarkdownView(markdown: text, height: $height)
+                .frame(height: height)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(rendered ?? AttributedString(text))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .task(id: (html ?? "") + text) { rendered = render() }
+        }
     }
 
     private func render() -> AttributedString? {

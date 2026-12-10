@@ -193,4 +193,12 @@ final class JiraTests: XCTestCase {
         XCTAssertEqual(byPts.map(\.remaining), [10, 5, 3, 3])
         XCTAssertEqual(JiraIssueParser.number(in: JSONValue.parse(#"{"customfield_1": {"value": 5.0, "name": "Story Points"}}"#), field: "customfield_1"), 5)
     }
+
+    func testCleanJiraMarkdown() {
+        XCTAssertEqual(JiraMarkdown.clean(#"\*\*Background:\*\*"#), "**Background:**")
+        XCTAssertEqual(JiraMarkdown.clean(#"{\*\*}DPP Docs{\*\*}:"#), "**DPP Docs**:")
+        XCTAssertEqual(JiraMarkdown.clean(#"\* value help"#), "- value help")
+        XCTAssertEqual(JiraMarkdown.clean(#"\*\*\*\* configure"#), "  - configure")
+        XCTAssertEqual(JiraMarkdown.clean("|Performance| ** | ** |"), "|Performance|  |  |")
+    }
 }
