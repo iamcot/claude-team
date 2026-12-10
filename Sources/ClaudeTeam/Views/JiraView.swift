@@ -49,6 +49,12 @@ struct JiraPanel: View {
                 .foregroundStyle(.secondary)
                 .help("Reload")
             Menu {
+                if store.webSignedIn {
+                    Button("Sign Out of Jira Web (avatars)") { store.signOutWeb() }
+                } else {
+                    Button("Sign In to Jira Web to Show Avatars…") { store.signInWeb() }
+                }
+                Divider()
                 Button("Sign Out of Jira") { store.signOut() }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -923,6 +929,7 @@ struct JiraAvatar: View {
     var highlight = false
     var size: CGFloat = 20
     @State private var image: NSImage?
+    @State private var reload = 0
 
     var body: some View {
         Group {
@@ -940,10 +947,11 @@ struct JiraAvatar: View {
         .clipShape(Circle())
         .overlay(Circle().stroke(highlight ? Color.accentColor : Color.clear, lineWidth: 2))
         .help(name)
-        .task(id: url) {
-            guard let url, image == nil else { return }
-            if let d = await client.avatar(url), let img = NSImage(data: d) { image = img }
+        .task(id: "\(url?.absoluteString ?? "")#\(reload)") {
+            guard let url else { return }
+            image = await client.avatar(url).flatMap { NSImage(data: $0) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .jiraWebSession)) { _ in reload += 1 }
     }
 
     /// "Bui, An" → "AB" (Jira writes "Last, First"); "An Bui" → "AB".

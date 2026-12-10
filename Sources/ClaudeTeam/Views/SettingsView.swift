@@ -275,6 +275,15 @@ struct JiraSettings: View {
                     .scaledFont(size: 10).foregroundStyle(.secondary)
                 LabeledContent("Signed in") { Text(store.signedIn ? "Yes" : "No").foregroundStyle(.secondary) }
                 if store.signedIn { Button("Sign Out of Jira") { store.signOut() } }
+                LabeledContent("Jira web (avatars)") {
+                    if store.webSignedIn {
+                        Button("Sign Out") { store.signOutWeb() }
+                    } else {
+                        Button("Sign In…") { store.signInWeb() }
+                    }
+                }
+                Text("Avatars come from Jira's web site, which needs its own SSO sign-in. Issues still come from the MCP server.")
+                    .scaledFont(size: 10).foregroundStyle(.secondary)
             }
             Section("Sprint board") {
                 TextField("Team filter (JQL)", text: $teamFilter, prompt: Text("component in (SDF_Team_VN)"))

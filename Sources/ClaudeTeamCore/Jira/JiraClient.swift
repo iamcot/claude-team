@@ -26,8 +26,7 @@ public actor JiraClient {
     /// Input-schema properties per tool (read once per sign-in).
     private var schemas: [String: [String: JSONValue]]?
     private var avatarCache: [URL: Data] = [:]
-    /// One log line per kind of try (with/without token), to see why avatars do not load.
-    private var avatarLogged: Set<Bool> = []
+    private var avatarLogged = false
 
     public init(serverURL: URL = JiraClient.configuredServer(), file: OAuthStateFile = OAuthStateFile(),
                 session: URLSession = .shared) {
@@ -251,33 +250,25 @@ public actor JiraClient {
         return d
     }
 
-    /// An avatar image from Jira's web site. Jira may need the sign-in: the token is sent only to Jira's own
-    /// host (the MCP host without `mcp.`), then the request is retried without it. Nil when it is not an image.
+    /// An avatar image from Jira's web site. Jira answers its anonymous "?" picture unless the request carries
+    /// the Jira web session (cookies from "Sign in to Jira web", the MCP token is not accepted there), so
+    /// without a session nothing is fetched and the caller shows initials.
     public func avatar(_ url: URL) async -> Data? {
         if let d = avatarCache[url] { return d }
-        var tries: [String?] = [nil]
-        if url.host == webBase?.host, let t = try? await validToken() { tries.insert(t, at: 0) }
-        for token in tries {
-            var req = URLRequest(url: url, timeoutInterval: 15)
-            if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            let got: (Data, URLResponse)
-            do { got = try await mcp.session.data(for: req) } catch {
-                DiagLog.shared.log("jira avatar: \(token == nil ? "no token" : "token"): \(error.localizedDescription)")
-                continue
-            }
-            let (data, resp) = got
-            guard let http = resp as? HTTPURLResponse else { continue }
-            let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-            if !avatarLogged.contains(token == nil) {
-                avatarLogged.insert(token == nil)
-                DiagLog.shared.log("jira avatar: \(token == nil ? "no token" : "token"): HTTP \(http.statusCode) \(type) \(data.count) bytes, final \(http.url?.host ?? "")\(http.url?.path ?? "")")
-            }
-            guard http.statusCode == 200, type.hasPrefix("image/") else { continue }
-            avatarCache[url] = data
-            return data
+        guard JiraWebSession.hasSession(for: url) else { return nil }
+        let req = URLRequest(url: url, timeoutInterval: 15)
+        guard let (data, resp) = try? await mcp.session.data(for: req), let http = resp as? HTTPURLResponse else { return nil }
+        let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if !avatarLogged {
+            avatarLogged = true
+            DiagLog.shared.log("jira avatar: HTTP \(http.statusCode) \(type) \(data.count) bytes, final \(http.url?.host ?? "")\(http.url?.path ?? "")")
         }
-        return nil
+        guard http.statusCode == 200, type.hasPrefix("image/") else { return nil }
+        avatarCache[url] = data
+        return data
     }
+
+    public func clearAvatarCache() { avatarCache = [:] }
 
     /// Id of the story points field (e.g. `customfield_10002`), found by name with `jira_search_fields`.
     public func findStoryPointsField() async throws -> String? {

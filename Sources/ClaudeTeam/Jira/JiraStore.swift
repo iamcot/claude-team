@@ -144,7 +144,26 @@ final class JiraStore: ObservableObject {
         return seen
     }
 
+    /// Signed in to Jira's web site in the app (only for avatars).
+    @Published private(set) var webSignedIn = false
+
+    func signInWeb() {
+        guard let base = client.webBase else { return }
+        JiraWebLogin.open(base: base) { [weak self] ok in
+            self?.webSignedIn = ok || (self?.webSignedIn ?? false)
+        }
+    }
+
+    func signOutWeb() {
+        JiraWebSession.clear(host: client.webBase?.host ?? "")
+        webSignedIn = false
+        Task { await client.clearAvatarCache() }
+        NotificationCenter.default.post(name: .jiraWebSession, object: nil)
+    }
+
     init() {
+        JiraWebSession.restore()
+        webSignedIn = client.webBase.map { JiraWebSession.hasSession(for: $0) } ?? false
         Task { [weak self] in
             guard let self else { return }
             let has = await self.client.hasToken
