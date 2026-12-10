@@ -175,4 +175,16 @@ final class JiraTests: XCTestCase {
         XCTAssertEqual(JiraClient.clamp(.number(0), to: schema), .number(1))
         XCTAssertEqual(JiraClient.clamp("x", to: schema), "x")
     }
+
+    func testBurndown() {
+        let d = { (s: String) in JiraIssueParser.parseDate(s)! }
+        let issues = [
+            JiraIssue(key: "A-1", summary: "", statusCategory: "done", resolved: d("2026-12-02T12:00:00+00:00")),
+            JiraIssue(key: "A-2", summary: "", statusCategory: "to do"),
+            JiraIssue(key: "A-3", summary: "", statusCategory: "done", updated: d("2026-12-03T12:00:00+00:00")),
+        ]
+        let pts = JiraBurndown.points(issues: issues, start: d("2026-12-01T12:00:00+00:00"), end: d("2026-12-10T12:00:00+00:00"),
+                                      now: d("2026-12-04T12:00:00+00:00"))
+        XCTAssertEqual(pts.map(\.remaining), [3, 2, 1, 1])
+    }
 }

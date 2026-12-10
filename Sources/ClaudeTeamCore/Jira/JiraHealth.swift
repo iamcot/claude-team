@@ -244,3 +244,33 @@ public struct JiraSprintHealth: Equatable, Sendable {
         return h
     }
 }
+
+/// Issues left per day of the sprint (issue count, not story points), for the burndown chart.
+public enum JiraBurndown {
+    public struct Point: Equatable, Sendable {
+        public var day: Date
+        public var remaining: Int
+    }
+
+    /// One point per day from the sprint's start to today (or its end). An issue counts as done from the day
+    /// it was resolved; a done issue without a resolution date counts from its last update.
+    public static func points(issues: [JiraIssue], start: Date, end: Date, now: Date = Date()) -> [Point] {
+        let cal = Calendar.current
+        let first = cal.startOfDay(for: start)
+        let last = cal.startOfDay(for: min(now, end))
+        guard first <= last else { return [] }
+        let doneAt: [Date] = issues.compactMap { i in
+            if let r = i.resolved { return r }
+            return JiraSprintHealth.category(i) == 2 ? (i.updated ?? now) : nil
+        }
+        var out: [Point] = []
+        var day = first
+        while day <= last {
+            guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
+            let done = doneAt.filter { $0 < next }.count
+            out.append(Point(day: day, remaining: issues.count - done))
+            day = next
+        }
+        return out
+    }
+}

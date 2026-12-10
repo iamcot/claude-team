@@ -14,6 +14,8 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
     public var assignee: String?
     public var updated: Date?
     public var created: Date?
+    /// When it was resolved (`resolutiondate`), for the burndown.
+    public var resolved: Date?
     public var due: String?
     public var url: URL?
     /// The issue as the server sent it (shown under "Raw" in the detail view).
@@ -23,10 +25,10 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
 
     public init(key: String, summary: String, status: String? = nil, statusCategory: String? = nil, type: String? = nil,
                 priority: String? = nil, assignee: String? = nil, updated: Date? = nil, due: String? = nil,
-                url: URL? = nil, raw: JSONValue? = nil, created: Date? = nil) {
+                url: URL? = nil, raw: JSONValue? = nil, created: Date? = nil, resolved: Date? = nil) {
         self.key = key; self.summary = summary; self.status = status; self.statusCategory = statusCategory
         self.type = type; self.priority = priority; self.assignee = assignee; self.updated = updated; self.due = due
-        self.url = url; self.raw = raw; self.created = created
+        self.url = url; self.raw = raw; self.created = created; self.resolved = resolved
     }
 }
 
@@ -95,7 +97,8 @@ public enum JiraIssueParser {
                          due: name(pick("duedate", "due_date")),
                          url: url,
                          raw: v,
-                         created: pick("created", "created_at").flatMap { $0.stringValue }.flatMap(parseDate))
+                         created: pick("created", "created_at").flatMap { $0.stringValue }.flatMap(parseDate),
+                         resolved: pick("resolutiondate", "resolution_date").flatMap { $0.stringValue }.flatMap(parseDate))
     }
 
     /// First non-null value among `names`, at the top level or under `fields`.

@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import ClaudeTeamCore
 
 /// Right-panel Jira tab: sign in to the company Jira MCP server, then "My Issues" (assigned to the user) or
@@ -523,22 +524,41 @@ struct SprintBoardView: View {
 
     // Header: board, sprint, dates, progress, filters
 
+    /// Left: sprint, dates, progress, goal. Middle: burndown. Right: pages and filters.
     private func header(_ board: JiraBoard) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if store.sprints.count > 1 {
-                    Menu {
-                        ForEach(store.sprints) { s in Button(s.name) { store.chooseSprint(s) } }
-                    } label: {
-                        Text(store.sprint?.name ?? "Sprint").scaledFont(size: 12, weight: .semibold)
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    if store.sprints.count > 1 {
+                        Menu {
+                            ForEach(store.sprints) { s in Button(s.name) { store.chooseSprint(s) } }
+                        } label: {
+                            Text(store.sprint?.name ?? "Sprint").scaledFont(size: 12, weight: .semibold)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    } else {
+                        Text(store.sprint?.name ?? "No active sprint").scaledFont(size: 12, weight: .semibold)
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                } else {
-                    Text(store.sprint?.name ?? "No active sprint").scaledFont(size: 12, weight: .semibold)
+                    if let s = store.sprint { Text(dates(s)).scaledFont(size: 10).foregroundStyle(.secondary) }
                 }
-                if let s = store.sprint { Text(dates(s)).scaledFont(size: 10).foregroundStyle(.secondary) }
-                Spacer()
+                if !store.sprintIssues.isEmpty {
+                    let done = store.sprintIssues.filter { JiraSprintHealth.category($0) == 2 }.count
+                    HStack(spacing: 8) {
+                        ProgressView(value: Double(done), total: Double(store.sprintIssues.count))
+                            .frame(maxWidth: 200)
+                        Text("\(done) of \(store.sprintIssues.count) done").scaledFont(size: 10).foregroundStyle(.secondary)
+                    }
+                }
+                if let g = store.sprint?.goal { SprintGoal(text: g) }
+            }
+            .frame(minWidth: 220, maxWidth: 340, alignment: .leading)
+            if let s = store.sprint, let start = s.start, let end = s.end, !store.sprintIssues.isEmpty {
+                BurndownChart(issues: store.sprintIssues, start: start, end: end)
+                    .frame(minWidth: 200, maxWidth: 420, minHeight: 80, maxHeight: 90)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 6) {
                 Picker("", selection: $page) {
                     Text("Board").tag(Page.board)
                     Text(healthTitle).tag(Page.health)
@@ -548,40 +568,31 @@ struct SprintBoardView: View {
                 .labelsHidden()
                 .fixedSize()
                 .controlSize(.small)
-                Menu {
-                    Button("Everyone") { person = nil }
-                    if store.myName != nil { Button("Only Mine") { person = "" } }
-                    Divider()
-                    ForEach(people, id: \.self) { p in Button(p) { person = p } }
-                } label: {
-                    Label(personLabel, systemImage: "person.crop.circle").scaledFont(size: 11)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                Button { editingFilter = true } label: {
-                    Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
-                        .scaledFont(size: 11)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(store.boardJQL.isEmpty ? Color.secondary : Color.accentColor)
-                .help(store.boardJQL.isEmpty ? "Show only part of the board (JQL), e.g. your component" : store.boardJQL)
-                .popover(isPresented: $editingFilter) { BoardFilterEditor(store: store) }
-                Button("Change Board") { store.changeBoard() }
+                HStack(spacing: 10) {
+                    Menu {
+                        Button("Everyone") { person = nil }
+                        if store.myName != nil { Button("Only Mine") { person = "" } }
+                        Divider()
+                        ForEach(people, id: \.self) { p in Button(p) { person = p } }
+                    } label: {
+                        Label(personLabel, systemImage: "person.crop.circle").scaledFont(size: 11)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Button { editingFilter = true } label: {
+                        Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
+                            .scaledFont(size: 11)
+                    }
                     .buttonStyle(.plain)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(.secondary)
-                    .help("Board: \(board.name)")
-            }
-            if !store.sprintIssues.isEmpty {
-                let done = store.sprintIssues.filter { $0.statusCategory == "done" }.count
-                HStack(spacing: 8) {
-                    ProgressView(value: Double(done), total: Double(store.sprintIssues.count))
-                        .frame(maxWidth: 200)
-                    Text("\(done) of \(store.sprintIssues.count) done").scaledFont(size: 10).foregroundStyle(.secondary)
+                    .foregroundStyle(store.boardJQL.isEmpty ? Color.secondary : Color.accentColor)
+                    .help(store.boardJQL.isEmpty ? "Show only part of the board (JQL), e.g. your component" : store.boardJQL)
+                    .popover(isPresented: $editingFilter) { BoardFilterEditor(store: store) }
+                    Button("Change Board") { store.changeBoard() }
+                        .buttonStyle(.plain)
+                        .scaledFont(size: 11)
+                        .foregroundStyle(.secondary)
+                        .help("Board: \(board.name)")
                 }
-            }
-            if let g = store.sprint?.goal {
-                Text(g).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(2).help(g)
             }
         }
         .padding(.horizontal, 14)
@@ -820,6 +831,76 @@ struct BoardFilterEditor: View {
     }
 }
 
+/// Sprint goal in two lines; hovering shows all of it.
+struct SprintGoal: View {
+    let text: String
+    @State private var hovering = false
+
+    var body: some View {
+        Text(text)
+            .scaledFont(size: 11)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .onHover { hovering = $0 }
+            .popover(isPresented: $hovering, arrowEdge: .bottom) {
+                ScrollView {
+                    Text(text)
+                        .scaledFont(size: 12)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .frame(width: 420)
+                .frame(maxHeight: 360)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+    }
+}
+
+/// Issues left per day (count) against the ideal straight line from start to end.
+struct BurndownChart: View {
+    let issues: [JiraIssue]
+    let start: Date
+    let end: Date
+
+    var body: some View {
+        let pts = JiraBurndown.points(issues: issues, start: start, end: end)
+        Chart {
+            LineMark(x: .value("Day", start), y: .value("Ideal", issues.count), series: .value("Line", "Ideal"))
+                .foregroundStyle(Color.secondary.opacity(0.5))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            LineMark(x: .value("Day", end), y: .value("Ideal", 0), series: .value("Line", "Ideal"))
+                .foregroundStyle(Color.secondary.opacity(0.5))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            ForEach(pts, id: \.day) { p in
+                LineMark(x: .value("Day", p.day), y: .value("Remaining", p.remaining), series: .value("Line", "Remaining"))
+                    .foregroundStyle(Color.red)
+                    .interpolationMethod(.stepEnd)
+            }
+            if let last = pts.last {
+                PointMark(x: .value("Day", last.day), y: .value("Remaining", last.remaining))
+                    .foregroundStyle(Color.red)
+                    .symbolSize(20)
+                    .annotation(position: .top, alignment: .trailing) {
+                        Text("\(last.remaining) left").scaledFont(size: 9).foregroundStyle(.secondary)
+                    }
+            }
+        }
+        .chartXScale(domain: start...end)
+        .chartYScale(domain: 0...max(issues.count, 1))
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 3)) { _ in
+                AxisGridLine()
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: false)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3))
+        }
+        .help("Burndown: issues not done per day (count of issues, not story points). Dashed: ideal line.")
+    }
+}
+
 // MARK: Sprint health and changes
 
 struct SprintHealthView: View {
@@ -838,13 +919,6 @@ struct SprintHealthView: View {
                         if let n = store.healthNote { Text(n).foregroundStyle(.secondary) }
                     }
                     .scaledFont(size: 11)
-                }
-                flags("Stuck (3+ days in the same status)", h.stuck.filter { keep($0.issue) }, empty: "Nothing is stuck.")
-                flags("Code and Jira don't match", h.mismatches.filter { keep($0.issue) }, empty: "Linked code matches the board.")
-                let late = h.addedLate.filter(keep)
-                Section("Added after the sprint started (\(late.count))") {
-                    if late.isEmpty { Text("No scope added.").foregroundStyle(.secondary) }
-                    ForEach(late) { i in JiraIssueRow(issue: i, showAssignee: true) { store.showDetail(i.key) } }
                 }
                 Section("Workload") {
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
@@ -865,6 +939,13 @@ struct SprintHealthView: View {
                         }
                     }
                     .scaledFont(size: 11)
+                }
+                flags("Stuck (3+ days in the same status)", h.stuck.filter { keep($0.issue) }, empty: "Nothing is stuck.")
+                flags("Code and Jira don't match", h.mismatches.filter { keep($0.issue) }, empty: "Linked code matches the board.")
+                let late = h.addedLate.filter(keep)
+                Section("Added after the sprint started (\(late.count))") {
+                    if late.isEmpty { Text("No scope added.").foregroundStyle(.secondary) }
+                    ForEach(late) { i in JiraIssueRow(issue: i, showAssignee: true) { store.showDetail(i.key) } }
                 }
             }
             .listStyle(.inset)

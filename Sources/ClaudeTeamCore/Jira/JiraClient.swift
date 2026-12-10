@@ -170,7 +170,7 @@ public actor JiraClient {
 
     public static let assignedJQL = "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
     public static let allAssignedJQL = "assignee = currentUser() ORDER BY updated DESC"
-    static let listFields = "summary,status,priority,issuetype,assignee,created,updated,duedate"
+    static let listFields = "summary,status,priority,issuetype,assignee,created,updated,duedate,resolutiondate"
 
     public func search(jql: String, limit: Int = 50) async throws -> JiraSearchResult {
         try await paged("jira_search", [
