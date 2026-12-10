@@ -18,6 +18,8 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
     public var resolved: Date?
     /// Story points, filled in by the app from the configured custom field.
     public var points: Double?
+    /// Assignee's avatar (`assignee.avatar_url`).
+    public var avatarURL: URL?
     public var due: String?
     public var url: URL?
     /// The issue as the server sent it (shown under "Raw" in the detail view).
@@ -88,7 +90,10 @@ public enum JiraIssueParser {
             url = URL(string: String(selfLink[..<r.lowerBound]) + "/browse/" + key)
         }
         if url == nil, let webBase { url = webBase.appendingPathComponent("browse").appendingPathComponent(key) }
-        return JiraIssue(key: key,
+        let assigneeV = pick("assignee")
+        let avatar = (assigneeV?["avatar_url"]?.stringValue ?? assigneeV?["avatarUrls"]?["48x48"]?.stringValue)
+            .flatMap { URL(string: $0) }
+        var issue = JiraIssue(key: key,
                          summary: name(pick("summary", "title")) ?? "",
                          status: name(statusV),
                          statusCategory: category,
@@ -101,6 +106,8 @@ public enum JiraIssueParser {
                          raw: v,
                          created: pick("created", "created_at").flatMap { $0.stringValue }.flatMap(parseDate),
                          resolved: pick("resolutiondate", "resolution_date").flatMap { $0.stringValue }.flatMap(parseDate))
+        issue.avatarURL = avatar
+        return issue
     }
 
     /// Number in a custom field: `{"customfield_X": {"value": 5}}` (mcp-atlassian), `fields.customfield_X: 5`

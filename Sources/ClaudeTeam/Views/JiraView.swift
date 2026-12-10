@@ -714,7 +714,7 @@ struct SprintBoardView: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(columns) { col in
-                        BoardColumn(title: col.id, color: jiraStatusColor(col.category), issues: col.issues,
+                        BoardColumn(title: col.id, color: jiraStatusColor(col.category), issues: col.issues, client: store.client,
                                     me: store.myName, health: store.health) { store.showDetail($0) }
                     }
                 }
@@ -731,6 +731,7 @@ private struct BoardColumn: View {
     let title: String
     let color: Color
     let issues: [JiraIssue]
+    let client: JiraClient
     let me: String?
     let health: JiraSprintHealth?
     let onOpen: (String) -> Void
@@ -745,7 +746,7 @@ private struct BoardColumn: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 6) {
                     ForEach(issues) { i in
-                        BoardCard(issue: i, mine: me != nil && i.assignee == me, days: health?.daysInStatus[i.key],
+                        BoardCard(issue: i, mine: me != nil && i.assignee == me, client: client, days: health?.daysInStatus[i.key],
                                   warnings: health?.warnings[i.key] ?? []).onTapGesture { onOpen(i.key) }
                     }
                 }
@@ -761,6 +762,7 @@ private struct BoardColumn: View {
 private struct BoardCard: View {
     let issue: JiraIssue
     let mine: Bool
+    let client: JiraClient
     var days: Int?
     var warnings: [String] = []
 
@@ -795,12 +797,7 @@ private struct BoardCard: View {
                         .help("\(d) day\(d == 1 ? "" : "s") in \(issue.status ?? "this status")")
                 }
                 if let a = issue.assignee {
-                    Text(initials(a))
-                        .scaledFont(size: 9, weight: .semibold)
-                        .foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(Circle().fill(mine ? Color.accentColor : Color.gray))
-                        .help(a)
+                    JiraAvatar(name: a, url: issue.avatarURL, client: client, highlight: mine, size: 20)
                 }
             }
         }
@@ -811,10 +808,6 @@ private struct BoardCard: View {
         .contextMenu { JiraIssueMenu(issue: issue) }
     }
 
-    private func initials(_ name: String) -> String {
-        let parts = name.split(whereSeparator: { $0 == " " || $0 == "," }).prefix(2)
-        return parts.compactMap(\.first).map { String($0).uppercased() }.joined()
-    }
 }
 
 /// JQL kept with the board and added to the sprint query, e.g. `component in (SDF_Team_VN)`.
@@ -922,6 +915,49 @@ struct BurndownChart: View {
     }
 }
 
+/// Jira avatar (loaded through `JiraClient`, cached there); initials until it loads or when it cannot.
+struct JiraAvatar: View {
+    let name: String
+    let url: URL?
+    let client: JiraClient
+    var highlight = false
+    var size: CGFloat = 20
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Text(Self.initials(name))
+                    .scaledFont(size: size * 0.45, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.gray)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(highlight ? Color.accentColor : Color.clear, lineWidth: 2))
+        .help(name)
+        .task(id: url) {
+            guard let url, image == nil else { return }
+            if let d = await client.avatar(url), let img = NSImage(data: d) { image = img }
+        }
+    }
+
+    /// "Bui, An" → "AB" (Jira writes "Last, First"); "An Bui" → "AB".
+    static func initials(_ name: String) -> String {
+        let parts: [Substring]
+        if name.contains(",") {
+            parts = name.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces)[...] }.reversed()
+        } else {
+            parts = name.split(separator: " ")
+        }
+        return parts.prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
+    }
+}
+
 // MARK: Sprint health and changes
 
 struct SprintHealthView: View {
@@ -952,7 +988,11 @@ struct SprintHealthView: View {
                         .foregroundStyle(.secondary)
                         ForEach(h.workload, id: \.person) { l in
                             GridRow {
-                                Text(l.person).fontWeight(l.person == store.myName ? .semibold : .regular)
+                                HStack(spacing: 6) {
+                                    JiraAvatar(name: l.person, url: store.sprintIssues.first { $0.assignee == l.person }?.avatarURL,
+                                               client: store.client, size: 18)
+                                    Text(l.person).fontWeight(l.person == store.myName ? .semibold : .regular)
+                                }
                                 Text("\(l.todo)")
                                 Text("\(l.inProgress)").foregroundStyle(l.inProgress >= 3 ? Color.orange : Color.primary)
                                 Text("\(l.done)")

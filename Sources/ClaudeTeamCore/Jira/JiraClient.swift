@@ -25,6 +25,7 @@ public actor JiraClient {
     private var state: OAuthState?
     /// Input-schema properties per tool (read once per sign-in).
     private var schemas: [String: [String: JSONValue]]?
+    private var avatarCache: [URL: Data] = [:]
 
     public init(serverURL: URL = JiraClient.configuredServer(), file: OAuthStateFile = OAuthStateFile(),
                 session: URLSession = .shared) {
@@ -246,6 +247,24 @@ public actor JiraClient {
             throw MCPHTTPError.badResponse(MCPHTTPClient.text(of: result) ?? "no issue")
         }
         return d
+    }
+
+    /// An avatar image from Jira's web site. Jira may need the sign-in: the token is sent only to Jira's own
+    /// host (the MCP host without `mcp.`), then the request is retried without it. Nil when it is not an image.
+    public func avatar(_ url: URL) async -> Data? {
+        if let d = avatarCache[url] { return d }
+        var tries: [String?] = [nil]
+        if url.host == webBase?.host, let t = try? await validToken() { tries.insert(t, at: 0) }
+        for token in tries {
+            var req = URLRequest(url: url, timeoutInterval: 15)
+            if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            guard let (data, resp) = try? await mcp.session.data(for: req), let http = resp as? HTTPURLResponse,
+                  http.statusCode == 200,
+                  (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().hasPrefix("image/") else { continue }
+            avatarCache[url] = data
+            return data
+        }
+        return nil
     }
 
     /// Id of the story points field (e.g. `customfield_10002`), found by name with `jira_search_fields`.
