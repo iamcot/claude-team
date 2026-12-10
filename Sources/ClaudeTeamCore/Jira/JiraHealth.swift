@@ -249,26 +249,33 @@ public struct JiraSprintHealth: Equatable, Sendable {
 public enum JiraBurndown {
     public struct Point: Equatable, Sendable {
         public var day: Date
-        public var remaining: Int
+        public var remaining: Double
     }
+
+    /// Story points when any issue has them, else 1 per issue.
+    public static func usesPoints(_ issues: [JiraIssue]) -> Bool { issues.contains { $0.points != nil } }
+
+    public static func weight(_ i: JiraIssue, points: Bool) -> Double { points ? (i.points ?? 0) : 1 }
 
     /// One point per day from the sprint's start to today (or its end). An issue counts as done from the day
     /// it was resolved; a done issue without a resolution date counts from its last update.
-    public static func points(issues: [JiraIssue], start: Date, end: Date, now: Date = Date()) -> [Point] {
+    public static func points(issues: [JiraIssue], start: Date, end: Date, now: Date = Date(), byPoints: Bool = false) -> [Point] {
         let cal = Calendar.current
         let first = cal.startOfDay(for: start)
         let last = cal.startOfDay(for: min(now, end))
         guard first <= last else { return [] }
-        let doneAt: [Date] = issues.compactMap { i in
-            if let r = i.resolved { return r }
-            return JiraSprintHealth.category(i) == 2 ? (i.updated ?? now) : nil
+        let total = issues.reduce(0) { $0 + weight($1, points: byPoints) }
+        let doneAt: [(Date, Double)] = issues.compactMap { i in
+            let w = weight(i, points: byPoints)
+            if let r = i.resolved { return (r, w) }
+            return JiraSprintHealth.category(i) == 2 ? (i.updated ?? now, w) : nil
         }
         var out: [Point] = []
         var day = first
         while day <= last {
             guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
-            let done = doneAt.filter { $0 < next }.count
-            out.append(Point(day: day, remaining: issues.count - done))
+            let done = doneAt.filter { $0.0 < next }.reduce(0) { $0 + $1.1 }
+            out.append(Point(day: day, remaining: total - done))
             day = next
         }
         return out

@@ -186,5 +186,11 @@ final class JiraTests: XCTestCase {
         let pts = JiraBurndown.points(issues: issues, start: d("2026-12-01T12:00:00+00:00"), end: d("2026-12-10T12:00:00+00:00"),
                                       now: d("2026-12-04T12:00:00+00:00"))
         XCTAssertEqual(pts.map(\.remaining), [3, 2, 1, 1])
+        var pi = issues
+        pi[0].points = 5; pi[1].points = 3; pi[2].points = 2
+        let byPts = JiraBurndown.points(issues: pi, start: d("2026-12-01T12:00:00+00:00"), end: d("2026-12-10T12:00:00+00:00"),
+                                        now: d("2026-12-04T12:00:00+00:00"), byPoints: true)
+        XCTAssertEqual(byPts.map(\.remaining), [10, 5, 3, 3])
+        XCTAssertEqual(JiraIssueParser.number(in: JSONValue.parse(#"{"customfield_1": {"value": 5.0, "name": "Story Points"}}"#), field: "customfield_1"), 5)
     }
 }

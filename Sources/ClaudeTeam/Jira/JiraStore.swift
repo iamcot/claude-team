@@ -69,6 +69,30 @@ final class JiraStore: ObservableObject {
     /// Team filter: JQL added to the sprint's issues (e.g. `component in (SDF_Team_VN)`). Set in Settings ▸ Jira
     /// or from the board, one value for the whole app, so each team sets its own.
     static let teamFilterKey = "claudeteam.jira.teamFilter"
+    /// Custom field holding story points (`customfield_…`); empty = find it by name once.
+    static let pointsFieldKey = "claudeteam.jira.storyPointsField"
+    /// Burndown and progress by story points (when issues have them) or by issue count.
+    static let byPointsKey = "claudeteam.jira.burndownByPoints"
+    private var pointsLookupDone = false
+
+    var byPoints: Bool {
+        (UserDefaults.standard.object(forKey: Self.byPointsKey) as? Bool ?? true) && JiraBurndown.usesPoints(sprintIssues)
+    }
+
+    /// Looks up the story points field again (Settings ▸ Jira ▸ Detect) and reloads the board.
+    func detectPointsField() async -> String? {
+        let f = try? await client.findStoryPointsField()
+        UserDefaults.standard.set(f ?? "", forKey: Self.pointsFieldKey)
+        pointsLookupDone = true
+        if board != nil, signedIn { refreshBoard(keepSprint: true) }
+        return f ?? nil
+    }
+
+    func setPointsField(_ id: String) {
+        UserDefaults.standard.set(id.trimmingCharacters(in: .whitespaces), forKey: Self.pointsFieldKey)
+        pointsLookupDone = true
+        if board != nil, signedIn { refreshBoard(keepSprint: true) }
+    }
     @Published private(set) var boardJQL: String = UserDefaults.standard.string(forKey: JiraStore.teamFilterKey) ?? ""
 
     func setBoardJQL(_ jql: String) {
@@ -285,6 +309,7 @@ final class JiraStore: ObservableObject {
         boardPhase = .loading
         let wanted = keepSprint ? sprint?.id : nil
         let jql = boardJQL
+        let lookup = !pointsLookupDone && (UserDefaults.standard.string(forKey: Self.pointsFieldKey) ?? "").isEmpty
         boardTask = Task { [client] in
             do {
                 let list = try await client.sprints(boardId: board.id, state: "active")
@@ -299,9 +324,20 @@ final class JiraStore: ObservableObject {
                 }
                 sprint = s
                 // With a board filter the sprint is read through JQL (the sprint tool takes no JQL).
-                let r = jql.isEmpty
-                    ? try await client.sprintIssues(sprintId: s.id)
-                    : try await client.search(jql: "sprint = \(s.id) AND (\(jql))", limit: 300)
+                if lookup {
+                    pointsLookupDone = true
+                    if let f = try? await client.findStoryPointsField() {
+                        UserDefaults.standard.set(f, forKey: Self.pointsFieldKey)
+                    }
+                }
+                let pf = UserDefaults.standard.string(forKey: Self.pointsFieldKey) ?? ""
+                let extra = pf.isEmpty ? [] : [pf]
+                var r = jql.isEmpty
+                    ? try await client.sprintIssues(sprintId: s.id, extraFields: extra)
+                    : try await client.search(jql: "sprint = \(s.id) AND (\(jql))", limit: 300, extraFields: extra)
+                if !pf.isEmpty {
+                    for k in r.issues.indices { r.issues[k].points = JiraIssueParser.number(in: r.issues[k].raw, field: pf) }
+                }
                 guard !Task.isCancelled else { return }
                 sprintIssues = r.issues
                 sprintRaw = r.rawText

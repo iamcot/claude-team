@@ -16,6 +16,8 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
     public var created: Date?
     /// When it was resolved (`resolutiondate`), for the burndown.
     public var resolved: Date?
+    /// Story points, filled in by the app from the configured custom field.
+    public var points: Double?
     public var due: String?
     public var url: URL?
     /// The issue as the server sent it (shown under "Raw" in the detail view).
@@ -99,6 +101,14 @@ public enum JiraIssueParser {
                          raw: v,
                          created: pick("created", "created_at").flatMap { $0.stringValue }.flatMap(parseDate),
                          resolved: pick("resolutiondate", "resolution_date").flatMap { $0.stringValue }.flatMap(parseDate))
+    }
+
+    /// Number in a custom field: `{"customfield_X": {"value": 5}}` (mcp-atlassian), `fields.customfield_X: 5`
+    /// (REST) or a numeric string.
+    public static func number(in v: JSONValue?, field: String) -> Double? {
+        guard let v, !field.isEmpty, let x = self.field(v, [field]) else { return nil }
+        let inner = x["value"] ?? x
+        return inner.doubleValue ?? inner.stringValue.flatMap { Double($0) }
     }
 
     /// First non-null value among `names`, at the top level or under `fields`.

@@ -172,10 +172,10 @@ public actor JiraClient {
     public static let allAssignedJQL = "assignee = currentUser() ORDER BY updated DESC"
     static let listFields = "summary,status,priority,issuetype,assignee,created,updated,duedate,resolutiondate"
 
-    public func search(jql: String, limit: Int = 50) async throws -> JiraSearchResult {
+    public func search(jql: String, limit: Int = 50, extraFields: [String] = []) async throws -> JiraSearchResult {
         try await paged("jira_search", [
             (["jql", "query", "q"], .string(jql)),
-            (["fields"], .string(Self.listFields)),
+            (["fields"], .string(([Self.listFields] + extraFields).joined(separator: ","))),
         ], required: ["jql"], max: limit)
     }
 
@@ -230,10 +230,10 @@ public actor JiraClient {
         return JiraAgileParser.sprints(MCPHTTPClient.json(of: result))
     }
 
-    public func sprintIssues(sprintId: String, limit: Int = 300) async throws -> JiraSearchResult {
+    public func sprintIssues(sprintId: String, limit: Int = 300, extraFields: [String] = []) async throws -> JiraSearchResult {
         try await paged("jira_get_sprint_issues", [
             (["sprint_id", "sprintId"], .string(sprintId)),
-            (["fields"], .string(Self.listFields)),
+            (["fields"], .string(([Self.listFields] + extraFields).joined(separator: ","))),
         ], required: ["sprint_id"], max: limit)
     }
 
@@ -246,6 +246,20 @@ public actor JiraClient {
             throw MCPHTTPError.badResponse(MCPHTTPClient.text(of: result) ?? "no issue")
         }
         return d
+    }
+
+    /// Id of the story points field (e.g. `customfield_10002`), found by name with `jira_search_fields`.
+    public func findStoryPointsField() async throws -> String? {
+        let result = try await call("jira_search_fields", [
+            (["keyword", "query"], .string("story point")),
+            (["limit"], .number(20)),
+        ], required: ["keyword"])
+        let fields = JiraAgileParser.list(MCPHTTPClient.json(of: result), ["fields", "results"]).compactMap { f -> (String, String)? in
+            guard let id = f["id"]?.stringValue ?? f["key"]?.stringValue, let name = f["name"]?.stringValue else { return nil }
+            return (id, name.lowercased())
+        }
+        return (fields.first { $0.1 == "story points" } ?? fields.first { $0.1.contains("story point") && !$0.1.contains("estimate") }
+                ?? fields.first { $0.1.contains("story point") })?.0
     }
 
     /// When the issue entered its current status (nil when the server does not say).

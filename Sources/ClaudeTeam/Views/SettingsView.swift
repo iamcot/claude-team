@@ -263,6 +263,9 @@ struct JiraSettings: View {
     @ObservedObject var store: JiraStore
     @AppStorage(JiraClient.serverKey) private var server = ""
     @State private var teamFilter = ""
+    @AppStorage(JiraStore.pointsFieldKey) private var pointsField = ""
+    @AppStorage(JiraStore.byPointsKey) private var byPoints = true
+    @State private var detecting = false
 
     var body: some View {
         Form {
@@ -285,6 +288,23 @@ struct JiraSettings: View {
                         .disabled(teamFilter.trimmingCharacters(in: .whitespacesAndNewlines) == store.boardJQL)
                 }
                 LabeledContent("Board") { Text(store.board?.name ?? "not chosen").foregroundStyle(.secondary) }
+                Toggle("Burndown and progress by story points", isOn: $byPoints)
+                HStack {
+                    TextField("Story points field", text: $pointsField, prompt: Text("customfield_…"))
+                        .font(.system(size: 12, design: .monospaced))
+                        .onSubmit { store.setPointsField(pointsField) }
+                    Button(detecting ? "Detecting…" : "Detect") {
+                        detecting = true
+                        Task {
+                            _ = await store.detectPointsField()
+                            pointsField = UserDefaults.standard.string(forKey: JiraStore.pointsFieldKey) ?? ""
+                            detecting = false
+                        }
+                    }
+                    .disabled(detecting || !store.signedIn)
+                }
+                Text("Found by name (\"Story Points\") the first time the board loads. Issues without points count as 0.")
+                    .scaledFont(size: 10).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

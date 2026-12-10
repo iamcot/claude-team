@@ -407,6 +407,11 @@ struct JiraIssueMenu: View {
     }
 }
 
+/// 5 → "5", 2.5 → "2.5".
+func fmt(_ v: Double) -> String {
+    v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+}
+
 func copyToPasteboard(_ s: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(s, forType: .string)
@@ -458,6 +463,8 @@ struct SprintBoardView: View {
     @State private var query = ""
     @State private var page: Page = .board
     @State private var editingFilter = false
+    /// Redraws when Settings switches the burndown between points and issues.
+    @AppStorage(JiraStore.byPointsKey) private var byPointsSetting = true
 
     enum Page: String { case board, health, changes }
 
@@ -543,18 +550,22 @@ struct SprintBoardView: View {
                     if let s = store.sprint { Text(dates(s)).scaledFont(size: 10).foregroundStyle(.secondary) }
                 }
                 if !store.sprintIssues.isEmpty {
-                    let done = store.sprintIssues.filter { JiraSprintHealth.category($0) == 2 }.count
+                    let pts = store.byPoints
+                    let total = store.sprintIssues.reduce(0) { $0 + JiraBurndown.weight($1, points: pts) }
+                    let done = store.sprintIssues.filter { JiraSprintHealth.category($0) == 2 }
+                        .reduce(0) { $0 + JiraBurndown.weight($1, points: pts) }
                     HStack(spacing: 8) {
-                        ProgressView(value: Double(done), total: Double(store.sprintIssues.count))
+                        ProgressView(value: done, total: max(total, 1))
                             .frame(maxWidth: 200)
-                        Text("\(done) of \(store.sprintIssues.count) done").scaledFont(size: 10).foregroundStyle(.secondary)
+                        Text("\(fmt(done)) of \(fmt(total)) \(pts ? "points" : "issues") done")
+                            .scaledFont(size: 10).foregroundStyle(.secondary)
                     }
                 }
                 if let g = store.sprint?.goal { SprintGoal(text: g) }
             }
             .frame(minWidth: 220, maxWidth: 340, alignment: .leading)
             if let s = store.sprint, let start = s.start, let end = s.end, !store.sprintIssues.isEmpty {
-                BurndownChart(issues: store.sprintIssues, start: start, end: end)
+                BurndownChart(issues: store.sprintIssues, start: start, end: end, byPoints: store.byPoints)
                     .frame(minWidth: 200, maxWidth: 420, minHeight: 80, maxHeight: 90)
             }
             Spacer(minLength: 0)
@@ -764,6 +775,13 @@ private struct BoardCard: View {
                 if let t = issue.type { Text(t).scaledFont(size: 10).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
                 OpenInBrowserButton(url: issue.url)
+                if let p = issue.points {
+                    Text(fmt(p))
+                        .scaledFont(size: 9, weight: .semibold)
+                        .padding(.horizontal, 4)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                        .help("Story points")
+                }
                 if !warnings.isEmpty {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .scaledFont(size: 10)
@@ -862,11 +880,13 @@ struct BurndownChart: View {
     let issues: [JiraIssue]
     let start: Date
     let end: Date
+    var byPoints = false
 
     var body: some View {
-        let pts = JiraBurndown.points(issues: issues, start: start, end: end)
+        let pts = JiraBurndown.points(issues: issues, start: start, end: end, byPoints: byPoints)
+        let total = issues.reduce(0) { $0 + JiraBurndown.weight($1, points: byPoints) }
         Chart {
-            LineMark(x: .value("Day", start), y: .value("Ideal", issues.count), series: .value("Line", "Ideal"))
+            LineMark(x: .value("Day", start), y: .value("Ideal", total), series: .value("Line", "Ideal"))
                 .foregroundStyle(Color.secondary.opacity(0.5))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             LineMark(x: .value("Day", end), y: .value("Ideal", 0), series: .value("Line", "Ideal"))
@@ -882,12 +902,12 @@ struct BurndownChart: View {
                     .foregroundStyle(Color.red)
                     .symbolSize(20)
                     .annotation(position: .top, alignment: .trailing) {
-                        Text("\(last.remaining) left").scaledFont(size: 9).foregroundStyle(.secondary)
+                        Text("\(fmt(last.remaining)) \(byPoints ? "pts" : "") left").scaledFont(size: 9).foregroundStyle(.secondary)
                     }
             }
         }
         .chartXScale(domain: start...end)
-        .chartYScale(domain: 0...max(issues.count, 1))
+        .chartYScale(domain: 0...max(total, 1))
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, count: 3)) { _ in
                 AxisGridLine()
@@ -897,7 +917,8 @@ struct BurndownChart: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3))
         }
-        .help("Burndown: issues not done per day (count of issues, not story points). Dashed: ideal line.")
+        .help(byPoints ? "Burndown: story points not done per day. Dashed: ideal line."
+                       : "Burndown: issues not done per day (no story points found; see Settings ▸ Jira). Dashed: ideal line.")
     }
 }
 
