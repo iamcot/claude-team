@@ -21,12 +21,16 @@ public struct JiraComment: Identifiable, Equatable, Sendable {
     public var author: String?
     public var created: Date?
     public var body: String
+    /// Jira's HTML of the comment (`expand=renderedFields`), when the server sends it.
+    public var html: String?
 }
 
 /// `jira_get_issue` result: the list fields plus text, people, comments and related issues.
 public struct JiraIssueDetail: Equatable, Sendable {
     public var issue: JiraIssue
     public var description: String?
+    /// Jira's HTML of the description (`rendered_fields.description`).
+    public var descriptionHTML: String?
     public var reporter: String?
     public var created: Date?
     public var labels: [String]
@@ -86,11 +90,18 @@ public enum JiraAgileParser {
         func strings(_ x: JSONValue?) -> [String] {
             (x?.arrayValue ?? []).compactMap { JiraIssueParser.name($0) }
         }
+        let rendered = v["rendered_fields"] ?? v["renderedFields"] ?? root["rendered_fields"] ?? root["renderedFields"]
+        var commentHTML: [String: String] = [:]
+        for c in list(rendered?["comment"], ["comments"]) {
+            if let id = idString(c["id"]), let b = c["body"]?.stringValue { commentHTML[id] = b }
+        }
         let comments: [JiraComment] = list(pick("comments", "comment"), ["comments"]).enumerated().map { i, c in
-            JiraComment(id: idString(c["id"]) ?? String(i),
-                        author: JiraIssueParser.person(c["author"]),
-                        created: c["created"]?.stringValue.flatMap(JiraIssueParser.parseDate),
-                        body: text(c["body"]) ?? "")
+            let id = idString(c["id"]) ?? String(i)
+            return JiraComment(id: id,
+                               author: JiraIssueParser.person(c["author"]),
+                               created: c["created"]?.stringValue.flatMap(JiraIssueParser.parseDate),
+                               body: text(c["body"]) ?? "",
+                               html: commentHTML[id])
         }
         var related: [(relation: String, issue: JiraIssue)] = []
         for s in list(pick("subtasks"), []) {
@@ -110,6 +121,7 @@ public enum JiraAgileParser {
         }
         return JiraIssueDetail(issue: issue,
                                description: text(pick("description")),
+                               descriptionHTML: rendered?["description"]?.stringValue,
                                reporter: JiraIssueParser.person(pick("reporter")),
                                created: pick("created")?.stringValue.flatMap(JiraIssueParser.parseDate),
                                labels: strings(pick("labels")),

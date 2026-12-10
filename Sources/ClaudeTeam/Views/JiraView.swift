@@ -966,6 +966,74 @@ struct JiraAvatar: View {
     }
 }
 
+/// Description or comment with its formatting: Jira's rendered HTML when the server sends it, else the
+/// server's Markdown (mcp-atlassian escapes `*` and leaves `{*}` from Jira's wiki markup, cleaned up here).
+struct JiraRichText: View {
+    let html: String?
+    let text: String
+    @State private var rendered: AttributedString?
+
+    var body: some View {
+        Text(rendered ?? AttributedString(text))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .task(id: (html ?? "") + text) { rendered = render() }
+    }
+
+    private func render() -> AttributedString? {
+        if let html, !html.isEmpty, let a = Self.fromHTML(html) { return a }
+        return Self.fromMarkdown(text)
+    }
+
+    /// HTML → attributed text in the system font and text colour. Images are dropped first: they would be
+    /// fetched synchronously and need Jira's web sign-in anyway.
+    static func fromHTML(_ html: String) -> AttributedString? {
+        let noImages = html.replacingOccurrences(of: "<img[^>]*>", with: "", options: .regularExpression)
+        let page = """
+        <meta charset="utf-8"><style>
+        body { font-family: -apple-system, sans-serif; font-size: 13px; }
+        pre, code, tt { font-family: Menlo, monospace; font-size: 12px; }
+        table { border-collapse: collapse; } td, th { border: 1px solid #8884; padding: 2px 6px; }
+        </style>\(noImages)
+        """
+        guard let ns = try? NSMutableAttributedString(
+            data: Data(page.utf8),
+            options: [.documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue],
+            documentAttributes: nil) else { return nil }
+        // Follow light/dark mode: the HTML importer fixes black text.
+        let all = NSRange(location: 0, length: ns.length)
+        ns.enumerateAttribute(.link, in: all) { link, range, _ in
+            if link == nil { ns.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range) }
+        }
+        while ns.string.hasSuffix("\n") { ns.deleteCharacters(in: NSRange(location: ns.length - 1, length: 1)) }
+        guard var out = try? AttributedString(ns, including: \.appKit) else { return nil }
+        // SwiftUI's Text draws SwiftUI fonts and colours, not AppKit ones: copy them over (bold, code, headings).
+        for run in out.runs {
+            if let f = run.appKit.font { out[run.range].font = Font(f as CTFont) }
+            if let c = run.appKit.foregroundColor, run.link == nil { out[run.range].foregroundColor = Color(nsColor: c) }
+        }
+        return out
+    }
+
+    static func fromMarkdown(_ s: String) -> AttributedString? {
+        var t = s.replacingOccurrences(of: "{\\*\\*}", with: "**")
+        t = t.replacingOccurrences(of: "{\\*}", with: "*")
+        for c in ["*", "_", "-", "+", "#", "[", "]", "(", ")", "!", "{", "}", "|", "~", "`", ">"] {
+            t = t.replacingOccurrences(of: "\\" + c, with: c)
+        }
+        t = t.replacingOccurrences(of: "{**}", with: "**")
+        // Jira bullets ("* item", "** sub item") → "• item".
+        let lines = t.components(separatedBy: "\n").map { line -> String in
+            guard let r = line.range(of: #"^(\*+|#+|-)\s+"#, options: .regularExpression) else { return line }
+            let marker = line[r].trimmingCharacters(in: .whitespaces)
+            let depth = marker == "-" ? 1 : max(1, marker.count > 2 ? marker.count / 2 : marker.count)
+            return String(repeating: "    ", count: depth - 1) + "• " + line[r.upperBound...]
+        }
+        return try? AttributedString(markdown: lines.joined(separator: "\n"),
+                                     options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+    }
+}
+
 // MARK: Sprint health and changes
 
 struct SprintHealthView: View {
@@ -1140,7 +1208,7 @@ struct JiraIssueDetailView: View {
             .scaledFont(size: 11)
             if let text = d.description {
                 section("Description")
-                Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                JiraRichText(html: d.descriptionHTML, text: text)
             }
             if !d.related.isEmpty {
                 section("Related")
@@ -1159,7 +1227,7 @@ struct JiraIssueDetailView: View {
                             Text(c.author ?? "Someone").scaledFont(size: 11, weight: .semibold)
                             if let t = c.created { Text(relativeDate(t)).scaledFont(size: 10).foregroundStyle(.secondary) }
                         }
-                        Text(c.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        JiraRichText(html: c.html, text: c.body)
                     }
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.07)))

@@ -243,6 +243,7 @@ public actor JiraClient {
         let result = try await call("jira_get_issue", [
             (["issue_key", "issueKey", "key"], .string(key)),
             (["comment_limit", "commentLimit"], .number(30)),
+            (["expand"], .string("renderedFields")),
         ], required: ["issue_key"])
         guard let v = MCPHTTPClient.json(of: result), let d = JiraAgileParser.detail(v, webBase: webBase) else {
             throw MCPHTTPError.badResponse(MCPHTTPClient.text(of: result) ?? "no issue")
