@@ -15,8 +15,9 @@ Everything runs on your Mac with your own `claude` CLI, so a company proxy or ga
 - **Threads**: `work` threads (own branch and worktree) and `research` threads, with a queue and a limit on how many run at once.
   Steer a thread from the right panel. Mark it done, reopen it, retry it, or open it in Terminal (`claude --resume`).
 - **Codex threads (optional)**: a thread can run on the OpenAI Codex CLI instead of Claude Code. Choose it per project
-  (Project Settings ▸ "Run new threads with") or ask the orchestrator for a Codex thread. Codex threads use Codex's own
-  sandbox (work: write inside the folder, research: read-only) instead of approval cards.
+  (Project Settings ▸ "Run new threads with") or ask the orchestrator for a Codex thread. The app drives `codex app-server`:
+  replies stream in, messages sent while it works join the running turn, and commands Codex asks about get the same
+  approval cards and rules as Claude. Commands run in Codex's sandbox (work: write inside the folder, research: read-only).
 - **Permissions**: tool calls that need approval show up as cards (Allow / Always allow / Deny). No `bypassPermissions`.
 - **Code editor**: Monaco with syntax highlighting, editing, and diffs of a thread's worktree against the project.
   The sidebar has a file explorer and a list of changed files.

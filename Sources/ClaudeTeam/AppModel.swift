@@ -415,6 +415,10 @@ final class AppModel: ObservableObject {
         m.onSessionCreated = { [weak self] child in
             let cid = child.threadId
             child.onTurnAborted = { broker.cancelAll(threadId: cid) }
+            // Codex threads: codex's approval requests go through the same broker (rules, auto-approve, cards).
+            child.approvalHandler = { tool, input in
+                await broker.ask(threadId: cid, toolName: tool, input: input)["behavior"]?.stringValue == "allow"
+            }
             child.onUsage = { sample in self?.recordUsage(projectId: pid, threadId: cid, sample) }
         }
         let notifier = self.notifier

@@ -40,6 +40,8 @@ public final class ChatSession: ObservableObject {
     public var onResult: ((ResultEvent, String) -> Void)?
     /// A turn finished: its cost and tokens, to store.
     public var onUsage: ((UsageSample) -> Void)?
+    /// Codex threads: approval requests from codex (claude asks through its permission_prompt MCP tool instead).
+    public var approvalHandler: (@Sendable (_ toolName: String, _ input: JSONValue) async -> Bool)?
     /// A message (user, orchestrator or report) was sent down to claude.
     public var onDeliver: (() -> Void)?
 
@@ -103,7 +105,14 @@ public final class ChatSession: ObservableObject {
         turnsThisProcess = 0
         lastResultAt = nil
         engineName = cfg.engine.binaryName
-        let h: EngineHost = cfg.engine == .codex ? CodexHost(config: cfg) : SessionHost(config: cfg)
+        let h: EngineHost
+        if cfg.engine == .codex {
+            let codex = CodexHost(config: cfg)
+            codex.approvalHandler = approvalHandler
+            h = codex
+        } else {
+            h = SessionHost(config: cfg)
+        }
         let hid = ObjectIdentifier(h)
         h.onEvent = { [weak self] ev in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(ev, host: hid) } }

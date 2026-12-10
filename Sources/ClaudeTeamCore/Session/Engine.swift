@@ -27,7 +27,7 @@ public enum ThreadEngine: String, Codable, CaseIterable, Sendable {
 }
 
 /// What `ChatSession` needs from a running engine. `SessionHost` (claude stream-json, one long-lived process) and
-/// `CodexHost` (`codex exec --json`, one process per turn) both translate their output into `StreamEvent`s, so the
+/// `CodexHost` (`codex app-server`, JSON-RPC, one process per thread) both translate their output into `StreamEvent`s, so the
 /// chat log, costs and thread reports work the same for both.
 public protocol EngineHost: AnyObject, Sendable {
     var onEvent: (@Sendable (StreamEvent) -> Void)? { get set }

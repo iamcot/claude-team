@@ -44,9 +44,13 @@ public struct SessionConfig: Sendable {
     // MARK: Codex (`engine == .codex`, see `CodexHost`)
 
     public var engine: ThreadEngine = .claude
-    /// `--sandbox`: read-only, workspace-write or danger-full-access.
+    /// `sandbox` of `thread/start`: read-only, workspace-write or danger-full-access.
     public var codexSandbox: String = "workspace-write"
-    /// `-c key=value` overrides, in order. Values must already be TOML (see `TOML.string`).
+    /// `approvalPolicy` of `thread/start`: untrusted, on-request or never.
+    public var codexApprovalPolicy: String = "untrusted"
+    /// `developerInstructions` of `thread/start`.
+    public var codexDeveloperInstructions: String?
+    /// `-c key=value` overrides for the app-server process, in order. Values must already be TOML (`TOML.string`).
     public var codexOverrides: [(key: String, value: String)] = []
 
     public init(executable: String, cwd: String) {
@@ -81,16 +85,12 @@ public struct SessionConfig: Sendable {
         return a + extraArguments
     }
 
-    /// Arguments of one `codex exec` turn. The prompt is read from stdin (`-`), so it can be long and needs no quoting.
-    /// Global flags go before `resume` (codex docs: `-C`/`--sandbox` must precede the subcommand).
-    public func codexArguments(resume: String?) -> [String] {
+    /// `codex [-c key=value]… app-server`: JSON-RPC over stdio. Config flags go before the subcommand (root level).
+    public func codexAppServerArguments() -> [String] {
         var a = launchPrefix
-        a += ["exec", "--json", "--skip-git-repo-check", "--color", "never", "--cd", cwd, "--sandbox", codexSandbox]
-        if let model { a += ["--model", model] }
         for o in codexOverrides { a += ["-c", "\(o.key)=\(o.value)"] }
         a += extraArguments
-        if let resume { a += ["resume", resume] }
-        a.append("-")
+        a.append("app-server")
         return a
     }
 

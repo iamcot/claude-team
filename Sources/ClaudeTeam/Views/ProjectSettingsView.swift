@@ -70,7 +70,7 @@ struct ProjectSettingsView: View {
                     Text(engine == .codex
                          ? (AppModel.codexPath() == nil
                             ? "Codex was not found on this Mac. Install it, or set its path in Settings ▸ General."
-                            : "Threads run on the Codex CLI unless the orchestrator picks Claude Code. Codex uses its own sandbox instead of approval cards: work threads may write only inside their folder, research threads are read-only.")
+                            : "Threads run on the Codex CLI unless the orchestrator picks Claude Code. Codex runs commands in its own sandbox (work threads write only inside their folder, research threads are read-only); commands it asks about go through the same approval rules and cards as Claude.")
                          : "The orchestrator can still start a thread on Codex when you ask it to.")
                         .scaledFont(size: 10)
                         .foregroundStyle(engine == .codex && AppModel.codexPath() == nil ? Color.red : Color.secondary)

@@ -73,11 +73,11 @@ public enum SessionFactory {
         return c
     }
 
-    /// A child thread run by `codex exec` (`CodexHost`). The app's MCP server is added with `-c mcp_servers.claudeteam.*`
-    /// (its tools auto-approved), the team prompt goes in `developer_instructions`, and codex's own sandbox replaces the
-    /// app's approval cards: work threads write inside their folder (`workspace-write`, network on), research threads
-    /// are read-only. `approval_policy=never`: a command the sandbox blocks fails back to the model, nothing waits for
-    /// the user (codex exec has no way to ask).
+    /// A child thread run by `codex app-server` (`CodexHost`, one process per thread). The app's MCP server is added with
+    /// `-c mcp_servers.claudeteam.*` (its tools auto-approved), the team prompt goes in `developerInstructions`.
+    /// Sandbox: work threads write inside their folder (`workspace-write`, network on), research threads are read-only.
+    /// `approvalPolicy=untrusted`: commands codex does not know to be safe come to the app as approval requests and go
+    /// through `PermissionBroker` like claude's (saved rules, "Run commands without asking", otherwise a card).
     public static func codexChild(_ ctx: LaunchContext, codexPath: String, project: Project, thread: ChatThread,
                                   model: String?) -> SessionConfig {
         var c = SessionConfig(executable: codexPath, cwd: thread.worktreePath ?? project.folder)
@@ -86,9 +86,9 @@ public enum SessionFactory {
         c.model = model
         c.promptCacheTTL = nil
         c.codexSandbox = thread.mode == .code ? "workspace-write" : "read-only"
+        c.codexApprovalPolicy = "untrusted"
+        c.codexDeveloperInstructions = Prompts.codexTeam
         var o: [(key: String, value: String)] = [
-            ("approval_policy", TOML.string("never")),
-            ("developer_instructions", TOML.string(Prompts.codexTeam)),
             ("mcp_servers.claudeteam.command", TOML.string(ctx.mcpBinaryPath)),
             ("mcp_servers.claudeteam.args", TOML.array([])),
             ("mcp_servers.claudeteam.env.CLAUDETEAM_SOCK", TOML.string(ctx.socketPath)),

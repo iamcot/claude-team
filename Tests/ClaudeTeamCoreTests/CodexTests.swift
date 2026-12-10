@@ -4,21 +4,28 @@ import XCTest
 final class CodexTranslatorTests: XCTestCase {
     func testTurnMapsToStreamEvents() {
         var t = CodexTranslator(cwd: "/p", model: "gpt-x")
-        var evs: [StreamEvent] = []
-        for line in [
-            #"{"type":"thread.started","thread_id":"th-1"}"#,
-            #"{"type":"turn.started"}"#,
-            #"{"type":"item.started","item":{"id":"c1","type":"command_execution","command":"ls","aggregated_output":"","exit_code":null,"status":"in_progress"}}"#,
-            #"{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"ls","aggregated_output":"x","exit_code":2,"status":"failed"}}"#,
-            #"{"type":"item.completed","item":{"id":"f1","type":"file_change","changes":[{"path":"a.md","kind":"add"},{"path":"/abs/b.md","kind":"update"}],"status":"completed"}}"#,
-            #"{"type":"item.completed","item":{"id":"r1","type":"reasoning","text":"thinking"}}"#,
-            #"{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Done."}}"#,
-            #"{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":600,"output_tokens":50,"reasoning_output_tokens":10}}"#,
-        ] { evs += t.translate(line: line) }
+        var evs: [StreamEvent] = [t.threadReady(["thread": ["id": "th-1"], "model": "gpt-y"])]
+        t.turnRequested()
+        let notes: [(String, String)] = [
+            ("turn/started", #"{"threadId":"th-1","turn":{"id":"tu-1","items":[],"status":"inProgress"}}"#),
+            ("item/started", #"{"item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/p","status":"inProgress","commandActions":[]}}"#),
+            ("item/completed", #"{"item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/p","status":"failed","commandActions":[],"aggregatedOutput":"x","exitCode":2}}"#),
+            ("item/completed", #"{"item":{"type":"fileChange","id":"f1","changes":[{"path":"a.md","kind":{"type":"add"},"diff":""},{"path":"/abs/b.md","kind":{"type":"update","move_path":null},"diff":""}],"status":"completed"}}"#),
+            ("item/completed", #"{"item":{"type":"reasoning","id":"r1","summary":["thinking"],"content":[]}}"#),
+            ("item/agentMessage/delta", #"{"itemId":"m1","delta":"Do"}"#),
+            ("item/agentMessage/delta", #"{"itemId":"m1","delta":"ne."}"#),
+            ("item/completed", #"{"item":{"type":"agentMessage","id":"m1","text":"Done."}}"#),
+            ("thread/tokenUsage/updated", #"{"tokenUsage":{"total":{"totalTokens":1050,"inputTokens":1000,"cachedInputTokens":600,"outputTokens":50,"reasoningOutputTokens":10},"last":{"totalTokens":0,"inputTokens":0,"cachedInputTokens":0,"outputTokens":0,"reasoningOutputTokens":0}}}"#),
+            ("turn/completed", #"{"turn":{"id":"tu-1","items":[],"status":"completed","durationMs":12}}"#),
+        ]
+        for (m, p) in notes {
+            if m == "turn/completed" { XCTAssertEqual(t.turnId, "tu-1") }
+            evs += t.notification(method: m, params: JSONValue.parse(p)!)
+        }
 
         guard case .systemInit(let info) = evs.first else { return XCTFail("\(evs)") }
         XCTAssertEqual(info.sessionId, "th-1")
-        XCTAssertEqual(info.model, "gpt-x")
+        XCTAssertEqual(info.model, "gpt-y")
 
         let tools = evs.flatMap { ev -> [(String, JSONValue)] in
             guard case .assistant(let m) = ev else { return [] }
@@ -34,36 +41,50 @@ final class CodexTranslatorTests: XCTestCase {
         }
         XCTAssertEqual(errors, [true, false, false])
 
+        var log = ChatLog()
+        evs.forEach { log.apply($0) }
+        XCTAssertEqual(log.items.first?.text, "Done.")
+
         guard case .result(let r) = evs.last else { return XCTFail("\(evs)") }
         XCTAssertTrue(r.isSuccess)
         XCTAssertEqual(r.text, "Done.")
         XCTAssertEqual(r.sessionId, "th-1")
+        XCTAssertEqual(r.durationMs, 12)
         XCTAssertEqual(r.tokens.inputTokens, 400)
         XCTAssertEqual(r.tokens.cacheReadInputTokens, 600)
         XCTAssertEqual(r.tokens.outputTokens, 50)
-        XCTAssertTrue(t.turnEnded)
+        XCTAssertNil(t.turnId)
     }
 
-    func testFailedTurnAndChatLog() {
-        var t = CodexTranslator(cwd: "/p", model: nil)
+    func testFailedAndInterruptedTurns() {
+        var t = CodexTranslator(cwd: "/p", model: nil, threadId: "th-2")
         var log = ChatLog()
-        for line in [
-            #"{"type":"thread.started","thread_id":"th-2"}"#,
-            #"{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Trying"}}"#,
-            #"{"type":"turn.failed","error":{"message":"model unavailable"}}"#,
-        ] { t.translate(line: line).forEach { log.apply($0) } }
+        t.turnRequested()
+        _ = t.notification(method: "item/completed", params: JSONValue.parse(#"{"item":{"type":"agentMessage","id":"m1","text":"Trying"}}"#)!)
+            .map { log.apply($0) }
+        _ = t.notification(method: "turn/completed", params: JSONValue.parse(#"{"turn":{"id":"x","items":[],"status":"failed","error":{"message":"model unavailable"}}}"#)!)
+            .map { log.apply($0) }
         XCTAssertEqual(log.items.map(\.kind), [.assistant, .error])
         XCTAssertEqual(log.items.last?.text, "model unavailable")
-    }
 
-    func testSyntheticEnd() {
-        let t = CodexTranslator(cwd: "/p", model: nil, threadId: "th-3")
-        guard case .result(let stopped) = t.syntheticEnd(interrupted: true, exitCode: 130, stderrTail: "") else { return XCTFail() }
+        t.turnRequested()
+        guard case .result(let stopped) = t.notification(method: "turn/completed",
+            params: JSONValue.parse(#"{"turn":{"id":"y","items":[],"status":"interrupted"}}"#)!).first else { return XCTFail() }
         XCTAssertEqual(stopped.subtype, "error_during_execution")
         XCTAssertEqual(stopped.text, "")
-        guard case .result(let crashed) = t.syntheticEnd(interrupted: false, exitCode: 1, stderrTail: "boom") else { return XCTFail() }
-        XCTAssertTrue(crashed.isError)
-        XCTAssertTrue(crashed.text.contains("boom"))
+    }
+
+    func testApprovalTool() {
+        var t = CodexTranslator(cwd: "/p", model: nil)
+        let cmd = t.approvalTool(method: "item/commandExecution/requestApproval", params: ["command": "rm -rf build"])
+        XCTAssertEqual(cmd?.name, "Bash")
+        XCTAssertEqual(cmd?.input["command"]?.stringValue, "rm -rf build")
+        _ = t.notification(method: "item/started", params: JSONValue.parse(#"{"item":{"type":"fileChange","id":"f9","changes":[{"path":"in.md","kind":{"type":"update"},"diff":""},{"path":"/etc/hosts","kind":{"type":"update"},"diff":""}],"status":"inProgress"}}"#)!)
+        let file = t.approvalTool(method: "item/fileChange/requestApproval", params: ["itemId": "f9"])
+        XCTAssertEqual(file?.name, "Edit")
+        // The file outside the project decides the card.
+        XCTAssertEqual(file?.input["file_path"]?.stringValue, "/etc/hosts")
+        XCTAssertNil(t.approvalTool(method: "item/tool/requestUserInput", params: [:]))
     }
 
     func testTOMLString() {
@@ -79,24 +100,23 @@ final class CodexTranslatorTests: XCTestCase {
         XCTAssertNil(ThreadEngine.parse("gemini"))
     }
 
-    func testCodexArguments() {
+    func testCodexAppServerConfig() {
         let ctx = LaunchContext(claudePath: "/bin/claude", mcpBinaryPath: "/app/claudeteam-mcp", socketPath: "/s.sock",
                                 token: "tok", codexPath: "/bin/codex")
         let p = Project(id: "p1", name: "P", folder: "/proj")
         let t = ChatThread(id: "t1", projectId: "p1", title: "T", mode: .research, engine: .codex)
         let c = SessionFactory.codexChild(ctx, codexPath: "/bin/codex", project: p, thread: t, model: "gpt-x")
         XCTAssertEqual(c.engine, .codex)
-        let fresh = c.codexArguments(resume: nil)
-        XCTAssertEqual(Array(fresh.prefix(2)), ["exec", "--json"])
-        XCTAssertEqual(fresh.last, "-")
-        XCTAssertFalse(fresh.contains("resume"))
-        XCTAssertTrue(fresh.contains("read-only"))
-        XCTAssertTrue(fresh.contains(#"mcp_servers.claudeteam.env.CLAUDETEAM_THREAD_ID="t1""#))
-        XCTAssertTrue(fresh.contains(#"approval_policy="never""#))
-        let resumed = c.codexArguments(resume: "th-9")
-        XCTAssertEqual(Array(resumed.suffix(3)), ["resume", "th-9", "-"])
-        // Every global flag precedes the subcommand.
-        XCTAssertLessThan(resumed.firstIndex(of: "--sandbox")!, resumed.firstIndex(of: "resume")!)
+        XCTAssertEqual(c.codexSandbox, "read-only")
+        XCTAssertEqual(c.codexApprovalPolicy, "untrusted")
+        let args = c.codexAppServerArguments()
+        XCTAssertEqual(args.last, "app-server")
+        XCTAssertTrue(args.contains(#"mcp_servers.claudeteam.env.CLAUDETEAM_THREAD_ID="t1""#))
+        XCTAssertFalse(args.contains { $0.hasPrefix("sandbox_workspace_write") })
+        let work = ChatThread(id: "t2", projectId: "p1", title: "W", mode: .code, engine: .codex)
+        let w = SessionFactory.codexChild(ctx, codexPath: "/bin/codex", project: p, thread: work, model: nil)
+        XCTAssertEqual(w.codexSandbox, "workspace-write")
+        XCTAssertTrue(w.codexAppServerArguments().contains("sandbox_workspace_write.network_access=true"))
     }
 
     func testCodexTranscript() {
@@ -117,7 +137,7 @@ final class CodexTranslatorTests: XCTestCase {
 final class CodexHostTests: XCTestCase {
     static let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Fixtures/fake_codex.py").path
+        .appendingPathComponent("Fixtures/fake_codex_app_server.py").path
 
     var home: URL!
 
@@ -126,14 +146,16 @@ final class CodexHostTests: XCTestCase {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     }
 
-    func makeHost(resume: String? = nil) -> (CodexHost, Collector) {
+    func makeHost(resume: String? = nil, approve: Bool = true) -> (CodexHost, Collector) {
         var c = SessionConfig(executable: "/usr/bin/env", cwd: home.path)
         c.engine = .codex
         c.launchPrefix = ["python3", Self.fixture]
         c.environment = ["HOME": home.path]
         c.resume = resume
         c.sessionId = "claude-preset-id-ignored"
+        c.codexDeveloperInstructions = "be brief"
         let host = CodexHost(config: c)
+        host.approvalHandler = { _, _ in approve }
         let col = Collector()
         host.onEvent = { col.add($0) }
         host.onStateChange = { col.add($0) }
@@ -149,43 +171,76 @@ final class CodexHostTests: XCTestCase {
         return cond()
     }
 
-    func testTurnsResumeTheSameThread() throws {
+    func testTurnsStreamAndKeepTheThread() throws {
         let (host, col) = makeHost()
-        XCTAssertNil(host.sessionId)
         try host.start()
-        XCTAssertEqual(host.state, .idle)
+        // Sent before the thread is ready: goes out as the first turn.
         try host.send("say one")
-        // Queued while busy, runs as the next turn (resumes the thread).
+        XCTAssertTrue(waitUntil { col.results.count == 1 }, "\(col.events)")
+        XCTAssertNotNil(host.sessionId)
+        XCTAssertNotEqual(host.sessionId, "claude-preset-id-ignored")
+        XCTAssertTrue(col.events.contains { if case .streamDelta = $0 { return true } else { return false } })
+        XCTAssertTrue(waitUntil { host.state == .idle })
         try host.send("history")
         XCTAssertTrue(waitUntil { col.results.count == 2 }, "\(col.events)")
         XCTAssertEqual(col.results.map(\.text), ["one", "say one"])
-        XCTAssertNotNil(host.sessionId)
-        XCTAssertEqual(Set(col.results.compactMap(\.sessionId)).count, 1)
-        XCTAssertTrue(waitUntil { host.state == .idle })
+        XCTAssertEqual(col.results.first?.tokens.cacheReadInputTokens, 600)
+        let start = try Data(contentsOf: home.appendingPathComponent("thread-start.json"))
+        XCTAssertEqual(JSONValue.parse(start)?["developerInstructions"]?.stringValue, "be brief")
+        host.stop(grace: 1)
+        XCTAssertTrue(waitUntil { host.state == .stopped })
     }
 
-    func testToolItemsAndFailure() throws {
-        let (host, col) = makeHost()
+    func testResumeAfterRestart() throws {
+        let (first, col1) = makeHost()
+        try first.start()
+        try first.send("say hello")
+        XCTAssertTrue(waitUntil { col1.results.count == 1 })
+        let sid = try XCTUnwrap(first.sessionId)
+        first.stop(grace: 1)
+        XCTAssertTrue(waitUntil { first.state == .stopped })
+
+        let (second, col2) = makeHost(resume: sid)
+        try second.start()
+        try second.send("history")
+        XCTAssertTrue(waitUntil { col2.results.count == 1 }, "\(col2.events)")
+        XCTAssertEqual(col2.results.first?.text, "say hello")
+        XCTAssertEqual(second.sessionId, sid)
+    }
+
+    func testApprovalGoesToHandler() throws {
+        let (host, col) = makeHost(approve: false)
         try host.start()
         try host.send("run")
         XCTAssertTrue(waitUntil { col.results.count == 1 }, "\(col.events)")
+        XCTAssertEqual(col.results.first?.text, "ran:decline")
         var log = ChatLog()
         col.events.forEach { log.apply($0) }
-        XCTAssertEqual(log.items.first?.toolCalls.map(\.name), ["Bash", "Write"])
-        try host.send("fail")
-        XCTAssertTrue(waitUntil { col.results.count == 2 }, "\(col.events)")
-        XCTAssertEqual(col.results.last?.text, "model unavailable")
-        XCTAssertTrue(waitUntil { host.state == .idle })
+        XCTAssertEqual(log.items.first?.toolCalls.first?.status, .error)
     }
 
-    func testInterrupt() throws {
+    func testSteerAndInterrupt() throws {
         let (host, col) = makeHost()
         try host.start()
         try host.send("sleep")
-        XCTAssertTrue(waitUntil { col.events.contains { if case .systemInit = $0 { return true } else { return false } } })
+        XCTAssertTrue(waitUntil { host.state == .busy })
+        // Wait until the turn id is known (turn/started), then type into the running turn.
+        usleep(500_000)
+        try host.send("more")
+        XCTAssertTrue(waitUntil { col.events.contains { if case .assistant(let m) = $0 { return m.text == "steered:more" } else { return false } } },
+                      "\(col.events)")
         try host.interrupt()
         XCTAssertTrue(waitUntil { col.results.count == 1 }, "\(col.events)")
         XCTAssertEqual(col.results.first?.subtype, "error_during_execution")
+        XCTAssertTrue(waitUntil { host.state == .idle })
+    }
+
+    func testFailedTurn() throws {
+        let (host, col) = makeHost()
+        try host.start()
+        try host.send("fail")
+        XCTAssertTrue(waitUntil { col.results.count == 1 }, "\(col.events)")
+        XCTAssertEqual(col.results.first?.text, "model unavailable")
         XCTAssertTrue(waitUntil { host.state == .idle })
     }
 
