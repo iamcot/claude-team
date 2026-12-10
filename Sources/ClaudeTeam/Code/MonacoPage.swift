@@ -48,6 +48,8 @@ enum MonacoPage {
   #preview img { max-width:100%; }
   #preview a { color:#0a84ff; }
   #preview hr { border:none; border-top:1px solid var(--line); }
+  #preview .mermaid { margin:12px 0; text-align:center; overflow:auto; }
+  #preview .mermaid svg { max-width:100%; height:auto; }
 </style>
 </head>
 <body>
@@ -172,6 +174,42 @@ function renderPreview(tab) {
   const src = tab.model.getValue();
   const html = window.marked ? window.marked.parse(src, { gfm: true }) : '<pre>' + escapeHTML(src) + '</pre>';
   $('preview').innerHTML = sanitize(html);
+  renderMermaid();
+}
+
+// ```mermaid blocks become diagrams. mermaid.min.js (5.7 MB) is only loaded the first time a file has one.
+let mermaidLoad = null;
+function loadMermaid() {
+  if (!mermaidLoad) mermaidLoad = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'vs/ext/mermaid.min.js';
+    s.onload = () => {
+      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' });
+      resolve(window.mermaid);
+    };
+    s.onerror = () => { mermaidLoad = null; reject(new Error('mermaid.min.js missing')); };
+    document.head.appendChild(s);
+  });
+  return mermaidLoad;
+}
+function renderMermaid() {
+  const nodes = [];
+  for (const code of $('preview').querySelectorAll('pre > code.language-mermaid')) {
+    const div = document.createElement('div');
+    div.className = 'mermaid';
+    div.textContent = code.textContent;
+    code.parentElement.replaceWith(div);
+    nodes.push(div);
+  }
+  if (!nodes.length) return;
+  loadMermaid().then(m => m.run({ nodes, suppressErrors: true })).catch(() => {
+    for (const d of nodes) {
+      const pre = document.createElement('pre');
+      pre.textContent = d.textContent;
+      d.replaceWith(pre);
+    }
+  });
 }
 
 // Path of a relative link from the file at `from` ("docs/a.md" + "../b.md" → "b.md"); "/x" is from the root.

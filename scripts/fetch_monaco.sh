@@ -23,8 +23,27 @@ fetch_marked() {
   rm -rf "$t"
 }
 
+# mermaid (```mermaid diagrams in the Markdown preview), pinned, loaded by the page only when needed.
+MERMAID_VERSION=12.4.1
+MERMAID_INTEGRITY="sha512-8uCLCSeow+N6CrNzAB54lbNFipC1DOPXZeOTeSlfvJaNUohg0A9eebmJNxs4Ik/OyEDqmF2thvyCzkwkmNnTtg=="
+fetch_mermaid() {
+  local out="${DEST}/vs/ext/mermaid.min.js"
+  [ -f "$out" ] && [ "$(cat "${DEST}/vs/ext/MERMAID_VERSION" 2>/dev/null)" = "${MERMAID_VERSION}" ] && return 0
+  local t; t=$(mktemp -d)
+  echo "▸ Downloading mermaid ${MERMAID_VERSION}…"
+  curl -fsSL "https://registry.npmjs.org/mermaid/-/mermaid-${MERMAID_VERSION}.tgz" -o "$t/mermaid.tgz"
+  local got="sha512-$(openssl dgst -sha512 -binary "$t/mermaid.tgz" | openssl base64 -A)"
+  if [ "$got" != "$MERMAID_INTEGRITY" ]; then echo "✗ mermaid checksum mismatch ($got)" >&2; rm -rf "$t"; return 1; fi
+  tar -xzf "$t/mermaid.tgz" -C "$t" package/dist/mermaid.min.js
+  mkdir -p "${DEST}/vs/ext"
+  mv "$t/package/dist/mermaid.min.js" "$out"
+  echo "${MERMAID_VERSION}" > "${DEST}/vs/ext/MERMAID_VERSION"
+  rm -rf "$t"
+}
+
 if [ -f "${DEST}/vs/loader.js" ] && [ "$(cat "${DEST}/VERSION" 2>/dev/null)" = "${VERSION}" ]; then
   fetch_marked
+  fetch_mermaid
   exit 0
 fi
 URL="https://registry.npmjs.org/monaco-editor/-/monaco-editor-${VERSION}.tgz"
@@ -47,4 +66,5 @@ mv "$TMP/package/min/vs" "${DEST}/vs"
 rm -f "${DEST}"/vs/nls.messages.*.js
 echo "${VERSION}" > "${DEST}/VERSION"
 fetch_marked
+fetch_mermaid
 echo "▸ Monaco ${VERSION} in ${DEST} ($(du -sh "${DEST}" | cut -f1))"
