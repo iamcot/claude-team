@@ -54,14 +54,19 @@ struct SelectableText: NSViewRepresentable {
         guard let lm = tv.layoutManager, let tc = tv.textContainer else { return nil }
         var maxW = proposal.width ?? 480
         if !maxW.isFinite || maxW > 4000 { maxW = 480 }
-        maxW = max(maxW, 40)
-        tc.containerSize = NSSize(width: maxW, height: .greatestFiniteMagnitude)
+        // Lay out 2pt narrower than the width we report. SwiftUI can place the view a fraction of a point
+        // narrower than asked (pixel rounding); measured at exactly that width, the last word then wrapped to
+        // a line the height did not count, and the last line sat on (or under) the bubble's edge.
+        let slack: CGFloat = 2
+        let limit = max(floor(maxW) - slack, 40)
+        tc.containerSize = NSSize(width: limit, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
         let used = lm.usedRect(for: tc)
-        let w = fillWidth ? maxW : min(maxW, ceil(used.width) + 1)
-        tc.containerSize = NSSize(width: w, height: .greatestFiniteMagnitude)
+        let textW = fillWidth ? limit : min(limit, ceil(used.width))
+        tc.containerSize = NSSize(width: textW, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
-        return CGSize(width: w, height: ceil(lm.usedRect(for: tc).height))
+        let h = max(lm.usedRect(for: tc).maxY, lm.extraLineFragmentRect.maxY)
+        return CGSize(width: textW + slack, height: ceil(h))
     }
 
     private func apply(_ tv: NSTextView) {
