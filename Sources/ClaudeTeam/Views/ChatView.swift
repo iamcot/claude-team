@@ -104,7 +104,12 @@ struct ComposerFooter: View {
                 Text("Error").foregroundStyle(.red)
             }
             Spacer()
-            if let c = session.lastCostUSD {
+            if session.engine == .codex, let u = session.lastUsage {
+                // Codex reports tokens, not dollars.
+                Text("Last turn " + TokenUsage.format(u.totalInput + u.outputTokens) + " tokens")
+                    .help("Tokens of this chat's last turn: \(u.totalInput.formatted()) input (\(u.cacheReadInputTokens.formatted()) from cache), \(u.outputTokens.formatted()) output. "
+                          + "Since the app opened: \(TokenUsage.format(session.usage.totalInput + session.usage.outputTokens)) tokens. Codex does not report a cost.")
+            } else if let c = session.lastCostUSD {
                 Text("Last turn " + String(format: "$%.4f", c))
                     .help(String(format: "Estimated cost of this chat's last turn. This chat since the app opened: $%.3f", session.totalCostUSD))
             }

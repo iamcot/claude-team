@@ -87,6 +87,15 @@ final class CodexTranslatorTests: XCTestCase {
         XCTAssertNil(t.approvalTool(method: "item/tool/requestUserInput", params: [:]))
     }
 
+    func testTokenText() {
+        XCTAssertEqual(TokenUsage.format(950), "950")
+        XCTAssertEqual(TokenUsage.format(12_345), "12.3k")
+        XCTAssertEqual(TokenUsage.format(2_500_000), "2.5M")
+        let codex = UsageTotals(costUSD: 0, tokens: TokenUsage(inputTokens: 400, outputTokens: 50, cacheReadInputTokens: 600), turns: 1)
+        XCTAssertEqual(codex.costOrTokensText, "1.1k tokens")
+        XCTAssertEqual(UsageTotals(costUSD: 0.5, tokens: codex.tokens, turns: 1).costOrTokensText, "$0.500")
+    }
+
     func testTOMLString() {
         XCTAssertEqual(TOML.string("a \"b\"\n\\c"), #""a \"b\"\n\\c""#)
         XCTAssertEqual(TOML.array([]), "[]")

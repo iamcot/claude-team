@@ -53,6 +53,23 @@ public struct UsageTotals: Equatable, Sendable {
     public static func format(_ usd: Double) -> String {
         String(format: usd < 1 ? "$%.3f" : "$%.2f", usd)
     }
+
+    /// "12.3k tokens" (input incl. cache + output).
+    public var tokenText: String { TokenUsage.format(tokens.totalInput + tokens.outputTokens) + " tokens" }
+
+    /// Cost when there is one; tokens when the turns report none (Codex threads give tokens, not dollars).
+    public var costOrTokensText: String { costUSD == 0 && tokens.totalInput + tokens.outputTokens > 0 ? tokenText : costText }
+}
+
+extension TokenUsage {
+    /// 950 → "950", 12_345 → "12.3k", 2_500_000 → "2.5M".
+    public static func format(_ n: Int) -> String {
+        switch n {
+        case ..<1_000: return "\(n)"
+        case ..<1_000_000: return String(format: "%.1fk", Double(n) / 1_000)
+        default: return String(format: "%.1fM", Double(n) / 1_000_000)
+        }
+    }
 }
 
 /// Low cache hit warning: from the 3rd turn of a process, a turn that reads under half its input from the cache,

@@ -449,14 +449,15 @@ struct UsageLabel: View {
     var prefix = ""
 
     var body: some View {
-        Text(prefix + totals.costText)
+        Text(prefix + totals.costOrTokensText)
             .scaledFont(size: 11, design: .monospaced)
             .foregroundStyle(.secondary)
             .help(Self.tooltip(totals))
     }
 
     static func tooltip(_ t: UsageTotals) -> String {
-        var s = "Estimated cost \(t.costText) over \(t.turns) turn(s), \(t.tokens.totalInput.formatted()) input tokens"
+        var s = "Estimated cost \(t.costText) over \(t.turns) turn(s), \(t.tokens.totalInput.formatted()) input and "
+            + "\(t.tokens.outputTokens.formatted()) output tokens (Codex turns count tokens only, no cost)"
         if let r = t.tokens.cacheHitRatio { s += ", \(Int((r * 100).rounded()))% from cache" }
         return s
     }
