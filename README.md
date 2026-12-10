@@ -25,6 +25,9 @@ Everything runs on your Mac with your own `claude` CLI, so a company proxy or ga
   to a fresh session when its context grows large.
 - **Attachments**: attach or drop any file. Images and files Claude mentions show up as thumbnails and chips.
 - **Git**: commit & push a thread's branch, and remove its worktree when you are done.
+- **Jira**: the sidebar's "My Issues" row opens a Jira tab listing the issues assigned to you, read from the company
+  Jira MCP server (`https://mcp.jira.tools.sap/mcp`). Sign in once in the browser (OAuth); the token is refreshed
+  automatically and kept in `~/.claudeteam/jira/auth.json`. Read-only: the app never changes issues.
 - **Usage**: estimated cost per project and per thread, with the cache hit rate and a warning when caching stops working.
 - **Diagnostics**: a system check (claude, sign-in and proxy, git, app data) and a diagnostic bundle to share.
 

@@ -44,6 +44,8 @@ enum InspectorTab: Hashable {
     case threads, context
     case file(URL)
     case code(CodeTarget)
+    /// Jira issues assigned to the user (company Jira MCP server, read-only).
+    case jira
 }
 
 /// Ask a code panel to open a file (sidebar explorer click). `token` makes each click a new request.
@@ -80,6 +82,9 @@ final class AppModel: ObservableObject {
     @Published var showTerminal = false
     let terminals = TerminalStore()
     @Published var inspectorTab: InspectorTab = .threads
+    /// Jira page (global, not per project): its tab stays in the right panel until closed.
+    let jira = JiraStore()
+    @Published private(set) var jiraOpen = false
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var openCode: [CodeTarget] = []
     @Published private(set) var codeOpenRequest: CodeOpenRequest?
@@ -750,7 +755,23 @@ final class AppModel: ObservableObject {
         switch inspectorTab {
         case .code(let t): NotificationCenter.default.post(name: Self.closeTabNotification, object: t)
         case .file(let url): closeFile(url)
+        case .jira: closeJira()
         case .threads, .context: break
+        }
+    }
+
+    /// Sidebar Jira row: show the Jira tab in the right panel and load the list once.
+    func openJira() {
+        jiraOpen = true
+        inspectorTab = .jira
+        showInspector = true
+        jira.loadIfNeeded()
+    }
+
+    func closeJira() {
+        jiraOpen = false
+        if inspectorTab == .jira {
+            inspectorTab = openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? .threads
         }
     }
 

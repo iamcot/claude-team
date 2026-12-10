@@ -21,6 +21,17 @@ struct InspectorView: View {
                 HStack(spacing: 4) {
                     tabButton(.threads, "Threads", "list.bullet.rectangle")
                     tabButton(.context, "Context", "book")
+                    if app.jiraOpen {
+                        HStack(spacing: 4) {
+                            tabButton(.jira, "Jira", "checklist")
+                            Button { app.closeJira() } label: {
+                                Image(systemName: "xmark").scaledFont(size: 9, weight: .semibold)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("Close tab")
+                        }
+                    }
                     ForEach(app.openCode, id: \.self) { target in
                         HStack(spacing: 4) {
                             tabButton(.code(target), target.title, "chevron.left.forwardslash.chevron.right")
@@ -65,6 +76,7 @@ struct InspectorView: View {
                 switch app.inspectorTab {
                 case .threads: ThreadsPanel(app: app)
                 case .context: ContextTab(app: app)
+                case .jira: JiraPanel(store: app.jira)
                 case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
                 case .code: Color.clear
                 }

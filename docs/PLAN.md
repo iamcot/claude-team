@@ -104,6 +104,7 @@ Bố cục theo giao diện project của Claude trên web (người dùng gửi
 - **Giữa (project chat):** header tên project + menu (Change folder, Reveal in Finder, Open in VS Code). Chat với orchestrator; thẻ báo cáo của thread con nằm trong dòng chat, có link mở thread. Ô nhập bo tròn "Ask the orchestrator…", nút gửi/dừng ở góc phải ô; dưới ô là model picker, chi phí, cache, spinner khi đang chạy.
 - **Phải (inspector, bật/tắt được):** hai tab **Threads** và **Context**. Threads: danh sách thread con theo nhóm Running / Needs you / Ready for review / Done; bấm một thread → mở chat của thread đó ngay trong cột phải (nút ‹ quay lại danh sách, nút ✓ Mark done, menu ⋯: Reopen, Open in Terminal, Open in VS Code, View code / diff), có ô nhập riêng "Steer this thread…" và model picker riêng. Context: folder, branch, session id, model, tổng chi phí và cache, quy tắc "Always allow" (xoá được), memory của project.
 - Nút phóng to cột phải (thread chiếm cả cửa sổ) và nút ẩn/hiện cột phải trên toolbar.
+- **Jira (2026-12-10):** sidebar có mục Jira ("My Issues") nằm giữa Projects và Changes; bấm vào mở tab Jira ở cột phải: đăng nhập Jira công ty (MCP server `https://mcp.jira.tools.sap/mcp`) và danh sách issue được giao cho mình, nhóm theo project. Chỉ đọc. Chi tiết ở `docs/DECISIONS.md`.
 
 ### Xem và sửa code trong app
 

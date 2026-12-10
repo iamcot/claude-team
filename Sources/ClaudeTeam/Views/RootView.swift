@@ -186,6 +186,9 @@ struct ProjectSidebar: View {
                 }
                 .buttonStyle(.plain)
             }
+            Section("Jira") {
+                JiraSidebarRow(app: app, store: app.jira)
+            }
             if app.project != nil && !app.projectChanges.isEmpty {
                 Section {
                     if changesExpanded { ForEach(app.projectChanges, id: \.path) { c in
@@ -360,5 +363,34 @@ struct OrchestratorCacheBadge: View {
 
     var body: some View {
         if session.cacheLow { CacheWarning(session: session) }
+    }
+}
+
+/// Sidebar row between Projects and Changes: opens the Jira tab in the right panel.
+struct JiraSidebarRow: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var store: JiraStore
+
+    private var selected: Bool { app.showInspector && app.inspectorTab == .jira }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checklist")
+            Text("My Issues").lineLimit(1)
+            Spacer(minLength: 4)
+            if store.phase == .signingIn || store.phase == .loading {
+                ProgressView().controlSize(.mini)
+            } else if !store.signedIn {
+                Text("Sign in").scaledFont(size: 10).foregroundStyle(.secondary)
+            } else if store.loadedAt != nil {
+                Text("\(store.issues.count)").scaledFont(size: 10).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .contentShape(Rectangle())
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.secondary.opacity(0.18) : Color.clear))
+        .onTapGesture { app.openJira() }
+        .help("Jira issues assigned to you")
     }
 }
