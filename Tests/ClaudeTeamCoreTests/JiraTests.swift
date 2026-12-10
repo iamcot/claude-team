@@ -201,4 +201,16 @@ final class JiraTests: XCTestCase {
         XCTAssertEqual(JiraMarkdown.clean(#"\*\*\*\* configure"#), "  - configure")
         XCTAssertEqual(JiraMarkdown.clean("|Performance| ** | ** |"), "|Performance|  |  |")
     }
+
+    func testPromptsAndKeys() {
+        XCTAssertEqual(JiraPrompts.issueKeys(in: "SDFENG-6167: fix sort, see AB_C-2"), ["SDFENG-6167", "AB_C-2"])
+        let i = JiraIssue(key: "A-1", summary: "Fix it", status: "Open", assignee: "Me")
+        let p = JiraPrompts.workOn(i, detail: nil)
+        XCTAssertTrue(p.contains("A-1: Fix it"))
+        XCTAssertTrue(p.contains("Do not change anything in Jira"))
+        let ctx = JiraPrompts.sprintContext(sprint: nil, issues: [i], health: nil, changes: nil, teamFilter: "component = X",
+                                            byPoints: false, me: "Me")
+        XCTAssertTrue(ctx.contains("- A-1 | Open | Me | - | - | Fix it"))
+        XCTAssertTrue(ctx.contains("0 of 1 issues done"))
+    }
 }

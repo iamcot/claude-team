@@ -27,6 +27,10 @@ struct JiraPanel: View {
         .sheet(isPresented: Binding(get: { store.detailKey != nil }, set: { if !$0 { store.closeDetail() } })) {
             JiraIssueDetailView(store: store)
         }
+        .alert(store.askError ?? "", isPresented: Binding(get: { store.askError != nil && store.detailKey == nil },
+                                                          set: { if !$0 { store.askError = nil } })) {
+            Button("OK") { store.askError = nil }
+        }
     }
 
     private var topBar: some View {
@@ -407,6 +411,18 @@ struct JiraIssueMenu: View {
     let issue: JiraIssue
 
     var body: some View {
+        if let store = JiraStore.current {
+            Button("Work on This with Claude") { store.workOn(issue) }
+            Menu("Ask Claude") {
+                ForEach(JiraPrompts.issueQuestions, id: \.self) { q in Button(q) { store.ask(q, about: issue) } }
+                Divider()
+                Button("Your Own Question…") { store.showDetail(issue.key) }
+            }
+            ForEach(store.linkedThreads[issue.key] ?? []) { t in
+                Button("Open Thread: \(t.title)") { store.openThread?(t.id) }
+            }
+            Divider()
+        }
         Button("Open in Browser") { if let u = issue.url { NSWorkspace.shared.open(u) } }.disabled(issue.url == nil)
         Button("Copy Key") { copyToPasteboard(issue.key) }
         if let u = issue.url { Button("Copy Link") { copyToPasteboard(u.absoluteString) } }
@@ -469,6 +485,7 @@ struct SprintBoardView: View {
     @State private var query = ""
     @State private var page: Page = .board
     @State private var editingFilter = false
+    @State private var askingSprint = false
     /// Redraws when Settings switches the burndown between points and issues.
     @AppStorage(JiraStore.byPointsKey) private var byPointsSetting = true
 
@@ -596,6 +613,13 @@ struct SprintBoardView: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
+                    Button { askingSprint = true } label: {
+                        Label("Ask Claude", systemImage: "sparkles").scaledFont(size: 11)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .help("Ask the orchestrator about this sprint (the board's data is sent with the question)")
+                    .popover(isPresented: $askingSprint) { SprintAskView(store: store) { askingSprint = false } }
                     Button { editingFilter = true } label: {
                         Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
                             .scaledFont(size: 11)
@@ -721,6 +745,7 @@ struct SprintBoardView: View {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(columns) { col in
                         BoardColumn(title: col.id, color: jiraStatusColor(col.category), issues: col.issues, client: store.client,
+                                    linked: store.linkedThreads, openThread: { store.openThread?($0) },
                                     me: store.myName, health: store.health) { store.showDetail($0) }
                     }
                 }
@@ -738,6 +763,8 @@ private struct BoardColumn: View {
     let color: Color
     let issues: [JiraIssue]
     let client: JiraClient
+    let linked: [String: [ChatThread]]
+    let openThread: (String) -> Void
     let me: String?
     let health: JiraSprintHealth?
     let onOpen: (String) -> Void
@@ -752,7 +779,8 @@ private struct BoardColumn: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 6) {
                     ForEach(issues) { i in
-                        BoardCard(issue: i, mine: me != nil && i.assignee == me, client: client, days: health?.daysInStatus[i.key],
+                        BoardCard(issue: i, mine: me != nil && i.assignee == me, client: client,
+                                  threads: linked[i.key] ?? [], openThread: openThread, days: health?.daysInStatus[i.key],
                                   warnings: health?.warnings[i.key] ?? []).onTapGesture { onOpen(i.key) }
                     }
                 }
@@ -769,6 +797,8 @@ private struct BoardCard: View {
     let issue: JiraIssue
     let mine: Bool
     let client: JiraClient
+    var threads: [ChatThread] = []
+    var openThread: (String) -> Void = { _ in }
     var days: Int?
     var warnings: [String] = []
 
@@ -783,6 +813,14 @@ private struct BoardCard: View {
                 if let t = issue.type { Text(t).scaledFont(size: 10).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
                 OpenInBrowserButton(url: issue.url)
+                if let t = threads.first {
+                    Button { openThread(t.id) } label: {
+                        Image(systemName: "bubble.left.and.bubble.right.fill").scaledFont(size: 10)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .help("Claude thread: \(t.title) (\(t.status.rawValue))")
+                }
                 if let p = issue.points {
                     Text(fmt(p))
                         .scaledFont(size: 9, weight: .semibold)
@@ -1042,6 +1080,86 @@ struct JiraRichText: View {
     }
 }
 
+/// Under the issue title: "Work on this", ready-made questions, and a field for your own question.
+struct IssueAskBar: View {
+    @ObservedObject var store: JiraStore
+    let issue: JiraIssue
+    @State private var question = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button { store.workOn(issue) } label: { Label("Work on This", systemImage: "hammer") }
+                    .buttonStyle(.borderedProminent)
+                    .help("The orchestrator starts a thread for this issue, with its description and comments")
+                TextField("Ask Claude about this issue…", text: $question)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(send)
+                Button("Ask", action: send).disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
+                Menu {
+                    ForEach(JiraPrompts.issueQuestions, id: \.self) { q in Button(q) { store.ask(q, about: issue) } }
+                } label: { Image(systemName: "text.bubble") }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Ready-made questions")
+                if store.preparing == issue.key { ProgressView().controlSize(.small) }
+            }
+            if let threads = store.linkedThreads[issue.key], !threads.isEmpty {
+                HStack(spacing: 6) {
+                    Text("Threads:").scaledFont(size: 10).foregroundStyle(.secondary)
+                    ForEach(threads) { t in
+                        Button(t.title) { store.openThread?(t.id); store.closeDetail() }
+                            .buttonStyle(.link)
+                            .scaledFont(size: 10)
+                    }
+                }
+            }
+            if let e = store.askError {
+                Text(e).scaledFont(size: 10).foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func send() {
+        store.ask(question, about: issue)
+        question = ""
+    }
+}
+
+/// Popover of the board's "Ask Claude": ready-made questions or your own, sent with the sprint's data.
+struct SprintAskView: View {
+    @ObservedObject var store: JiraStore
+    let close: () -> Void
+    @State private var question = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Ask Claude about this sprint").scaledFont(size: 12, weight: .semibold)
+            Text("The orchestrator gets the sprint as the board shows it: issues, workload, warnings and changes.")
+                .scaledFont(size: 10).foregroundStyle(.secondary)
+            ForEach(JiraPrompts.sprintQuestions, id: \.self) { q in
+                Button(q) { send(q) }.buttonStyle(.link)
+            }
+            HStack {
+                TextField("Your question…", text: $question)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { send(question) }
+                Button("Ask") { send(question) }
+                    .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let e = store.askError { Text(e).scaledFont(size: 10).foregroundStyle(.red) }
+        }
+        .padding(14)
+        .frame(width: 400)
+    }
+
+    private func send(_ q: String) {
+        store.askSprint(q)
+        if store.askError == nil { close() }
+    }
+}
+
 // MARK: Sprint health and changes
 
 struct SprintHealthView: View {
@@ -1186,6 +1304,11 @@ struct JiraIssueDetailView: View {
                 Button("Close") { store.closeDetail() }.keyboardShortcut(.cancelAction)
             }
             .padding(12)
+            if let i = store.detail?.issue {
+                IssueAskBar(store: store, issue: i)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
             Divider()
             if let d = store.detail {
                 ScrollView { content(d).padding(16) }

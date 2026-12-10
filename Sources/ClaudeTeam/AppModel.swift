@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import Foundation
 import ClaudeTeamCore
@@ -85,6 +86,7 @@ final class AppModel: ObservableObject {
     /// Jira page (global, not per project): its tab stays in the right panel until closed.
     let jira = JiraStore()
     @Published private(set) var jiraOpen = false
+    private var jiraThreadsSub: AnyCancellable?
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var openCode: [CodeTarget] = []
     @Published private(set) var codeOpenRequest: CodeOpenRequest?
@@ -178,6 +180,7 @@ final class AppModel: ObservableObject {
         }
         notifier.setUp()
         installCloseTabShortcut()
+        bindJira()
         bootstrap()
     }
 
@@ -767,6 +770,26 @@ final class AppModel: ObservableObject {
         inspectorTab = .jira
         showInspector = true
         jira.loadIfNeeded()
+    }
+
+    /// Jira tab → orchestrator of the open project: questions and "Work on this" go to its chat; threads whose
+    /// title has an issue key show on that issue's card.
+    private func bindJira() {
+        jira.ask = { [weak self] text, display in
+            guard let self, let s = self.session else { return false }
+            s.send(text, display: display)
+            self.threadExpanded = false
+            return true
+        }
+        jira.canAsk = { [weak self] in self?.session != nil }
+        jira.openThread = { [weak self] id in self?.openThread(id) }
+        jiraThreadsSub = $threadManager
+            .map { m -> AnyPublisher<[ChatThread], Never> in
+                m.map { $0.$threads.eraseToAnyPublisher() } ?? Just([]).eraseToAnyPublisher()
+            }
+            .switchToLatest()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] threads in self?.jira.updateLinkedThreads(threads) }
     }
 
     func closeJira() {

@@ -161,9 +161,13 @@ final class JiraStore: ObservableObject {
         NotificationCenter.default.post(name: .jiraWebSession, object: nil)
     }
 
+    /// The app's one store (context menus of rows and cards reach "Work on this" through it).
+    static weak var current: JiraStore?
+
     init() {
         JiraWebSession.restore()
         webSignedIn = client.webBase.map { JiraWebSession.hasSession(for: $0) } ?? false
+        Self.current = self
         Task { [weak self] in
             guard let self else { return }
             let has = await self.client.hasToken
@@ -424,6 +428,70 @@ final class JiraStore: ObservableObject {
 
     private func recomputeHealth() {
         health = JiraSprintHealth.compute(issues: sprintIssues, sprint: sprint, entered: entered, dev: dev, snapshots: snapshots)
+    }
+
+    // MARK: Claude (orchestrator of the open project)
+
+    /// Sends (prompt, bubble text) to the orchestrator; false when no project is open. Set by `AppModel`.
+    var ask: ((String, String) -> Bool)?
+    var canAsk: () -> Bool = { false }
+    var openThread: ((String) -> Void)?
+    /// Threads of the open project whose title names an issue key ("Work on this" asks for the key in the title).
+    @Published private(set) var linkedThreads: [String: [ChatThread]] = [:]
+    @Published var askError: String?
+    @Published private(set) var preparing: String?
+
+    func updateLinkedThreads(_ threads: [ChatThread]) {
+        var out: [String: [ChatThread]] = [:]
+        for t in threads where t.status != .done {
+            for k in Set(JiraPrompts.issueKeys(in: t.title)) { out[k, default: []].append(t) }
+        }
+        if out != linkedThreads { linkedThreads = out }
+    }
+
+    private func send(_ prompt: String, display: String) {
+        if ask?(prompt, display) == true {
+            askError = nil
+            closeDetail()
+        } else {
+            askError = "Open a project first: questions go to its orchestrator."
+        }
+    }
+
+    /// Uses the open detail when it is this issue, else reads it (description and comments help Claude).
+    private func detailFor(_ issue: JiraIssue) async -> JiraIssueDetail? {
+        if let d = detail, d.issue.key == issue.key { return d }
+        return try? await client.issue(key: issue.key)
+    }
+
+    func workOn(_ issue: JiraIssue) {
+        guard canAsk() else { askError = "Open a project first: the thread is started by its orchestrator."; return }
+        preparing = issue.key
+        Task {
+            let d = await detailFor(issue)
+            preparing = nil
+            send(JiraPrompts.workOn(issue, detail: d), display: "Work on \(issue.key): \(issue.summary)")
+        }
+    }
+
+    func ask(_ question: String, about issue: JiraIssue) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        guard canAsk() else { askError = "Open a project first: questions go to its orchestrator."; return }
+        preparing = issue.key
+        Task {
+            let d = await detailFor(issue)
+            preparing = nil
+            send(JiraPrompts.ask(q, about: issue, detail: d), display: "\(q)\n(about \(issue.key): \(issue.summary))")
+        }
+    }
+
+    func askSprint(_ question: String) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        let ctx = JiraPrompts.sprintContext(sprint: sprint, issues: sprintIssues, health: health, changes: changes,
+                                            teamFilter: boardJQL, byPoints: byPoints, me: myName)
+        send(JiraPrompts.askSprint(q, context: ctx), display: "\(q)\n(about \(sprint?.name ?? "the sprint"), \(sprintIssues.count) issues from Jira)")
     }
 
     // MARK: Detail

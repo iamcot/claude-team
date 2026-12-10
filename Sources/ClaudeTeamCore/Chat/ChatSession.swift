@@ -139,6 +139,16 @@ public final class ChatSession: ObservableObject {
         deliver(trimmed)
     }
 
+    /// Sends `text` to claude but shows `display` as the user's bubble (e.g. a question asked from the Jira tab,
+    /// sent with the issue's details).
+    public func send(_ text: String, display: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        log.appendUser(display)
+        items = log.items
+        deliver(trimmed)
+    }
+
     /// Sends text to claude without a user bubble, showing `notice` instead (app requests such as the handoff summary).
     public func sendQuiet(_ text: String, notice: String? = nil) {
         if let notice { note(.info, notice) }
