@@ -481,15 +481,21 @@ struct SprintBoardView: View {
     @ObservedObject var store: JiraStore
     let filter: String
     /// nil = everyone, "" = only me, else a person's name.
-    @State private var person: String?
+    /// "" = everyone, "\u{1}me" = only mine, else a person's name (kept between launches).
+    @AppStorage("claudeteam.jira.boardPerson") private var personSetting = ""
+    private var person: String? {
+        get { personSetting.isEmpty ? nil : personSetting == Self.meTag ? "" : personSetting }
+        nonmutating set { personSetting = newValue == nil ? "" : newValue == "" ? Self.meTag : newValue! }
+    }
+    private static let meTag = "\u{1}me"
     @State private var query = ""
-    @State private var page: Page = .board
+    @AppStorage("claudeteam.jira.boardPage") private var page: Page = .board
     @State private var editingFilter = false
     @State private var askingSprint = false
     /// Redraws when Settings switches the burndown between points and issues.
     @AppStorage(JiraStore.byPointsKey) private var byPointsSetting = true
 
-    enum Page: String { case board, health, changes }
+    enum Page: String { case board, health, changes }  // RawRepresentable: stored by @AppStorage
 
     var body: some View {
         if let board = store.board {
@@ -614,7 +620,7 @@ struct SprintBoardView: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     Button { askingSprint = true } label: {
-                        Label("Ask Claude", systemImage: "sparkles").scaledFont(size: 11)
+                        Label("Ask Claude", systemImage: "sparkles").scaledFont(size: 11).lineLimit(1).fixedSize()
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.accentColor)
@@ -622,7 +628,7 @@ struct SprintBoardView: View {
                     .popover(isPresented: $askingSprint) { SprintAskView(store: store) { askingSprint = false } }
                     Button { editingFilter = true } label: {
                         Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
-                            .scaledFont(size: 11)
+                            .scaledFont(size: 11).lineLimit(1).fixedSize()
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(store.boardJQL.isEmpty ? Color.secondary : Color.accentColor)
@@ -631,6 +637,8 @@ struct SprintBoardView: View {
                     Button("Change Board") { store.changeBoard() }
                         .buttonStyle(.plain)
                         .scaledFont(size: 11)
+                        .lineLimit(1)
+                        .fixedSize()
                         .foregroundStyle(.secondary)
                         .help("Board: \(board.name)")
                 }

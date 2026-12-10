@@ -53,10 +53,19 @@ final class JiraStore: ObservableObject {
     var currentFilter: JiraFilter { filters.first { $0.id == filterId } ?? filters.first ?? JiraFilter.defaults[0] }
 
     /// Narrowing inside the loaded list (no new request): picked values per field, empty = all.
-    @Published var pickedStatus: Set<String> = []
-    @Published var pickedType: Set<String> = []
-    @Published var pickedPriority: Set<String> = []
-    @Published var pickedProject: Set<String> = []
+    /// Kept between launches (`claudeteam.jira.picked.<field>`).
+    @Published var pickedStatus: Set<String> = JiraStore.loadPicked("status") { didSet { Self.savePicked("status", pickedStatus) } }
+    @Published var pickedType: Set<String> = JiraStore.loadPicked("type") { didSet { Self.savePicked("type", pickedType) } }
+    @Published var pickedPriority: Set<String> = JiraStore.loadPicked("priority") { didSet { Self.savePicked("priority", pickedPriority) } }
+    @Published var pickedProject: Set<String> = JiraStore.loadPicked("project") { didSet { Self.savePicked("project", pickedProject) } }
+
+    static func loadPicked(_ field: String) -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: "claudeteam.jira.picked.\(field)") ?? [])
+    }
+
+    static func savePicked(_ field: String, _ v: Set<String>) {
+        UserDefaults.standard.set(Array(v).sorted(), forKey: "claudeteam.jira.picked.\(field)")
+    }
     @Published var sort: JiraSort = JiraSort(rawValue: UserDefaults.standard.string(forKey: JiraStore.sortKey) ?? "") ?? .server {
         didSet { UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey) }
     }
