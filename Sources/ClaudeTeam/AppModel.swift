@@ -761,7 +761,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Sidebar Jira row: show the Jira tab in the right panel and load the list once.
-    func openJira() {
+    func openJira(_ mode: JiraStore.Mode? = nil) {
+        if let mode { jira.mode = mode }
         jiraOpen = true
         inspectorTab = .jira
         showInspector = true

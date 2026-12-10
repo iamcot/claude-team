@@ -81,4 +81,41 @@ final class JiraTests: XCTestCase {
         f.save(nil)
         XCTAssertNil(f.load())
     }
+
+    func testParseBoardsAndSprints() {
+        let boards = JiraAgileParser.boards(JSONValue.parse(#"[{"id": "42", "name": "SDFENG board", "type": "scrum"}, {"id": 7, "name": "Other"}]"#))
+        XCTAssertEqual(boards.map(\.id), ["42", "7"])
+        let sprints = JiraAgileParser.sprints(JSONValue.parse(#"{"values": [{"id": 9, "name": "Sprint 12", "state": "ACTIVE", "startDate": "2026-12-01T08:00:00.000Z", "endDate": "2026-12-14T08:00:00.000Z", "goal": ""}]}"#))
+        XCTAssertEqual(sprints.first?.id, "9")
+        XCTAssertEqual(sprints.first?.state, "active")
+        XCTAssertNotNil(sprints.first?.end)
+        XCTAssertNil(sprints.first?.goal)
+    }
+
+    func testParseIssueDetail() {
+        let v = JSONValue.parse(#"""
+        {"key": "A-1", "summary": "S", "assignee": {"display_name": "Jane Doe"}, "reporter": {"displayName": "Bob"},
+         "description": "Text", "labels": ["x", "y"],
+         "comments": [{"id": "5", "author": {"display_name": "Bob"}, "body": "Hi", "created": "2026-12-09T10:00:00.000+0000"}],
+         "subtasks": [{"key": "A-2", "summary": "Sub"}],
+         "issuelinks": [{"type": {"name": "Blocks", "outward": "blocks"}, "outward_issue": {"key": "B-3", "summary": "Other"}}]}
+        """#)!
+        let d = JiraAgileParser.detail(v, webBase: nil)
+        XCTAssertEqual(d?.issue.assignee, "Jane Doe")
+        XCTAssertEqual(d?.reporter, "Bob")
+        XCTAssertEqual(d?.labels, ["x", "y"])
+        XCTAssertEqual(d?.comments.first?.body, "Hi")
+        XCTAssertEqual(d?.related.map { $0.relation }, ["Subtask", "blocks"])
+    }
+
+    func testADFText() {
+        let v = JSONValue.parse(#"{"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Hello"}]}]}"#)
+        XCTAssertEqual(JiraAgileParser.text(v), "Hello")
+    }
+
+    func testCoerceArgumentTypes() {
+        XCTAssertEqual(JiraClient.coerce("42", to: "integer"), .number(42))
+        XCTAssertEqual(JiraClient.coerce(.number(42), to: "string"), "42")
+        XCTAssertEqual(JiraClient.coerce("x", to: nil), "x")
+    }
 }

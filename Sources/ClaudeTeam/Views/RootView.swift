@@ -187,7 +187,8 @@ struct ProjectSidebar: View {
                 .buttonStyle(.plain)
             }
             Section("Jira") {
-                JiraSidebarRow(app: app, store: app.jira)
+                JiraSidebarRow(app: app, store: app.jira, mode: .mine)
+                JiraSidebarRow(app: app, store: app.jira, mode: .board)
             }
             if app.project != nil && !app.projectChanges.isEmpty {
                 Section {
@@ -366,31 +367,38 @@ struct OrchestratorCacheBadge: View {
     }
 }
 
-/// Sidebar row between Projects and Changes: opens the Jira tab in the right panel.
+/// Sidebar rows between Projects and Changes: open the Jira tab in the right panel on My Issues or the sprint board.
 struct JiraSidebarRow: View {
     @ObservedObject var app: AppModel
     @ObservedObject var store: JiraStore
+    let mode: JiraStore.Mode
 
-    private var selected: Bool { app.showInspector && app.inspectorTab == .jira }
+    private var selected: Bool { app.showInspector && app.inspectorTab == .jira && store.mode == mode }
+    private var busy: Bool {
+        mode == .mine ? (store.phase == .signingIn || store.phase == .loading) : store.boardPhase == .loading
+    }
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checklist")
-            Text("My Issues").lineLimit(1)
+            Image(systemName: mode == .mine ? "checklist" : "rectangle.split.3x1")
+            Text(mode == .mine ? "My Issues" : "Sprint Board").lineLimit(1)
             Spacer(minLength: 4)
-            if store.phase == .signingIn || store.phase == .loading {
+            if busy {
                 ProgressView().controlSize(.mini)
             } else if !store.signedIn {
-                Text("Sign in").scaledFont(size: 10).foregroundStyle(.secondary)
-            } else if store.loadedAt != nil {
+                if mode == .mine { Text("Sign in").scaledFont(size: 10).foregroundStyle(.secondary) }
+            } else if mode == .mine, store.loadedAt != nil {
                 Text("\(store.issues.count)").scaledFont(size: 10).foregroundStyle(.secondary)
+            } else if mode == .board, store.boardLoadedAt != nil, !store.sprintIssues.isEmpty {
+                let done = store.sprintIssues.filter { $0.statusCategory == "done" }.count
+                Text("\(done)/\(store.sprintIssues.count)").scaledFont(size: 10).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 6)
         .contentShape(Rectangle())
         .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.secondary.opacity(0.18) : Color.clear))
-        .onTapGesture { app.openJira() }
-        .help("Jira issues assigned to you")
+        .onTapGesture { app.openJira(mode) }
+        .help(mode == .mine ? "Jira issues assigned to you" : "Your team's active sprint")
     }
 }

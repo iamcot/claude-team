@@ -2,12 +2,12 @@ import Foundation
 
 public enum JiraError: Error, LocalizedError, Equatable {
     case notSignedIn
-    case noSearchTool
+    case noTool(String)
 
     public var errorDescription: String? {
         switch self {
         case .notSignedIn: return "Sign in to Jira to see your issues."
-        case .noSearchTool: return "The Jira server has no jira_search tool."
+        case .noTool(let t): return "The Jira server has no \(t) tool."
         }
     }
 }
@@ -23,8 +23,8 @@ public actor JiraClient {
     private let oauth: OAuthClient
     private let mcp: MCPHTTPClient
     private var state: OAuthState?
-    /// Property names of `jira_search`'s input schema (read once per sign-in).
-    private var searchProps: Set<String>?
+    /// Input-schema properties per tool (read once per sign-in).
+    private var schemas: [String: [String: JSONValue]]?
 
     public init(serverURL: URL = JiraClient.configuredServer(), file: OAuthStateFile = OAuthStateFile(),
                 session: URLSession = .shared) {
@@ -117,7 +117,7 @@ public actor JiraClient {
         next.tokens = try await oauth.exchange(code: code, verifier: verifier, state: next, registration: registration)
         state = next
         file.save(next)
-        searchProps = nil
+        schemas = nil
         mcp.reset()
         DiagLog.shared.log("jira: signed in")
     }
@@ -126,7 +126,7 @@ public actor JiraClient {
     public func signOut() {
         state?.tokens = nil
         file.save(state)
-        searchProps = nil
+        schemas = nil
         mcp.reset()
     }
 
@@ -166,36 +166,95 @@ public actor JiraClient {
         }
     }
 
-    // MARK: Read
+    // MARK: Read (never a write tool)
 
     public static let assignedJQL = "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
     public static let allAssignedJQL = "assignee = currentUser() ORDER BY updated DESC"
+    static let listFields = "summary,status,priority,issuetype,assignee,updated,duedate"
 
     public func search(jql: String, limit: Int = 50) async throws -> JiraSearchResult {
-        try await withToken { (token: String) -> JiraSearchResult in
-            let props = try await searchProperties(token: token)
-            var args: [String: JSONValue] = [:]
-            let jqlKey = ["jql", "query", "q"].first(where: { props.contains($0) }) ?? "jql"
-            args[jqlKey] = .string(jql)
-            if let k = ["limit", "max_results", "maxResults"].first(where: { props.contains($0) }) {
-                args[k] = .number(Double(limit))
+        let result = try await call("jira_search", [
+            (["jql", "query", "q"], .string(jql)),
+            (["limit", "max_results", "maxResults"], .number(Double(limit))),
+            (["fields"], .string(Self.listFields)),
+        ], required: ["jql"])
+        return JiraIssueParser.parse(toolResult: result, webBase: webBase)
+    }
+
+    /// Boards by project key (`SDFENG`) or by name.
+    public func boards(matching query: String) async throws -> [JiraBoard] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let isKey = !q.isEmpty && q.allSatisfy { $0.isUppercase || $0.isNumber || $0 == "_" }
+        let result = try await call("jira_get_agile_boards", [
+            (isKey ? ["project_key", "projectKey"] : ["board_name", "boardName", "name"], .string(q)),
+            (["limit", "max_results"], .number(50)),
+        ], required: [])
+        return JiraAgileParser.boards(MCPHTTPClient.json(of: result))
+    }
+
+    public func sprints(boardId: String, state: String = "active") async throws -> [JiraSprint] {
+        let result = try await call("jira_get_sprints_from_board", [
+            (["board_id", "boardId"], .string(boardId)),
+            (["state"], .string(state)),
+            (["limit", "max_results"], .number(50)),
+        ], required: ["board_id"])
+        return JiraAgileParser.sprints(MCPHTTPClient.json(of: result))
+    }
+
+    public func sprintIssues(sprintId: String, limit: Int = 200) async throws -> JiraSearchResult {
+        let result = try await call("jira_get_sprint_issues", [
+            (["sprint_id", "sprintId"], .string(sprintId)),
+            (["limit", "max_results"], .number(Double(limit))),
+            (["fields"], .string(Self.listFields)),
+        ], required: ["sprint_id"])
+        return JiraIssueParser.parse(toolResult: result, webBase: webBase)
+    }
+
+    public func issue(key: String) async throws -> JiraIssueDetail {
+        let result = try await call("jira_get_issue", [
+            (["issue_key", "issueKey", "key"], .string(key)),
+            (["comment_limit", "commentLimit"], .number(30)),
+        ], required: ["issue_key"])
+        guard let v = MCPHTTPClient.json(of: result), let d = JiraAgileParser.detail(v, webBase: webBase) else {
+            throw MCPHTTPError.badResponse(MCPHTTPClient.text(of: result) ?? "no issue")
+        }
+        return d
+    }
+
+    /// Calls a tool with arguments named as its input schema names them: each entry gives candidate names
+    /// (the first one the schema has wins; `required` ones fall back to the first candidate) and a value,
+    /// turned into a number or a string to match the schema's type.
+    private func call(_ tool: String, _ args: [([String], JSONValue)], required: Set<String>) async throws -> JSONValue {
+        try await withToken { (token: String) -> JSONValue in
+            let schemas = try await toolSchemas(token: token)
+            guard let props = schemas[tool] else { throw JiraError.noTool(tool) }
+            var out: [String: JSONValue] = [:]
+            for (names, value) in args {
+                guard let name = names.first(where: { props[$0] != nil }) ?? (required.contains(names[0]) ? names[0] : nil) else { continue }
+                out[name] = Self.coerce(value, to: props[name]?["type"]?.stringValue)
             }
-            if props.contains("fields") {
-                args["fields"] = "summary,status,priority,issuetype,updated,duedate"
-            }
-            let result = try await mcp.callTool("jira_search", arguments: .object(args), token: token)
-            return JiraIssueParser.parse(toolResult: result, webBase: webBase)
+            return try await mcp.callTool(tool, arguments: .object(out), token: token)
         }
     }
 
-    private func searchProperties(token: String) async throws -> Set<String> {
-        if let searchProps { return searchProps }
-        let list = try await mcp.request("tools/list", params: nil, token: token)
-        guard let tool = list["tools"]?.arrayValue?.first(where: { $0["name"]?.stringValue == "jira_search" }) else {
-            throw JiraError.noSearchTool
+    static func coerce(_ v: JSONValue, to type: String?) -> JSONValue {
+        switch (type, v) {
+        case ("integer", .string(let s)), ("number", .string(let s)): return Double(s).map { .number($0) } ?? v
+        case ("string", .number(let n)): return .string(n == n.rounded() ? String(Int(n)) : String(n))
+        default: return v
         }
-        let props = Set(tool["inputSchema"]?["properties"]?.objectValue?.keys.map { $0 } ?? [])
-        searchProps = props
-        return props
+    }
+
+    /// Input-schema properties of every tool, read once per sign-in.
+    private func toolSchemas(token: String) async throws -> [String: [String: JSONValue]] {
+        if let schemas { return schemas }
+        let list = try await mcp.request("tools/list", params: nil, token: token)
+        var out: [String: [String: JSONValue]] = [:]
+        for t in list["tools"]?.arrayValue ?? [] {
+            guard let name = t["name"]?.stringValue else { continue }
+            out[name] = t["inputSchema"]?["properties"]?.objectValue ?? [:]
+        }
+        schemas = out
+        return out
     }
 }

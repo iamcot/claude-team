@@ -11,16 +11,21 @@ public struct JiraIssue: Identifiable, Equatable, Sendable {
     public var statusCategory: String?
     public var type: String?
     public var priority: String?
+    public var assignee: String?
     public var updated: Date?
     public var due: String?
     public var url: URL?
+    /// The issue as the server sent it (shown under "Raw" in the detail view).
+    public var raw: JSONValue?
 
     public var project: String { key.split(separator: "-").first.map(String.init) ?? key }
 
     public init(key: String, summary: String, status: String? = nil, statusCategory: String? = nil, type: String? = nil,
-                priority: String? = nil, updated: Date? = nil, due: String? = nil, url: URL? = nil) {
+                priority: String? = nil, assignee: String? = nil, updated: Date? = nil, due: String? = nil,
+                url: URL? = nil, raw: JSONValue? = nil) {
         self.key = key; self.summary = summary; self.status = status; self.statusCategory = statusCategory
-        self.type = type; self.priority = priority; self.updated = updated; self.due = due; self.url = url
+        self.type = type; self.priority = priority; self.assignee = assignee; self.updated = updated; self.due = due
+        self.url = url; self.raw = raw
     }
 }
 
@@ -66,18 +71,7 @@ public enum JiraIssueParser {
 
     static func issue(from v: JSONValue, webBase: URL?) -> JiraIssue? {
         guard let key = v["key"]?.stringValue ?? v["issue_key"]?.stringValue else { return nil }
-        let f = v["fields"]
-        func pick(_ names: String...) -> JSONValue? {
-            for n in names {
-                if let x = v[n], !x.isNull { return x }
-                if let x = f?[n], !x.isNull { return x }
-            }
-            return nil
-        }
-        func name(_ x: JSONValue?) -> String? {
-            guard let x else { return nil }
-            return x.stringValue ?? x["name"]?.stringValue ?? x["value"]?.stringValue ?? x["display_name"]?.stringValue
-        }
+        func pick(_ names: String...) -> JSONValue? { field(v, names) }
         let statusV = pick("status")
         var category = statusV?["category"]?.stringValue
             ?? statusV?["statusCategory"]?["key"]?.stringValue
@@ -95,9 +89,31 @@ public enum JiraIssueParser {
                          statusCategory: category,
                          type: name(pick("issue_type", "issuetype", "type")),
                          priority: name(pick("priority")),
+                         assignee: person(pick("assignee")),
                          updated: pick("updated", "updated_at").flatMap { $0.stringValue }.flatMap(parseDate),
                          due: name(pick("duedate", "due_date")),
-                         url: url)
+                         url: url,
+                         raw: v)
+    }
+
+    /// First non-null value among `names`, at the top level or under `fields`.
+    static func field(_ v: JSONValue, _ names: [String]) -> JSONValue? {
+        for n in names {
+            if let x = v[n], !x.isNull { return x }
+            if let x = v["fields"]?[n], !x.isNull { return x }
+        }
+        return nil
+    }
+
+    static func name(_ x: JSONValue?) -> String? {
+        guard let x else { return nil }
+        return x.stringValue ?? x["name"]?.stringValue ?? x["value"]?.stringValue ?? x["display_name"]?.stringValue
+    }
+
+    static func person(_ x: JSONValue?) -> String? {
+        guard let x else { return nil }
+        return x.stringValue ?? x["display_name"]?.stringValue ?? x["displayName"]?.stringValue
+            ?? x["name"]?.stringValue ?? x["email"]?.stringValue
     }
 
     /// Jira dates: `2026-12-10T07:30:04.000+0000`, ISO 8601 with colon, or a plain date.

@@ -78,6 +78,15 @@ public final class MCPHTTPClient: @unchecked Sendable {
         return result
     }
 
+    /// The JSON a tools/call result carries: its text parsed as JSON, else `structuredContent`
+    /// (FastMCP servers wrap a string return as `{"result": "<json>"}` there).
+    public static func json(of result: JSONValue) -> JSONValue? {
+        if let t = text(of: result), let v = JSONValue.parse(t) { return v }
+        guard let s = result["structuredContent"], !s.isNull else { return nil }
+        if let inner = s["result"]?.stringValue, let v = JSONValue.parse(inner) { return v }
+        return s
+    }
+
     /// Joined text items of a tools/call result.
     public static func text(of result: JSONValue) -> String? {
         let parts = (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
