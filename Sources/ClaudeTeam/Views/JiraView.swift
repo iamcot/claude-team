@@ -456,6 +456,7 @@ struct SprintBoardView: View {
     @State private var person: String?
     @State private var query = ""
     @State private var page: Page = .board
+    @State private var editingFilter = false
 
     enum Page: String { case board, health, changes }
 
@@ -557,6 +558,14 @@ struct SprintBoardView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                Button { editingFilter = true } label: {
+                    Label(store.boardJQL.isEmpty ? "Team filter" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
+                        .scaledFont(size: 11)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(store.boardJQL.isEmpty ? Color.secondary : Color.accentColor)
+                .help(store.boardJQL.isEmpty ? "Show only part of the board (JQL), e.g. your component" : store.boardJQL)
+                .popover(isPresented: $editingFilter) { BoardFilterEditor(store: store) }
                 Button("Change Board") { store.changeBoard() }
                     .buttonStyle(.plain)
                     .scaledFont(size: 11)
@@ -776,6 +785,38 @@ private struct BoardCard: View {
     private func initials(_ name: String) -> String {
         let parts = name.split(whereSeparator: { $0 == " " || $0 == "," }).prefix(2)
         return parts.compactMap(\.first).map { String($0).uppercased() }.joined()
+    }
+}
+
+/// JQL kept with the board and added to the sprint query, e.g. `component in (SDF_Team_VN)`.
+struct BoardFilterEditor: View {
+    @ObservedObject var store: JiraStore
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Team filter").scaledFont(size: 12, weight: .semibold)
+            Text("JQL added to the sprint (board, Health and Changes). Also in Settings ▸ Jira.")
+                .scaledFont(size: 10).foregroundStyle(.secondary)
+            TextField("component in (SDF_Team_VN)", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12, design: .monospaced))
+                .onSubmit(apply)
+            HStack {
+                Button("Clear") { text = ""; apply() }.disabled(store.boardJQL.isEmpty)
+                Spacer()
+                Button("Apply", action: apply).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(14)
+        .frame(width: 380)
+        .onAppear { text = store.boardJQL }
+    }
+
+    private func apply() {
+        store.setBoardJQL(text)
+        dismiss()
     }
 }
 

@@ -11,6 +11,8 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             UsageSettings(app: app)
                 .tabItem { Label("Usage", systemImage: "dollarsign.circle") }
+            JiraSettings(store: app.jira)
+                .tabItem { Label("Jira", systemImage: "checklist") }
             DiagnosticsSettings(app: app)
                 .tabItem { Label("Diagnostics", systemImage: "stethoscope") }
         }
@@ -253,5 +255,39 @@ struct DiagnosticsSettings: View {
         case .warning: return .orange
         case .failed: return .red
         }
+    }
+}
+
+/// Jira: server, team filter for the sprint board, sign-out. Each team sets its own values.
+struct JiraSettings: View {
+    @ObservedObject var store: JiraStore
+    @AppStorage(JiraClient.serverKey) private var server = ""
+    @State private var teamFilter = ""
+
+    var body: some View {
+        Form {
+            Section("Server") {
+                TextField("Jira MCP server", text: $server, prompt: Text(JiraClient.defaultServer.absoluteString))
+                Text("Empty = \(JiraClient.defaultServer.absoluteString). A new server takes effect after you reopen ClaudeTeam.")
+                    .scaledFont(size: 10).foregroundStyle(.secondary)
+                LabeledContent("Signed in") { Text(store.signedIn ? "Yes" : "No").foregroundStyle(.secondary) }
+                if store.signedIn { Button("Sign Out of Jira") { store.signOut() } }
+            }
+            Section("Sprint board") {
+                TextField("Team filter (JQL)", text: $teamFilter, prompt: Text("component in (SDF_Team_VN)"))
+                    .font(.system(size: 12, design: .monospaced))
+                    .onSubmit { store.setBoardJQL(teamFilter) }
+                HStack {
+                    Text("Added to the active sprint's issues, so the board, Health and Changes show only your team's part.")
+                        .scaledFont(size: 10).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Apply") { store.setBoardJQL(teamFilter) }
+                        .disabled(teamFilter.trimmingCharacters(in: .whitespacesAndNewlines) == store.boardJQL)
+                }
+                LabeledContent("Board") { Text(store.board?.name ?? "not chosen").foregroundStyle(.secondary) }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { teamFilter = store.boardJQL }
     }
 }

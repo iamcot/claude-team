@@ -66,6 +66,18 @@ final class JiraStore: ObservableObject {
 
     // Sprint board
     @Published private(set) var board: JiraBoard? = JiraStore.savedBoard()
+    /// Team filter: JQL added to the sprint's issues (e.g. `component in (SDF_Team_VN)`). Set in Settings ▸ Jira
+    /// or from the board, one value for the whole app, so each team sets its own.
+    static let teamFilterKey = "claudeteam.jira.teamFilter"
+    @Published private(set) var boardJQL: String = UserDefaults.standard.string(forKey: JiraStore.teamFilterKey) ?? ""
+
+    func setBoardJQL(_ jql: String) {
+        let j = jql.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(j, forKey: Self.teamFilterKey)
+        guard j != boardJQL else { return }
+        boardJQL = j
+        if board != nil, signedIn { refreshBoard(keepSprint: true) }
+    }
     @Published private(set) var boardPhase: Phase = .idle
     @Published private(set) var boardResults: [JiraBoard]?
     @Published private(set) var searchingBoards = false
@@ -272,6 +284,7 @@ final class JiraStore: ObservableObject {
         boardTask?.cancel()
         boardPhase = .loading
         let wanted = keepSprint ? sprint?.id : nil
+        let jql = boardJQL
         boardTask = Task { [client] in
             do {
                 let list = try await client.sprints(boardId: board.id, state: "active")
@@ -285,7 +298,10 @@ final class JiraStore: ObservableObject {
                     return
                 }
                 sprint = s
-                let r = try await client.sprintIssues(sprintId: s.id)
+                // With a board filter the sprint is read through JQL (the sprint tool takes no JQL).
+                let r = jql.isEmpty
+                    ? try await client.sprintIssues(sprintId: s.id)
+                    : try await client.search(jql: "sprint = \(s.id) AND (\(jql))", limit: 300)
                 guard !Task.isCancelled else { return }
                 sprintIssues = r.issues
                 sprintRaw = r.rawText
@@ -304,7 +320,9 @@ final class JiraStore: ObservableObject {
 
     /// Snapshot today, compare with the last earlier snapshot, then fetch dates and dev info for the health view.
     private func afterSprintLoad(board: JiraBoard, sprint: JiraSprint) {
-        snapshots = snapshotStore.save(board: board.id, sprint: sprint.id, issues: sprintIssues)
+        // One snapshot file per board filter, so changing the filter does not show as added/removed issues.
+        let key = boardJQL.isEmpty ? sprint.id : sprint.id + "f" + String(Self.stableHash(boardJQL), radix: 36)
+        snapshots = snapshotStore.save(board: board.id, sprint: key, issues: sprintIssues)
         changes = JiraSprintChanges.compute(issues: sprintIssues, snapshots: snapshots)
         recomputeHealth()
         healthTask?.cancel()
@@ -340,6 +358,13 @@ final class JiraStore: ObservableObject {
             healthLoading = false
             healthNote = notes.isEmpty ? nil : notes.joined(separator: "\n")
         }
+    }
+
+    /// FNV-1a, stable across launches (unlike `hashValue`).
+    static func stableHash(_ s: String) -> UInt32 {
+        var h: UInt32 = 2166136261
+        for b in s.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return h
     }
 
     private func recomputeHealth() {
