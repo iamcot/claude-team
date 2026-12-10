@@ -6,6 +6,16 @@ struct InspectorView: View {
     @ObservedObject var app: AppModel
 
     var body: some View {
+        // The panel's width is fixed to the column: content wider than the column (a long line, a wide
+        // header) must not make the panel grow, which pushed the window buttons at the right out of view.
+        GeometryReader { geo in
+            panel(width: geo.size.width)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(Chrome.contentBackground)
+    }
+
+    private func panel(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
             if app.threadExpanded {
@@ -69,7 +79,7 @@ struct InspectorView: View {
                     .help("Hide the right panel")
             }
             .padding(.trailing, 14)
-            .frame(height: Chrome.headerHeight)
+            .frame(width: width, height: Chrome.headerHeight)
             .titleBarArea()
             Divider()
             ZStack {
@@ -88,8 +98,11 @@ struct InspectorView: View {
                         .allowsHitTesting(shown)
                 }
             }
+            // Exactly the column's width (an explicit width is what the VStack sees, whatever the content asks).
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .clipped()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Chrome.contentBackground)
     }
 
