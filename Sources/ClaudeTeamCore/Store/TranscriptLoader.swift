@@ -94,7 +94,8 @@ public enum TranscriptLoader {
                 let (text, tools) = assistantParts(message["content"])
                 if text.isEmpty && tools.isEmpty { continue }
                 // Mỗi dòng assistant thường chỉ một block: gộp các dòng liền kề.
-                if var last = entries.last, last.role == .assistant {
+                // Text after tool calls starts a new entry so the UI keeps "text, tools, text, tools" in order.
+                if var last = entries.last, last.role == .assistant, text.isEmpty || last.toolUses.isEmpty {
                     if !text.isEmpty { last.text += (last.text.isEmpty ? "" : "\n") + text }
                     last.toolUses += tools
                     entries[entries.count - 1] = last

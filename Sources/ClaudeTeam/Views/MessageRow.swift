@@ -4,6 +4,8 @@ import ClaudeTeamCore
 
 struct MessageRow: View {
     let item: ChatItem
+    /// Last item of the chat: its tool calls stay open; earlier groups fold into one line.
+    var isLast: Bool = false
     let onDecide: (String, PermissionChoice) -> Void
     var onOpenThread: ((String) -> Void)? = nil
 
@@ -25,7 +27,7 @@ struct MessageRow: View {
                 .layoutPriority(1)
             }
         case .assistant:
-            AssistantMessage(item: item)
+            AssistantMessage(item: item, isLast: isLast)
         case .permission:
             if let ask = item.permission {
                 PermissionCard(ask: ask, outcome: item.permissionOutcome, onDecide: onDecide)
@@ -67,13 +69,11 @@ struct MessageRow: View {
 
 struct AssistantMessage: View {
     let item: ChatItem
+    var isLast: Bool = false
     @State private var hovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !item.toolCalls.isEmpty {
-                ToolCallsView(calls: item.toolCalls)
-            }
             ForEach(MarkdownSegment.split(item.text)) { seg in
                 switch seg.kind {
                 case .text:
@@ -85,6 +85,10 @@ struct AssistantMessage: View {
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
                 }
+            }
+            if !item.toolCalls.isEmpty {
+                ToolCallsView(calls: item.toolCalls, active: isLast)
+                    .padding(.top, item.text.isEmpty ? 0 : 4)
             }
             if !item.streaming {
                 // Files the turn hands over: images as thumbnails (click opens them), other files as chips
@@ -109,22 +113,25 @@ struct AssistantMessage: View {
 
 struct ToolCallsView: View {
     let calls: [ToolCallItem]
-    @State private var expanded = true
+    /// True while this is the newest group; once something newer appears it folds to one summary line.
+    var active: Bool = true
+    @State private var expanded: Bool? = nil
+    private var isExpanded: Bool { expanded ?? active }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Button {
-                expanded.toggle()
+                expanded = !isExpanded
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    Text("\(calls.count) tool")
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    Text(calls.count == 1 ? "1 tool call" : "\(calls.count) tool calls")
                 }
                 .scaledFont(size: 10)
                 .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            if expanded {
+            if isExpanded {
                 ForEach(calls) { c in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         statusIcon(c.status)

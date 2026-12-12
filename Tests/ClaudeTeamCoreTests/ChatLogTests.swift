@@ -77,10 +77,12 @@ final class ChatLogTests: XCTestCase {
         XCTAssertEqual(log.items[1].toolCalls.first?.status, .error)
         // Message sau, không có delta: nối với dòng trống.
         log.apply(ev(#"{"type":"assistant","message":{"content":[{"type":"text","text":"Xong."}]}}"#))
-        XCTAssertEqual(log.items[1].text, "Để xem.\n\nXong.")
+        // Text after tool calls starts a new message.
+        XCTAssertEqual(log.items[1].text, "Để xem.")
+        XCTAssertEqual(log.items[2].text, "Xong.")
         // Subagent bị bỏ qua.
         log.apply(.streamDelta(text: "sub", parentToolUseId: "t9"))
-        XCTAssertEqual(log.items[1].text, "Để xem.\n\nXong.")
+        XCTAssertEqual(log.items[2].text, "Xong.")
     }
 
     func testErrorResultAddsErrorItem() {

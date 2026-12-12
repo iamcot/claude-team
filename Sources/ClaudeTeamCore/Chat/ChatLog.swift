@@ -94,11 +94,11 @@ public struct ChatLog: Sendable {
 
         case .assistant(let m):
             guard m.parentToolUseId == nil else { return }
-            let i = ensureAssistant()
+            var i = ensureAssistant()
             for block in m.content {
                 switch block {
                 case .text(let t):
-                    if !streamedSinceMessage && !t.isEmpty { appendText(t, to: i) }
+                    if !streamedSinceMessage && !t.isEmpty { appendText(t, to: i); i = currentAssistant ?? i }
                 case .toolUse(let id, let name, let input):
                     let call = ToolCallItem(id: id, name: name, summary: ToolSummary.summarize(name: name, input: input))
                     toolRefs[id] = ToolRef(item: i, call: items[i].toolCalls.count)
@@ -108,7 +108,7 @@ public struct ChatLog: Sendable {
                 }
             }
             streamedSinceMessage = false
-            needsSeparator = !items[i].text.isEmpty
+            needsSeparator = false
 
         case .user(let m):
             for block in m.content {
@@ -143,7 +143,17 @@ public struct ChatLog: Sendable {
         return items.count - 1
     }
 
+    /// Text that comes after tool calls starts a new message, so a message reads "text, then its tools" and the
+    /// tools of earlier steps stay above the text that followed them instead of piling up in one block.
     private mutating func appendText(_ text: String, to i: Int) {
+        var i = i
+        if !items[i].toolCalls.isEmpty {
+            items[i].streaming = false
+            items.append(ChatItem(kind: .assistant, streaming: true))
+            i = items.count - 1
+            currentAssistant = i
+            needsSeparator = false
+        }
         if needsSeparator && !items[i].text.isEmpty { items[i].text += "\n\n" }
         needsSeparator = false
         items[i].text += text

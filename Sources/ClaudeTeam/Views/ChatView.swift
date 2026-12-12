@@ -31,7 +31,8 @@ struct ChatView: View {
                                 .padding(.top, 40)
                         }
                         ForEach(session.items.suffix(shown)) { item in
-                            MessageRow(item: item, onDecide: onDecide, onOpenThread: onOpenThread)
+                            MessageRow(item: item, isLast: item.id == session.items.last?.id,
+                                       onDecide: onDecide, onOpenThread: onOpenThread)
                                 .id(item.id)
                         }
                         Color.clear.frame(height: 1).id(Self.bottomId)
