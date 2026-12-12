@@ -65,7 +65,9 @@ struct SentAttachments: View {
             let images = paths.filter { Attachments.isImage($0) }
             let others = paths.filter { !Attachments.isImage($0) }
             if !images.isEmpty {
-                HStack(spacing: 6) {
+                // Wraps onto more rows: a plain HStack of many fixed-size thumbnails got wider than the chat column,
+                // which then centred the whole message list and cut text off on both sides.
+                FlowLayout(spacing: 6, alignment: alignment) {
                     ForEach(Array(images.enumerated()), id: \.element) { i, p in ImageThumb(path: p, group: images, index: i) }
                 }
             }
@@ -87,6 +89,60 @@ struct SentAttachments: View {
                 .opacity(exists ? 1 : 0.5)
                 .help(exists ? "Show in Finder: \(p)" : "File no longer exists: \(p)")
             }
+        }
+    }
+}
+
+/// Lays children left to right and wraps to a new row when the proposed width runs out. Never reports a width
+/// wider than proposed (unless one child alone is wider), so it cannot push its container wider.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var alignment: HorizontalAlignment = .leading
+
+    private func rows(_ sizes: [CGSize], maxWidth: CGFloat) -> [[Int]] {
+        var rows: [[Int]] = [[]]
+        var x: CGFloat = 0
+        for (i, s) in sizes.enumerated() {
+            if !rows[rows.count - 1].isEmpty && x + spacing + s.width > maxWidth {
+                rows.append([])
+                x = 0
+            }
+            x += (rows[rows.count - 1].isEmpty ? 0 : spacing) + s.width
+            rows[rows.count - 1].append(i)
+        }
+        return rows
+    }
+
+    private func rowWidth(_ row: [Int], _ sizes: [CGSize]) -> CGFloat {
+        row.reduce(0) { $0 + sizes[$1].width } + spacing * CGFloat(max(row.count - 1, 0))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let maxW = proposal.width ?? .infinity
+        let rs = rows(sizes, maxWidth: maxW)
+        let w = rs.map { rowWidth($0, sizes) }.max() ?? 0
+        let h = rs.map { r in r.map { sizes[$0].height }.max() ?? 0 }.reduce(0, +) + spacing * CGFloat(max(rs.count - 1, 0))
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var y = bounds.minY
+        for r in rows(sizes, maxWidth: bounds.width) {
+            let rw = rowWidth(r, sizes)
+            var x: CGFloat
+            switch alignment {
+            case .trailing: x = bounds.maxX - rw
+            case .center: x = bounds.minX + (bounds.width - rw) / 2
+            default: x = bounds.minX
+            }
+            let rh = r.map { sizes[$0].height }.max() ?? 0
+            for i in r {
+                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sizes[i]))
+                x += sizes[i].width + spacing
+            }
+            y += rh + spacing
         }
     }
 }
