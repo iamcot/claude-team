@@ -22,7 +22,8 @@ final class ChatSessionTests: XCTestCase {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("ct-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         runDir = URL(fileURLWithPath: "/tmp/ctc-\(UUID().uuidString.prefix(8))", isDirectory: true)
-        broker = PermissionBroker(timeout: 20, policy: { t, n in ThreadIdentity.rolePolicy(threadId: t, toolName: n) })
+        // Không áp chính sách vai trò ở đây (orchestrator giờ không được dùng Bash); test này chỉ kiểm luồng thẻ duyệt.
+        broker = PermissionBroker(timeout: 20)
         let router = AppRouter(broker: broker)
         server = AppSocketServer(runDirectory: runDir, dispatcher: router.dispatcher)
         try server.start()

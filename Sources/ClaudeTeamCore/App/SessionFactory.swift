@@ -21,7 +21,19 @@ public enum SessionFactory {
     public static let permissionPromptTool = "mcp__claudeteam__permission_prompt"
 
     /// Tool cho phép sẵn (không hỏi). Không ảnh hưởng prefix cache (chỉ là quyền, không bỏ tool khỏi request).
-    public static let orchestratorAllowedTools = [
+    /// Orchestrator chỉ điều phối: đọc/tìm/lệnh/web đều giao thread (`orchestratorSettings`, `ThreadIdentity.rolePolicy`).
+    public static let orchestratorAllowedTools = ["mcp__claudeteam"]
+
+    /// `--settings` của orchestrator: rule `ask` (không phải `deny` tên trần, vì deny bỏ tool khỏi request và làm lệch
+    /// cache chung với thread con) cho các tool đọc, để cả lần đọc trong thư mục project cũng hỏi `permission_prompt`.
+    public static var orchestratorSettings: String {
+        let ask = ThreadIdentity.orchestratorDelegatedTools.map { JSONValue.string($0) }
+        let v: JSONValue = ["permissions": ["ask": .array(ask)]]
+        return v.compactString()
+    }
+
+    /// Research threads: read freely, plus read-only git.
+    public static let researchAllowedTools = [
         "mcp__claudeteam", "Read", "Glob", "Grep",
         "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git branch:*)",
     ]
@@ -69,7 +81,7 @@ public enum SessionFactory {
                              askBeforeEdits: Bool = false) -> SessionConfig {
         var c = base(ctx, cwd: thread.worktreePath ?? project.folder, threadId: thread.id, model: model)
         c.permissionMode = thread.mode == .code && !askBeforeEdits ? "acceptEdits" : "default"
-        c.allowedTools = thread.mode == .code ? childAllowedTools : orchestratorAllowedTools
+        c.allowedTools = thread.mode == .code ? childAllowedTools : researchAllowedTools
         return c
     }
 
@@ -105,6 +117,7 @@ public enum SessionFactory {
         var c = base(ctx, cwd: project.folder, threadId: ThreadIdentity.orchestrator(projectId: project.id), model: model)
         c.permissionMode = "default"
         c.allowedTools = orchestratorAllowedTools
+        c.settingsJSON = orchestratorSettings
         return c
     }
 }

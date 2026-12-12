@@ -27,8 +27,8 @@ public final class ThreadDirectory: @unchecked Sendable {
     }
 
     /// Role policy for `PermissionBroker`: orchestrator and research threads never edit files.
-    public func policy(threadId: String, toolName: String) -> String? {
-        if let reason = ThreadIdentity.rolePolicy(threadId: threadId, toolName: toolName) { return reason }
+    public func policy(threadId: String, toolName: String, input: JSONValue = [:]) -> String? {
+        if let reason = ThreadIdentity.rolePolicy(threadId: threadId, toolName: toolName, input: input) { return reason }
         if info(threadId)?.mode == .research, ThreadIdentity.fileEditTools.contains(toolName) {
             return "This is a read-only research thread: do not edit files. Report what should change instead."
         }

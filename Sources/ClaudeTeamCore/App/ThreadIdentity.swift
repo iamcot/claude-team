@@ -16,10 +16,28 @@ public enum ThreadIdentity {
     /// Tool sửa file: orchestrator không được dùng (app từ chối, không bỏ tool khỏi danh sách để giữ cache).
     public static let fileEditTools: Set<String> = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
+    /// Tool đọc/tìm/chạy lệnh/lấy web: orchestrator không tự dùng, giao thread (người dùng 2026-12-12: đọc code làm phình
+    /// context orchestrator). Phiên orchestrator chạy với rule `ask` cho các tool này (`SessionFactory.orchestratorSettings`)
+    /// để mọi lời gọi, kể cả đọc trong thư mục project, đi qua `permission_prompt`; app từ chối ở đây.
+    public static let orchestratorDelegatedTools: [String] = ["Read", "Glob", "Grep", "Bash", "WebFetch", "WebSearch"]
+
+    /// Thư mục app chép file người dùng đính kèm (`Attachments.stash`). Orchestrator vẫn được Read file ở đây.
+    public static let attachmentsMarker = "/.claudeteam/attachments/"
+
     /// Chính sách theo vai trò cho `PermissionBroker`.
-    public static func rolePolicy(threadId: String, toolName: String) -> String? {
-        if isOrchestrator(threadId), fileEditTools.contains(toolName) {
-            return "The orchestrator does not edit files. Delegate code changes to a child thread with spawn_thread, or tell the user what needs to change."
+    public static func rolePolicy(threadId: String, toolName: String, input: JSONValue = [:]) -> String? {
+        guard isOrchestrator(threadId) else { return nil }
+        if fileEditTools.contains(toolName) {
+            return "The orchestrator does not edit files. Delegate the change to a child thread with spawn_thread, or tell the user what needs to change."
+        }
+        if orchestratorDelegatedTools.contains(toolName) {
+            if toolName == "Read", let path = input["file_path"]?.stringValue,
+               URL(fileURLWithPath: path).standardizedFileURL.path.contains(attachmentsMarker) {
+                return nil
+            }
+            return "The orchestrator does not read, search or fetch content itself (\(toolName) is blocked) so its context stays small. "
+                + "Delegate this to a child thread with spawn_thread (mode research to only read and report) and ask it for a short summary; "
+                + "for an existing thread use message_thread. Do not try other tools to read it."
         }
         return nil
     }

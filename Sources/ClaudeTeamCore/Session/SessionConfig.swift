@@ -22,6 +22,8 @@ public struct SessionConfig: Sendable {
     public var permissionMode: String?
     public var allowedTools: [String] = []
     public var disallowedTools: [String] = []
+    /// JSON của `--settings` (ví dụ rule `permissions.ask`). Rule quyền không đổi danh sách tool nên không làm lệch cache.
+    public var settingsJSON: String?
     /// Phải GIỐNG HỆT nhau ở mọi phiên (orchestrator và thread con) để dùng chung cache.
     /// Hướng dẫn riêng theo vai trò/task đặt ở tin người dùng đầu tiên, không đặt ở đây.
     public var appendSystemPrompt: String?
@@ -80,6 +82,7 @@ public struct SessionConfig: Sendable {
         if let permissionMode { a += ["--permission-mode", permissionMode] }
         if !allowedTools.isEmpty { a += ["--allowedTools", allowedTools.joined(separator: ",")] }
         if !disallowedTools.isEmpty { a += ["--disallowedTools", disallowedTools.joined(separator: ",")] }
+        if let settingsJSON { a += ["--settings", settingsJSON] }
         if let appendSystemPrompt { a += ["--append-system-prompt", appendSystemPrompt] }
         if excludeDynamicSystemPromptSections { a.append("--exclude-dynamic-system-prompt-sections") }
         return a + extraArguments

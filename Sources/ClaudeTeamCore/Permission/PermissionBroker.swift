@@ -43,7 +43,7 @@ public final class PermissionBroker: @unchecked Sendable {
     public typealias RuleLookup = @Sendable (_ threadId: String) -> [ToolRule]
     public typealias RuleSaver = @Sendable (_ threadId: String, _ rule: ToolRule) -> Void
     /// Trả lý do từ chối nếu vai trò của thread không được dùng tool này.
-    public typealias RolePolicy = @Sendable (_ threadId: String, _ toolName: String) -> String?
+    public typealias RolePolicy = @Sendable (_ threadId: String, _ toolName: String, _ input: JSONValue) -> String?
     /// Project setting: allow without a card (`AutoApprove`).
     public typealias AutoAllow = @Sendable (_ threadId: String, _ toolName: String, _ input: JSONValue) -> Bool
 
@@ -66,7 +66,7 @@ public final class PermissionBroker: @unchecked Sendable {
     public init(timeout: TimeInterval = 540,
                 rules: @escaping RuleLookup = { _ in [] },
                 saveRule: @escaping RuleSaver = { _, _ in },
-                policy: @escaping RolePolicy = { _, _ in nil },
+                policy: @escaping RolePolicy = { _, _, _ in nil },
                 autoAllow: @escaping AutoAllow = { _, _, _ in false }) {
         self.timeout = timeout
         self.rules = rules
@@ -77,7 +77,7 @@ public final class PermissionBroker: @unchecked Sendable {
 
     /// Kết quả theo định dạng Claude Code đọc: `{"behavior":"allow","updatedInput":…}` hoặc `{"behavior":"deny","message":…}`.
     public func ask(threadId: String, toolName: String, input: JSONValue) async -> JSONValue {
-        if let reason = policy(threadId, toolName) { return Self.deny(reason) }
+        if let reason = policy(threadId, toolName, input) { return Self.deny(reason) }
         if autoAllow(threadId, toolName, input) || ToolRule.allows(rules(threadId), toolName: toolName, input: input) {
             return Self.allow(input)
         }

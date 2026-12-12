@@ -69,10 +69,46 @@ final class PermissionTests: XCTestCase {
     }
 
     func testRolePolicyDeniesOrchestratorEdits() async {
-        let broker = PermissionBroker(policy: { t, n in ThreadIdentity.rolePolicy(threadId: t, toolName: n) })
+        let broker = PermissionBroker(policy: { t, n, i in ThreadIdentity.rolePolicy(threadId: t, toolName: n, input: i) })
         let r = await broker.ask(threadId: ThreadIdentity.orchestrator(projectId: "p"), toolName: "Edit", input: [:])
         XCTAssertEqual(r["behavior"]?.stringValue, "deny")
         XCTAssertNil(ThreadIdentity.rolePolicy(threadId: "child-1", toolName: "Edit"))
+    }
+
+    func testOrchestratorDelegatesReading() async {
+        let orch = ThreadIdentity.orchestrator(projectId: "p")
+        let broker = PermissionBroker(policy: { t, n, i in ThreadIdentity.rolePolicy(threadId: t, toolName: n, input: i) },
+                                      autoAllow: { _, _, _ in true })
+        broker.onAsk = { _ in XCTFail("không được hỏi") }
+        for (tool, input) in [("Read", ["file_path": "/p/src/main.swift"]), ("Grep", ["pattern": "x"]),
+                              ("Glob", ["pattern": "**/*"]), ("Bash", ["command": "cat a.txt"]),
+                              ("WebFetch", ["url": "https://x.y"])] as [(String, JSONValue)] {
+            let r = await broker.ask(threadId: orch, toolName: tool, input: input)
+            XCTAssertEqual(r["behavior"]?.stringValue, "deny", tool)
+            XCTAssertTrue(r["message"]?.stringValue?.contains("spawn_thread") ?? false)
+        }
+        let att: JSONValue = ["file_path": "/Users/a/.claudeteam/attachments/ab12cd34/spec.pdf"]
+        XCTAssertNil(ThreadIdentity.rolePolicy(threadId: orch, toolName: "Read", input: att))
+        XCTAssertNotNil(ThreadIdentity.rolePolicy(threadId: orch, toolName: "Read",
+                                                  input: ["file_path": "/Users/a/.claudeteam/attachments/../app.db"]))
+        XCTAssertNil(ThreadIdentity.rolePolicy(threadId: "child-1", toolName: "Read", input: ["file_path": "/p/a"]))
+        XCTAssertNil(ThreadIdentity.rolePolicy(threadId: orch, toolName: "mcp__claudeteam__spawn_thread"))
+    }
+
+    func testOrchestratorSettingsAskForReadTools() throws {
+        let ctx = LaunchContext(claudePath: "claude", mcpBinaryPath: "mcp", socketPath: "/s", token: "t")
+        let c = SessionFactory.orchestrator(ctx, project: Project(id: "p", name: "p", folder: "/p"), model: nil)
+        let a = c.arguments()
+        let i = try XCTUnwrap(a.firstIndex(of: "--settings"))
+        let v = try JSONDecoder().decode(JSONValue.self, from: Data(a[i + 1].utf8))
+        XCTAssertEqual(v["permissions"]?["ask"], .array(ThreadIdentity.orchestratorDelegatedTools.map { .string($0) }))
+        XCTAssertEqual(c.allowedTools, ["mcp__claudeteam"])
+        // Danh sách tool và system prompt giữ giống thread con (cache chung).
+        let child = SessionFactory.child(ctx, project: Project(id: "p", name: "p", folder: "/p"),
+                                         thread: ChatThread(id: "t1", projectId: "p", title: "x", mode: .research), model: nil)
+        XCTAssertEqual(child.disallowedTools, c.disallowedTools)
+        XCTAssertEqual(child.appendSystemPrompt, c.appendSystemPrompt)
+        XCTAssertNil(child.settingsJSON)
     }
 
     func testSavedRuleAllowsWithoutAsking() async {

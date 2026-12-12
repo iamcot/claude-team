@@ -157,7 +157,7 @@ final class AppModel: ObservableObject {
                     MainActor.assumeIsolated { AppModel.current?.persistRule(projectId: pid, rule: rule) }
                 }
             },
-            policy: { threadId, toolName in dir.policy(threadId: threadId, toolName: toolName) },
+            policy: { threadId, toolName, input in dir.policy(threadId: threadId, toolName: toolName, input: input) },
             autoAllow: { threadId, toolName, input in
                 guard let pid = dir.projectId(of: threadId), let folder = book.autoApproveFolder(projectId: pid) else { return false }
                 return AutoApprove.allows(toolName: toolName, input: input, folder: folder)
