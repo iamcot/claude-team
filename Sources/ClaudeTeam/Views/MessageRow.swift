@@ -132,7 +132,7 @@ struct ToolCallsView: View {
             }
             .buttonStyle(.plain)
             if isExpanded {
-                ForEach(calls) { c in
+                ForEach(Array(calls.enumerated()), id: \.offset) { _, c in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         statusIcon(c.status)
                         Text(ToolSummary.displayName(c.name))

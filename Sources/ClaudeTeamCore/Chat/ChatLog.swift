@@ -100,6 +100,9 @@ public struct ChatLog: Sendable {
                 case .text(let t):
                     if !streamedSinceMessage && !t.isEmpty { appendText(t, to: i); i = currentAssistant ?? i }
                 case .toolUse(let id, let name, let input):
+                    // The same tool_use id can arrive twice (repeated assistant event); a duplicate id in the UI
+                    // list makes SwiftUI's stack layout corrupt its children and crash.
+                    if toolRefs[id] != nil { continue }
                     let call = ToolCallItem(id: id, name: name, summary: ToolSummary.summarize(name: name, input: input))
                     toolRefs[id] = ToolRef(item: i, call: items[i].toolCalls.count)
                     items[i].toolCalls.append(call)
