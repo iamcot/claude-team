@@ -202,9 +202,9 @@ public final class ChatSession: ObservableObject {
         }
     }
 
-    /// Text of the last assistant message.
+    /// Text of the last assistant message that has text (a message holding only tool calls is skipped).
     public var lastAssistantText: String {
-        items.last(where: { $0.kind == .assistant })?.text ?? ""
+        items.last(where: { $0.kind == .assistant && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.text ?? ""
     }
 
     /// Bấm Dừng: ngắt lượt, bỏ tin đang xếp hàng, huỷ thẻ quyền đang chờ.
@@ -320,7 +320,9 @@ public final class ChatSession: ObservableObject {
         log.apply(ev)
         items = log.items
         if case .result(let r) = ev {
-            onResult?(r, lastAssistantText)
+            // The result event carries the turn's final message; the chat log may not hold it yet.
+            let finalText = r.isSuccess ? r.text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            onResult?(r, finalText.isEmpty ? lastAssistantText : r.text)
             if !pendingReports.isEmpty {
                 let batch = pendingReports.joined(separator: "\n\n")
                 pendingReports.removeAll()

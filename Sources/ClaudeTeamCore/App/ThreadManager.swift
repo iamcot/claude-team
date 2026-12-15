@@ -227,13 +227,14 @@ public final class ThreadManager: ObservableObject {
         guard let t = thread(caller) else { return .failure(AppSocketError("unknown thread")) }
         let text = params["summary"]?.stringValue ?? ""
         let status = params["status"]?.stringValue ?? "progress"
+        // Summary before status: the status change fires the notification, which shows lastSummary.
+        if !text.isEmpty { setSummary(caller, Self.truncate(text.replacingOccurrences(of: "\n", with: " "), 200)) }
         switch status {
         case "blocked", "needs_decision": setStatus(caller, .needsYou)
         case "done": setStatus(caller, .reviewReady)
         default: break
         }
         reportedThisTurn[caller] = status
-        if !text.isEmpty { setSummary(caller, Self.truncate(text.replacingOccurrences(of: "\n", with: " "), 200)) }
         sendReport(t, status: status, body: text)
         return .success(["delivered": true])
     }
@@ -244,8 +245,8 @@ public final class ThreadManager: ObservableObject {
     public func markDone(_ id: String, note: String? = nil) {
         idleTasks.removeValue(forKey: id)?.cancel()
         sessions[id]?.stop()
-        setStatus(id, .done)
         if let note, !note.isEmpty { setSummary(id, note) }
+        setStatus(id, .done)
         schedule()
     }
 
@@ -389,7 +390,10 @@ public final class ThreadManager: ObservableObject {
         let firstTurn = awaitingFirstTurn.remove(id) != nil
         if ok, let reported = reportedThisTurn.removeValue(forKey: id) {
             orchestratorTurn.remove(id)
-            // Already reported during this turn: do not send the closing message as a second report.
+            // Already reported during this turn: do not send the closing message as a second report, but show it
+            // as the summary (the notification and thread list show the last message, not the earlier report).
+            let closing = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !closing.isEmpty { setSummary(id, Self.truncate(closing.replacingOccurrences(of: "\n", with: " "), 200)) }
             if !["blocked", "needs_decision"].contains(reported) { setStatus(id, .reviewReady) }
             armIdleStop(id)
             schedule()
@@ -398,8 +402,8 @@ public final class ThreadManager: ObservableObject {
         reportedThisTurn[id] = nil
         guard orchestratorTurn.remove(id) != nil || !ok else {
             // The user talked to the thread directly: update its status and summary, but do not report it.
-            setStatus(id, .reviewReady)
             setSummary(id, Self.truncate(text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " "), 200))
+            setStatus(id, .reviewReady)
             armIdleStop(id)
             schedule()
             return
@@ -411,8 +415,8 @@ public final class ThreadManager: ObservableObject {
             return
         }
         let body = ok ? text : (r.text.isEmpty ? "Turn ended with an error: \(r.subtype)" : r.text)
-        setStatus(id, ok ? .reviewReady : .failed)
         setSummary(id, Self.truncate(body.replacingOccurrences(of: "\n", with: " "), 200))
+        setStatus(id, ok ? .reviewReady : .failed)
         sendReport(thread(id) ?? t, status: ok ? "review_ready" : "failed", body: body)
         armIdleStop(id)
         schedule()
