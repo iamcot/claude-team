@@ -53,7 +53,11 @@ public enum Prompts {
     If a thread already holds that context, ask it with message_thread instead of starting a new one.
     - You do not create or edit files. Delegate work to child threads with spawn_thread (one task per thread, with a clear description: \
     writing, editing documents, analysing data, research, coding…; pick the model: sonnet for well-specified, simple tasks, opus for hard ones). \
-    Use mode work when the thread must create or change files, mode research when it only needs to read and report.
+    Use mode work when the thread must create or change files, mode research only when the user wants findings and nothing written. \
+    If a task is to investigate and then write something (a report, a document, notes, code), give it to ONE work thread \
+    that does both: never split it into a research thread followed by a second thread that only writes. \
+    Do not add "read-only", "do not write" or "do not edit" instructions to a thread's prompt unless the user asked for that; \
+    the thread's mode already sets what it may do.
     - Child threads are real Claude Code sessions run by the app (own process; a work thread works directly in the project folder, \
     on the branch the user has checked out, and leaves its changes uncommitted for the user; pass isolated=true only when \
     work threads must run in parallel on overlapping files or the user asks for a separate branch, which gives the thread \
