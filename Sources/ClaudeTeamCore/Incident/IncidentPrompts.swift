@@ -15,7 +15,10 @@ public enum IncidentPrompts {
     }
 
     public static func investigate(incidentId: String, jiraKey: String, ticket: String, continuing: Bool,
-                                   otherCode: String = "") -> String {
+                                   otherCode: String = "", notesFolder: String = "") -> String {
+        let notes = notesFolder.isEmpty ? "" : "- First, have the threads search the firefighter notes in \(notesFolder) "
+            + "(past incidents: symptoms, error messages, log signatures, how they were confirmed) for one like this; "
+            + "a match is the first guess to check.\n"
         let start = continuing
             ? "Continue the investigation of incident \(incidentId) (Jira \(jiraKey)); it was investigated before. Call incident_read first to see what was found, then pick up from there: message the earlier threads if they are still useful, or start new ones for what is still open."
             : "Investigate this production problem. The app opened incident \(incidentId) for Jira \(jiraKey) (Incident tab)."
@@ -24,7 +27,7 @@ public enum IncidentPrompts {
         \(start)
 
         How to run it:
-        - From the ticket, work out what failed (the request, form, sync job or hook), when, and any ids (correlation id, \
+        \(notes)- From the ticket, work out what failed (the request, form, sync job or hook), when, and any ids (correlation id, \
         request id, customer or record id). Record what you know with incident_update (correlation_id, impact).
         - Think of the 2 or 3 most likely causes and record each with incident_hypothesis (labels 1, 2, 3; status testing). \
         Typical causes: a recent change on our side (code, mapping, config), a change on the partner system's side, bad \
@@ -117,6 +120,42 @@ public enum IncidentPrompts {
         """
     }
 
+    /// "Close Out": classify for KPI tracking, write the firefighter note, and offer the Jira labels.
+    public static func closeOut(_ i: Incident, scheme: IncidentScheme, notesFolder: String) -> String {
+        let folder = notesFolder.isEmpty
+            ? "Ask me which folder holds our firefighter notes (I can also set it in Project Settings) before writing it."
+            : "Folder: \(notesFolder) (one Markdown file per incident, named <jira key>-<short slug>.md, plus an INDEX.md table: date, key, title, labels, one-line symptom, file link; add a row, keep the table sorted newest first)."
+        let labels = scheme.isEmpty ? "No label scheme is set (Settings): skip the classification." : """
+        Classify it for our KPI tracking with exactly one value per field from this scheme, and record it with \
+        incident_update classification {field: value} and classification_note (why, one or two lines):
+        \(scheme.promptText)
+        """
+        return """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        This incident is resolved. Close it out:
+        1. \(labels)
+        2. Write a firefighter note so the next on-call person solves a similar incident faster. Start a work thread \
+        for it (incident_id \(i.id)) and give it the findings below. \(folder) The note, in my language, with these \
+        sections: Symptoms (what the user saw, exact error messages, log signatures to search for); Root cause; How to \
+        confirm quickly (the log searches, queries and code to check, with the ids to replace); Fix or workaround; \
+        Left behind (test, alert or better message that now catches it, or "none"); Labels. Mask personal data. The \
+        thread records the file with incident_update note_path.
+        3. Tell me the Jira labels you would add, but do not change Jira until I press "Apply labels".
+
+        \(summary(i))
+        """
+    }
+
+    /// "Apply labels": add the classification labels to the Jira ticket (the user pressed the button).
+    public static func applyLabels(_ i: Incident, labels: [String]) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        Add these labels to Jira \(i.jiraKey ?? "the ticket") with jira_write (keep its existing labels, remove other \
+        labels with the same field prefix that conflict): \(labels.joined(separator: ", ")). I am asking for this \
+        Jira change. Tell me when it is done.
+        """
+    }
+
     /// The incident's findings in a few lines, for the prompts above.
     public static func summary(_ i: Incident) -> String {
         var lines = ["Incident: \(i.title)" + (i.jiraKey.map { " (Jira \($0))" } ?? "")]
@@ -135,6 +174,10 @@ public enum IncidentPrompts {
             lines.append("Payload diff: " + d.fields.map { "\($0.field) \($0.good ?? "-") → \($0.bad ?? "-")" }.joined(separator: "; "))
         }
         for m in i.data.missing { lines.append("Missing logs: \(m.source)" + (m.why.map { " (\($0))" } ?? "")) }
+        if !i.data.classification.isEmpty {
+            lines.append("Labels: " + i.data.classification.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))
+        }
+        if let n = i.data.notePath { lines.append("Firefighter note: \(n)") }
         for c in i.data.clues { lines.append("Clue from the user: \(c.kind.rawValue)" + (c.title.map { " \($0)" } ?? "") + " (incident_read has the text)") }
         return lines.joined(separator: "\n")
     }

@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 import ClaudeTeamCore
 
 /// Quy tắc "Luôn cho phép" theo project, giữ trong bộ nhớ (đọc từ socket thread) và ghi DB trên main.
@@ -151,6 +152,12 @@ final class AppModel: ObservableObject {
     static let chromeModeKey = "claudeteam.chromeMode"
     /// Every team's repositories, one per line ("SCT: ~/code/sct" or a repository URL), for incident investigations.
     static let otherCodeKey = "claudeteam.otherCode"
+    /// Labels for classifying incidents (KPI), one field per line; see `IncidentScheme`.
+    static let incidentSchemeKey = "claudeteam.incidentScheme"
+
+    static var incidentScheme: IncidentScheme {
+        IncidentScheme(text: UserDefaults.standard.string(forKey: incidentSchemeKey) ?? IncidentScheme.defaultText)
+    }
 
     nonisolated static var chromeMode: String {
         if let m = UserDefaults.standard.string(forKey: chromeModeKey) { return m }
@@ -914,7 +921,8 @@ final class AppModel: ObservableObject {
         let prompt = IncidentPrompts.investigate(incidentId: incident.id, jiraKey: issue.key,
                                                  ticket: JiraPrompts.issueContext(issue, detail: detail),
                                                  continuing: continuing,
-                                                 otherCode: ProjectPrefs.allOtherCode(m.projectId))
+                                                 otherCode: ProjectPrefs.allOtherCode(m.projectId),
+                                                 notesFolder: ProjectPrefs.notesFolder(m.projectId))
         s.send(prompt, display: "\(continuing ? "Continue investigating" : "Investigate") \(issue.key): \(issue.summary)")
         threadExpanded = false
         openIncident(incident.id)
@@ -932,6 +940,47 @@ final class AppModel: ObservableObject {
         guard let s = session else { return }
         s.send(prompt, display: display)
         threadExpanded = false
+    }
+
+    /// Close Out: mark solved, then ask the orchestrator to classify it and write the firefighter note.
+    func closeOut(_ i: Incident) {
+        guard let m = incidentManager else { return }
+        m.setStatus(i.id, .solved)
+        let now = m.incident(i.id) ?? i
+        askOrchestrator(IncidentPrompts.closeOut(now, scheme: Self.incidentScheme, notesFolder: ProjectPrefs.notesFolder(m.projectId)),
+                        display: "Close out \(i.shortName): labels and firefighter note")
+    }
+
+    /// Firefighter note: in the Code tab when it is inside the project folder, else the default app.
+    func openNote(_ path: String) {
+        let abs = (path as NSString).expandingTildeInPath
+        if let p = project, abs.hasPrefix(URL(fileURLWithPath: p.folder).standardizedFileURL.path + "/") || !abs.hasPrefix("/") {
+            openCodeAt(file: abs, line: nil)
+        } else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: abs))
+        }
+    }
+
+    func applyLabels(_ i: Incident) {
+        let labels = Self.incidentScheme.labels(i.data.classification)
+        guard !labels.isEmpty else { return }
+        askOrchestrator(IncidentPrompts.applyLabels(i, labels: labels),
+                        display: "Add labels to \(i.jiraKey ?? i.shortName): \(labels.joined(separator: ", "))")
+    }
+
+    /// All incidents of the open project (hidden ones too) as CSV for KPI tracking.
+    func exportIncidentsCSV() {
+        guard let m = incidentManager else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "incidents-\(project?.name ?? "project").csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Self.incidentScheme.csv(m.incidents).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
+        }
     }
 
     /// Jira page of an incident's ticket.

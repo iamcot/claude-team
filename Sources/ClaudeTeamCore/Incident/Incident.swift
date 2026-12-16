@@ -58,12 +58,21 @@ public struct IncidentData: Codable, Equatable, Sendable {
     public var threadIds: [String] = []
     /// Evidence the user found and added (a DB query result, logs another team sent, a note).
     public var clues: [IncidentClue] = []
+    /// Labels for KPI tracking, field → value of the team's scheme (`IncidentScheme`), e.g. "zeros-src": "sct-submit".
+    public var classification: [String: String] = [:]
+    /// Why these labels (one or two lines, user's language).
+    public var classificationNote: String?
+    /// Firefighter note written for this incident (path of the file).
+    public var notePath: String?
+    /// When it was marked solved.
+    public var solvedAt: Date?
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case source, jiraURL = "jira_url", correlationId = "correlation_id", rootCause = "root_cause", confidence,
-             reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids", clues
+             reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids", clues,
+             classification, classificationNote = "classification_note", notePath = "note_path", solvedAt = "solved_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -82,6 +91,10 @@ public struct IncidentData: Codable, Equatable, Sendable {
         hypotheses = try c.decodeIfPresent([IncidentHypothesis].self, forKey: .hypotheses) ?? []
         threadIds = try c.decodeIfPresent([String].self, forKey: .threadIds) ?? []
         clues = try c.decodeIfPresent([IncidentClue].self, forKey: .clues) ?? []
+        classification = try c.decodeIfPresent([String: String].self, forKey: .classification) ?? [:]
+        classificationNote = try c.decodeIfPresent(String.self, forKey: .classificationNote)
+        notePath = try c.decodeIfPresent(String.self, forKey: .notePath)
+        solvedAt = try c.decodeIfPresent(Date.self, forKey: .solvedAt)
     }
 }
 

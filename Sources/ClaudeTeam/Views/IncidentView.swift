@@ -22,6 +22,7 @@ struct IncidentView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         header(i)
                         rootCause(i, proxy: proxy)
+                        if i.data.rootCause != nil || i.status == .solved { wrapUp(i) }
                         if !i.data.steps.isEmpty { steps(i) }
                         if let d = i.data.payloadDiff, !d.fields.isEmpty { payloadDiff(d) }
                         if !i.data.hypotheses.isEmpty { guesses(i) }
@@ -49,6 +50,57 @@ struct IncidentView: View {
               let i = manager.incident(incidentId) else { return }
         app.askOrchestrator(IncidentPrompts.newClue(i, c),
                             display: "New clue for \(i.shortName): \(c.title ?? c.kind.label)")
+    }
+
+    // MARK: Wrap-up (labels for KPI, firefighter note)
+
+    private func wrapUp(_ i: Incident) -> some View {
+        let scheme = AppModel.incidentScheme
+        let labels = scheme.labels(i.data.classification)
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionTitle("Wrap-up")
+            if !scheme.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(scheme.fields, id: \.name) { f in
+                        Menu {
+                            ForEach(f.values, id: \.self) { v in
+                                Button(v) { manager.setLabel(i.id, field: f.name, value: v) }
+                            }
+                            Divider()
+                            Button("None") { manager.setLabel(i.id, field: f.name, value: nil) }
+                        } label: {
+                            Text("\(f.name): \(i.data.classification[f.name] ?? "—")")
+                                .scaledFont(size: 11, design: .monospaced)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.1)))
+                    }
+                }
+                if let n = i.data.classificationNote {
+                    Text(n).scaledFont(size: 11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let path = i.data.notePath {
+                HStack(spacing: 6) {
+                    Image(systemName: "book.closed").foregroundStyle(.secondary)
+                    Text(path).scaledFont(size: 11, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                    Button("Open") { app.openNote(path) }.buttonStyle(.link).scaledFont(size: 11)
+                }
+            }
+            HStack(spacing: 8) {
+                Button { app.closeOut(i) } label: { Label(i.data.notePath == nil ? "Close Out" : "Close Out Again", systemImage: "checkmark.seal") }
+                    .disabled(app.session == nil)
+                    .help("Mark solved, pick the KPI labels and write a firefighter note so the next one is faster")
+                if let key = i.jiraKey, !labels.isEmpty {
+                    Button { app.applyLabels(i) } label: { Label("Add Labels to \(key)", systemImage: "tag") }
+                        .disabled(app.session == nil)
+                        .help(labels.joined(separator: ", "))
+                }
+            }
+        }
     }
 
     // MARK: Clues from the user

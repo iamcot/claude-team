@@ -396,6 +396,8 @@ struct IncidentsSection: View {
                     SectionToggle(title: "Incidents (\(manager.visible.count))", expanded: $expanded)
                     Menu {
                         Toggle("Hide Solved", isOn: $hideSolved)
+                        Divider()
+                        Button("Export for KPI (CSV)…") { app.exportIncidentsCSV() }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
                     }

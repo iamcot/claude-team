@@ -155,6 +155,28 @@ final class IncidentTests: XCTestCase {
         XCTAssertTrue(m.incident(i.id)!.data.clues.isEmpty)
     }
 
+    func testSchemeLabelsAndCSV() throws {
+        let scheme = IncidentScheme(text: IncidentScheme.defaultText + "\n# comment: x\nbroken line")
+        XCTAssertEqual(scheme.fields.map(\.name), ["zeros-src", "zeros-silent", "zeros-det", "zeros-cause", "zeros-left"])
+        let (m, _, _) = try makeManager()
+        let i = m.open(jiraKey: "SDFENG-6262", title: "Approve, form Failed").incident
+        _ = m.handle(method: "incident_update", params: [
+            "incident_id": .string(i.id), "status": "solved",
+            "classification": ["zeros-src": "sct-submit", "zeros-cause": "3rdparty", "zeros-left": "made-up"],
+            "note_path": "docs/firefighter/SDFENG-6262-sct-failed.md",
+        ], caller: "orch:x")
+        m.setLabel(i.id, field: "zeros-det", value: "customer")
+        let now = m.incident(i.id)!
+        XCTAssertNotNil(now.data.solvedAt)
+        XCTAssertEqual(scheme.labels(now.data.classification),
+                       ["zeros-src-sct-submit", "zeros-det-customer", "zeros-cause-3rdparty"])
+        let csv = scheme.csv([now])
+        XCTAssertTrue(csv.hasPrefix("jira_key,title,status,created,solved"))
+        XCTAssertTrue(csv.contains("SDFENG-6262,\"Approve, form Failed\",solved"))
+        XCTAssertTrue(csv.contains(",sct-submit,,customer,3rdparty,made-up,"))
+        XCTAssertTrue(IncidentPrompts.closeOut(now, scheme: scheme, notesFolder: "/n").contains("zeros-src: sbpa | sct-submit"))
+    }
+
     func testPromptsMentionIncident() {
         var i = Incident(projectId: "p", jiraKey: "SDF-9", title: "T")
         i.data.steps = [IncidentStep(order: 1, title: "Call", status: .failed, result: "400")]

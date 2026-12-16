@@ -32,6 +32,13 @@ enum ProjectPrefs {
     /// incident investigations so threads read that code instead of guessing.
     static func otherCode(_ id: String) -> String { UserDefaults.standard.string(forKey: key(id, "otherCode")) ?? "" }
 
+    /// Folder of the firefighter notes / rulebook (one Markdown file per past incident): read first when investigating,
+    /// written by Close Out.
+    static func notesFolder(_ id: String) -> String {
+        (UserDefaults.standard.string(forKey: key(id, "notesFolder")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    static func setNotesFolder(_ id: String, _ v: String) { UserDefaults.standard.set(v, forKey: key(id, "notesFolder")) }
+
     /// What investigations get: the app-wide list (Settings, every team's repos) plus this project's own lines.
     static func allOtherCode(_ id: String) -> String {
         let global = UserDefaults.standard.string(forKey: AppModel.otherCodeKey) ?? ""
@@ -56,6 +63,7 @@ struct ProjectSettingsView: View {
     @State private var engine = ThreadEngine.claude
     @State private var instructions = ""
     @State private var otherCode = ""
+    @State private var notesFolder = ""
     @State private var confirmRemove = false
 
     private var memory: ProjectMemory { ProjectMemory(projectId: project.id) }
@@ -108,6 +116,12 @@ struct ProjectSettingsView: View {
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }
+                Section("Incidents") {
+                    TextField("Firefighter notes folder", text: $notesFolder, prompt: Text("e.g. ~/code/sdf/docs/firefighter"))
+                    Text("Past incidents, one Markdown file each. Investigations read them first; Close Out writes a new one there.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                }
                 Section("Code of other systems") {
                     TextEditor(text: $otherCode)
                         .font(.system(size: 12, design: .monospaced))
@@ -155,6 +169,7 @@ struct ProjectSettingsView: View {
         engine = ProjectPrefs.threadEngine(project.id)
         instructions = memory.instructions
         otherCode = ProjectPrefs.otherCode(project.id)
+        notesFolder = ProjectPrefs.notesFolder(project.id)
     }
 
     private func save() {
@@ -163,6 +178,7 @@ struct ProjectSettingsView: View {
         ProjectPrefs.setMaxThreads(project.id, customLimit ? limit : nil)
         ProjectPrefs.setAskBeforeEdits(project.id, askBeforeEdits)
         ProjectPrefs.setOtherCode(project.id, otherCode)
+        ProjectPrefs.setNotesFolder(project.id, notesFolder)
         ProjectPrefs.setAutoApprove(project.id, autoApprove)
         ProjectPrefs.setThreadEngine(project.id, engine)
         app.refreshAutoApprove(projectId: project.id)

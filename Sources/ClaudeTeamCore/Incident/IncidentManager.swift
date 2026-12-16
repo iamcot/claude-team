@@ -95,7 +95,19 @@ public final class IncidentManager: ObservableObject {
 
     public func setHidden(_ id: String, _ hidden: Bool) { change(id) { $0.hidden = hidden } }
 
-    public func setStatus(_ id: String, _ status: IncidentStatus) { change(id) { $0.status = status } }
+    public func setStatus(_ id: String, _ status: IncidentStatus) {
+        change(id) { i in
+            if status == .solved && i.status != .solved { i.data.solvedAt = Date() }
+            i.status = status
+        }
+    }
+
+    /// One label picked in the Incident tab; nil value clears the field.
+    public func setLabel(_ id: String, field: String, value: String?) {
+        change(id) { i in
+            if let v = Self.clean(value) { i.data.classification[field] = Self.cut(v, 60) } else { i.data.classification[field] = nil }
+        }
+    }
 
     /// Deletes it for good (the database row).
     public func delete(_ id: String) {
@@ -194,7 +206,18 @@ public final class IncidentManager: ObservableObject {
     private func update(_ id: String, _ p: JSONValue) {
         change(id) { i in
             if let t = Self.clean(p["title"]?.stringValue) { i.title = Self.cut(t, 300) }
-            if let s = p["status"]?.stringValue, let st = IncidentStatus(rawValue: s) { i.status = st }
+            if let s = p["status"]?.stringValue, let st = IncidentStatus(rawValue: s) {
+                if st == .solved && i.status != .solved { i.data.solvedAt = Date() }
+                i.status = st
+            }
+            if let o = p["classification"]?.objectValue {
+                for (k, v) in o.prefix(20) {
+                    guard let field = Self.clean(k) else { continue }
+                    i.data.classification[Self.cut(field, 60)] = Self.clean(v.stringValue).map { Self.cut($0, 60) }
+                }
+            }
+            if let v = p["classification_note"]?.stringValue { i.data.classificationNote = Self.clean(v).map { Self.cut($0, 1000) } }
+            if let v = p["note_path"]?.stringValue { i.data.notePath = Self.clean(v).map { Self.cut($0, 500) } }
             if let v = p["root_cause"]?.stringValue { i.data.rootCause = Self.clean(v).map { Self.cut($0, Self.maxText) } }
             if let v = p["confidence"]?.intValue { i.data.confidence = min(100, max(0, v)) }
             if let v = p["reproduced"]?.boolValue { i.data.reproduced = v }

@@ -35,6 +35,7 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.chromeURLKey) private var chromeURL = ""
     @AppStorage(AppModel.chromeModeKey) private var chromeMode = AppModel.chromeMode
     @AppStorage(AppModel.otherCodeKey) private var otherCode = ""
+    @AppStorage(AppModel.incidentSchemeKey) private var incidentScheme = IncidentScheme.defaultText
     @State private var chromeError: String?
     @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
@@ -125,6 +126,16 @@ struct GeneralSettings: View {
                      + "Missing one? Threads ask you. Projects can add their own in Project Settings.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
+            }
+            Section("Incident labels (KPI)") {
+                TextEditor(text: $incidentScheme)
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(minHeight: 90)
+                Text("One field per line: “field: value, value, …”. Close Out picks one value per field; the Jira label is field-value (e.g. zeros-src-sct-submit). "
+                     + "Sidebar ▸ Incidents ▸ Export for KPI writes a CSV with these columns.")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
+                Button("Reset to ZeroS Labels") { incidentScheme = IncidentScheme.defaultText }
             }
             Section("New projects") {
                 Picker("Default model", selection: $defaultModel) {
