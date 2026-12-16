@@ -19,4 +19,4 @@ App macOS (SwiftUI) tái tạo trải nghiệm "project" của Claude Code cloud
 - Không có máy Mac trong môi trường cloud. CI GitHub Actions (`macos-15`) vẫn chạy sau mỗi push nhưng **không cần chờ** (người dùng quyết định 2026-12-07 vì quá chậm): push xong là báo, người dùng tự build trên máy; khi người dùng báo lỗi build hoặc cần chắc chắn thì mới đọc log CI.
 - Push thẳng lên `main` (người dùng đã đồng ý). Commit nhỏ, message tiếng Việt, mô tả việc đã làm.
 - Làm từng mốc (M1, M2…), xong mốc thì dừng cho người dùng test trên máy thật.
-- Mọi chữ hiển thị trong app (UI, thông báo, lỗi) và prompt gửi cho claude bằng **tiếng Anh** (người dùng quyết định 2026-12-07). Tài liệu và commit message vẫn tiếng Việt.
+- Mọi chữ hiển thị trong app (UI, thông báo, lỗi) và prompt gửi cho claude bằng **tiếng Anh** (người dùng quyết định 2026-12-07), dùng từ đơn giản dễ hiểu. Nội dung AI tạo cho người dùng đọc theo ngôn ngữ người dùng (2026-12-16). Tài liệu và commit message vẫn tiếng Việt.
