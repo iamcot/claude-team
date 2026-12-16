@@ -33,6 +33,8 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.handoffTokensKey) private var handoffTokens = 150_000
     @AppStorage(AppModel.chromeEnabledKey) private var chromeEnabled = false
     @AppStorage(AppModel.chromeURLKey) private var chromeURL = ""
+    @AppStorage(AppModel.chromeModeKey) private var chromeMode = AppModel.chromeMode
+    @State private var chromeError: String?
     @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
     @AppStorage(TerminalFont.sizeKey) private var terminalFontSize = 12.0
@@ -70,18 +72,43 @@ struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section("Chrome (optional)") {
-                Toggle("Let threads use my Chrome (Chrome DevTools MCP)", isOn: $chromeEnabled)
+                Toggle("Let threads use Chrome (Chrome DevTools MCP)", isOn: $chromeEnabled)
                 LabeledContent("Node.js (npx)") {
                     Text(npxPath ?? "not found, install Node.js 20.19+ (brew install node)")
                         .foregroundStyle(npxPath == nil ? .red : .secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                TextField("Browser URL", text: $chromeURL, prompt: Text("empty = connect to my running Chrome automatically"))
-                    .disabled(!chromeEnabled)
-                Text("Threads can then open and read pages in the Chrome you are signed in to (for example ServiceNow). "
-                     + "In Chrome 144+ open chrome://inspect/#remote-debugging, turn on remote debugging and allow the connection when Chrome asks. "
-                     + "Reading tools run without asking; clicking, typing and running scripts show an approval card. "
+                Picker("Chrome to use", selection: $chromeMode) {
+                    Text("A Chrome just for Claude (recommended)").tag("claude")
+                    Text("My running Chrome (asks each time)").tag("mine")
+                    Text("Browser URL").tag("url")
+                }
+                .disabled(!chromeEnabled)
+                switch chromeMode {
+                case "mine":
+                    Text("In Chrome 144+ open chrome://inspect/#remote-debugging, turn on remote debugging and allow the connection each time Chrome asks.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                case "url":
+                    TextField("Browser URL", text: $chromeURL, prompt: Text("http://127.0.0.1:9222"))
+                        .disabled(!chromeEnabled)
+                    Text("A Chrome you started yourself with --remote-debugging-port and its own --user-data-dir.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                default:
+                    HStack {
+                        Button("Open Chrome for Claude") { chromeError = ClaudeChrome.start(bringToFront: true) }
+                            .disabled(!chromeEnabled)
+                        if let e = chromeError { Text(e).scaledFont(size: 10).foregroundStyle(.red) }
+                    }
+                    Text("The app opens a normal Chrome window with its own profile (~/.claudeteam/chrome-profile). "
+                         + "Sign in there once to the sites threads should read (ServiceNow, Kibana…); the sign-ins stay. "
+                         + "It also opens by itself in the background when a thread starts. Nothing to allow each time.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Reading tools run without asking; clicking, typing and running scripts show an approval card. "
                      + "Applies to threads started after you change it.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)

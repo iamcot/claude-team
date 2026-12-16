@@ -146,12 +146,30 @@ final class AppModel: ObservableObject {
     static let chromeEnabledKey = "claudeteam.chromeDevTools"
     /// Empty = connect to the running Chrome with `--autoConnect`; else a `--browserUrl` such as http://127.0.0.1:9222.
     static let chromeURLKey = "claudeteam.chromeDevToolsURL"
+    /// How threads reach Chrome: `claude` (Chrome just for Claude, started by the app, default), `mine` (my running
+    /// Chrome via `--autoConnect`, Chrome asks each time) or `url` (the Browser URL setting).
+    static let chromeModeKey = "claudeteam.chromeMode"
+
+    nonisolated static var chromeMode: String {
+        if let m = UserDefaults.standard.string(forKey: chromeModeKey) { return m }
+        let url = UserDefaults.standard.string(forKey: chromeURLKey) ?? ""
+        return url.trimmingCharacters(in: .whitespaces).isEmpty ? "claude" : "url"
+    }
 
     /// Chrome DevTools MCP for sessions that start now (read on every launch, so the Settings toggle needs no restart
     /// of the app: it applies to the next process of each thread). nil = off, or Node's `npx` was not found.
     static func chromeConfig() -> ChromeDevToolsConfig? {
         guard UserDefaults.standard.bool(forKey: chromeEnabledKey), let npx = ChromeDevToolsConfig.findNpx() else { return nil }
-        return ChromeDevToolsConfig(npxPath: npx, browserURL: UserDefaults.standard.string(forKey: chromeURLKey))
+        switch chromeMode {
+        case "mine":
+            return ChromeDevToolsConfig(npxPath: npx, browserURL: nil)
+        case "url":
+            return ChromeDevToolsConfig(npxPath: npx, browserURL: UserDefaults.standard.string(forKey: chromeURLKey))
+        default:
+            // Claude's own Chrome: started in the background when a session starts and it is not running yet.
+            ClaudeChrome.start(bringToFront: false)
+            return ChromeDevToolsConfig(npxPath: npx, browserURL: ClaudeChrome.browserURL)
+        }
     }
 
     private static func intSetting(_ key: String, _ fallback: Int) -> Int {

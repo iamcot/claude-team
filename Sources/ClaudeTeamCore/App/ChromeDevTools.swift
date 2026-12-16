@@ -66,3 +66,74 @@ public struct ChromeDevToolsConfig: Sendable, Equatable {
         return fm.isExecutableFile(atPath: s) ? s : nil
     }
 }
+
+/// Chrome just for Claude (user decision 2026-12-16: the `--autoConnect` prompts were annoying): the app starts Google
+/// Chrome with its own profile (`~/.claudeteam/chrome-profile`) and a debugging port, and every session connects to it
+/// with `--browserUrl`. It is a normal Chrome window; sign-ins made there (ServiceNow, Kibana…) stay in that profile.
+/// One Chrome is shared by all sessions (chrome-devtools-mcp launching its own would clash on the profile lock).
+/// Chrome 136+ refuses a debugging port on the default profile, hence the separate profile.
+public enum ClaudeChrome {
+    public static let port = 9333
+    public static var browserURL: String { "http://127.0.0.1:\(port)" }
+
+    public static func profileDirectory(home: String = NSHomeDirectory()) -> String {
+        home + "/.claudeteam/chrome-profile"
+    }
+
+    /// Google Chrome.app in /Applications or ~/Applications.
+    public static func appPath(home: String = NSHomeDirectory()) -> String? {
+        ["/Applications/Google Chrome.app", home + "/Applications/Google Chrome.app"]
+            .first { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    /// Something listens on the port (connect to 127.0.0.1 is instant when nothing does).
+    public static func isRunning() -> Bool {
+        #if canImport(Darwin)
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let r = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        return r == 0
+        #else
+        return false
+        #endif
+    }
+
+    /// Arguments for `open`: a new Chrome instance with the Claude profile and the debugging port.
+    public static func openArguments(appPath: String, background: Bool, home: String = NSHomeDirectory()) -> [String] {
+        (background ? ["-g"] : []) + ["-na", appPath, "--args",
+         "--user-data-dir=\(profileDirectory(home: home))", "--remote-debugging-port=\(port)",
+         "--no-first-run", "--no-default-browser-check"]
+    }
+
+    /// Starts Claude's Chrome unless it already runs; when it runs and `bringToFront`, shows it. Through `open` so
+    /// Chrome is not a child of the app. Returns an error message, or nil.
+    @discardableResult
+    public static func start(bringToFront: Bool) -> String? {
+        #if os(macOS)
+        guard let app = appPath() else { return "Google Chrome was not found in Applications." }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        if isRunning() {
+            guard bringToFront else { return nil }
+            // A new window in the running Claude Chrome (same profile, so it goes to that instance).
+            p.arguments = ["-na", app, "--args", "--user-data-dir=\(profileDirectory())", "--new-window"]
+        } else {
+            try? FileManager.default.createDirectory(atPath: profileDirectory(), withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+            p.arguments = openArguments(appPath: app, background: !bringToFront)
+        }
+        do { try p.run() } catch { return "Could not start Chrome: \(error.localizedDescription)" }
+        return nil
+        #else
+        return "Chrome is only supported on macOS."
+        #endif
+    }
+}
