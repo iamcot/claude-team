@@ -14,6 +14,7 @@ struct IncidentView: View {
 
     var body: some View {
         if let i = manager.incident(incidentId) {
+            GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -25,9 +26,11 @@ struct IncidentView: View {
                         ForEach(Array(i.data.missing.enumerated()), id: \.offset) { _, m in missing(i, m) }
                     }
                     .padding(16)
-                    // Exactly the panel's width: a long line must wrap, never widen the panel.
-                    .containerRelativeFrame(.horizontal, alignment: .leading)
+                    // Exactly the panel's width, so long lines wrap. Not containerRelativeFrame: its container here was
+                    // the whole detail column (chat + panel), which made the content as wide as both.
+                    .frame(width: geo.size.width, alignment: .leading)
                 }
+            }
             }
         } else {
             VStack(spacing: 6) {
