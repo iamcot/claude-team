@@ -8,10 +8,13 @@ public struct LaunchContext: Sendable {
     public var token: String
     /// `codex` binary for threads run with Codex; nil = not installed.
     public var codexPath: String?
+    /// Chrome DevTools MCP for claude sessions; nil = off (Settings).
+    public var chrome: ChromeDevToolsConfig?
 
-    public init(claudePath: String, mcpBinaryPath: String, socketPath: String, token: String, codexPath: String? = nil) {
+    public init(claudePath: String, mcpBinaryPath: String, socketPath: String, token: String, codexPath: String? = nil,
+                chrome: ChromeDevToolsConfig? = nil) {
         self.claudePath = claudePath; self.mcpBinaryPath = mcpBinaryPath
-        self.socketPath = socketPath; self.token = token; self.codexPath = codexPath
+        self.socketPath = socketPath; self.token = token; self.codexPath = codexPath; self.chrome = chrome
     }
 }
 
@@ -41,7 +44,7 @@ public enum SessionFactory {
     public static let disallowedTools = ["Agent", "Task"]
 
     public static func mcpConfigJSON(_ ctx: LaunchContext, threadId: String) -> String {
-        let cfg: JSONValue = ["mcpServers": ["claudeteam": [
+        var servers: [String: JSONValue] = ["claudeteam": [
             "command": .string(ctx.mcpBinaryPath),
             "args": [],
             "env": [
@@ -49,8 +52,9 @@ public enum SessionFactory {
                 "CLAUDETEAM_TOKEN": .string(ctx.token),
                 "CLAUDETEAM_THREAD_ID": .string(threadId),
             ],
-        ]]]
-        return cfg.compactString()
+        ]]
+        if let chrome = ctx.chrome { servers[ChromeDevToolsConfig.serverName] = chrome.serverJSON }
+        return JSONValue.object(servers).compactString()
     }
 
     /// Phần chung của mọi phiên.
@@ -70,6 +74,9 @@ public enum SessionFactory {
         return c
     }
 
+    /// Read-only Chrome tools join the allowed list of child threads when Chrome DevTools MCP is on.
+    static func chromeAllowed(_ ctx: LaunchContext) -> [String] { ctx.chrome == nil ? [] : ChromeDevToolsConfig.readOnlyTools }
+
     /// Tools a child thread may use without asking (edits inside a code worktree are allowed by acceptEdits).
     public static let childAllowedTools = [
         "mcp__claudeteam", "Read", "Glob", "Grep",
@@ -81,7 +88,7 @@ public enum SessionFactory {
                              askBeforeEdits: Bool = false) -> SessionConfig {
         var c = base(ctx, cwd: thread.worktreePath ?? project.folder, threadId: thread.id, model: model)
         c.permissionMode = thread.mode == .code && !askBeforeEdits ? "acceptEdits" : "default"
-        c.allowedTools = thread.mode == .code ? childAllowedTools : researchAllowedTools
+        c.allowedTools = (thread.mode == .code ? childAllowedTools : researchAllowedTools) + chromeAllowed(ctx)
         return c
     }
 

@@ -31,10 +31,13 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.autoResumeKey) private var autoResume = false
     @AppStorage(AppModel.notificationsKey) private var notifications = true
     @AppStorage(AppModel.handoffTokensKey) private var handoffTokens = 150_000
+    @AppStorage(AppModel.chromeEnabledKey) private var chromeEnabled = false
+    @AppStorage(AppModel.chromeURLKey) private var chromeURL = ""
     @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
     @AppStorage(TerminalFont.sizeKey) private var terminalFontSize = 12.0
     @State private var monoFamilies: [String] = []
+    @State private var npxPath: String?
 
     var body: some View {
         Form {
@@ -66,6 +69,24 @@ struct GeneralSettings: View {
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
             }
+            Section("Chrome (optional)") {
+                Toggle("Let threads use my Chrome (Chrome DevTools MCP)", isOn: $chromeEnabled)
+                LabeledContent("Node.js (npx)") {
+                    Text(npxPath ?? "not found, install Node.js 20.19+ (brew install node)")
+                        .foregroundStyle(npxPath == nil ? .red : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                TextField("Browser URL", text: $chromeURL, prompt: Text("empty = connect to my running Chrome automatically"))
+                    .disabled(!chromeEnabled)
+                Text("Threads can then open and read pages in the Chrome you are signed in to (for example ServiceNow). "
+                     + "In Chrome 144+ open chrome://inspect/#remote-debugging, turn on remote debugging and allow the connection when Chrome asks. "
+                     + "Reading tools run without asking; clicking, typing and running scripts show an approval card. "
+                     + "Applies to threads started after you change it.")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
+            }
+            .onAppear { npxPath = ChromeDevToolsConfig.findNpx() }
             Section("New projects") {
                 Picker("Default model", selection: $defaultModel) {
                     ForEach(ModelChoice.builtIn) { m in Text(m.label).tag(m.alias) }

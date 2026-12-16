@@ -39,6 +39,9 @@ public enum ThreadIdentity {
                 + "Delegate this to a child thread with spawn_thread (mode research to only read and report) and ask it for a short summary; "
                 + "for an existing thread use message_thread. Do not try other tools to read it."
         }
+        if toolName.hasPrefix(ChromeDevToolsConfig.toolPrefix) {
+            return "The orchestrator does not browse pages itself (\(toolName) is blocked). Delegate it to a child thread with spawn_thread; that thread has the Chrome tools."
+        }
         return nil
     }
 }

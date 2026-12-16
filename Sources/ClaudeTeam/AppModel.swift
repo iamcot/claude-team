@@ -134,6 +134,16 @@ final class AppModel: ObservableObject {
     static let autoResumeKey = "claudeteam.autoResume"
     static let notificationsKey = "claudeteam.notifications"
     static let handoffTokensKey = "claudeteam.handoffTokens"
+    static let chromeEnabledKey = "claudeteam.chromeDevTools"
+    /// Empty = connect to the running Chrome with `--autoConnect`; else a `--browserUrl` such as http://127.0.0.1:9222.
+    static let chromeURLKey = "claudeteam.chromeDevToolsURL"
+
+    /// Chrome DevTools MCP for sessions that start now (read on every launch, so the Settings toggle needs no restart
+    /// of the app: it applies to the next process of each thread). nil = off, or Node's `npx` was not found.
+    static func chromeConfig() -> ChromeDevToolsConfig? {
+        guard UserDefaults.standard.bool(forKey: chromeEnabledKey), let npx = ChromeDevToolsConfig.findNpx() else { return nil }
+        return ChromeDevToolsConfig(npxPath: npx, browserURL: UserDefaults.standard.string(forKey: chromeURLKey))
+    }
 
     private static func intSetting(_ key: String, _ fallback: Int) -> Int {
         UserDefaults.standard.object(forKey: key) as? Int ?? fallback
@@ -392,7 +402,8 @@ final class AppModel: ObservableObject {
                             rolePrompt: role(), history: history,
                             costBaseline: p.orchestratorSessionId.map(baseline) ?? 0) { [weak self] model in
             let current = self?.projectList.first(where: { $0.id == pid }) ?? p
-            return SessionFactory.orchestrator(ctx, project: current, model: model)
+            var c = ctx; c.chrome = AppModel.chromeConfig()
+            return SessionFactory.orchestrator(c, project: current, model: model)
         }
         s.onSessionId = { [weak self] sid in
             try? self?.projects?.setOrchestratorSession(id: pid, sessionId: sid)
@@ -413,7 +424,8 @@ final class AppModel: ObservableObject {
                 return SessionFactory.codexChild(ctx, codexPath: AppModel.codexPath() ?? "codex (not found)",
                                                  project: p, thread: thread, model: model)
             }
-            return SessionFactory.child(ctx, project: p, thread: thread, model: model,
+            var c = ctx; c.chrome = AppModel.chromeConfig()
+            return SessionFactory.child(c, project: p, thread: thread, model: model,
                                         askBeforeEdits: ProjectPrefs.askBeforeEdits(pid))
         }
         m.defaultEngine = { ProjectPrefs.threadEngine(pid) }
