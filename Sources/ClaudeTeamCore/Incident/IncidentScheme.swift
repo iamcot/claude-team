@@ -4,29 +4,51 @@ import Foundation
 /// `zeros-src: sbpa, sct-submit, rule, formgen, sync, ui, user, other`. A Jira label is `<field>-<value>`.
 public struct IncidentScheme: Equatable, Sendable {
     public struct Field: Equatable, Sendable {
+        /// Jira label prefix, e.g. zeros-src.
         public var name: String
+        /// Plain title shown in the app, e.g. "Where it broke"; nil = the name.
+        public var title: String?
         public var values: [String]
+        /// value → plain meaning, e.g. s3 → "User was told it worked".
+        public var meanings: [String: String] = [:]
+
+        public var displayTitle: String { title ?? name }
+        public func meaning(_ v: String) -> String? { meanings[v] }
     }
 
     public var fields: [Field]
 
-    /// ZeroS labels (user's strategy doc, 2026-12-16, section 4.4).
+    /// ZeroS labels (user's strategy doc, 2026-12-16, section 4.4), with plain meanings.
     public static let defaultText = """
-    zeros-src: sbpa, sct-submit, rule, formgen, sync, ui, user, other
-    zeros-silent: s0, s1, s2, s3, s4, none
-    zeros-det: customer, internal-alert, internal-test
-    zeros-cause: code, config, 3rdparty, data, usage
-    zeros-left: test, alert, msg, none
+    zeros-src (Where it broke): sbpa = SBPA workflow or inbox, sct-submit = Sending data to SCT, rule = Rules (mandatory dimension and similar), formgen = Creating forms, sync = Sync from SCT, ui = App screen, user = User mistake, other = Something else
+    zeros-silent (How hidden it was): s0 = No error logged at all, s1 = Error only in our logs, s2 = User saw an unclear error, s3 = User was told it worked, s4 = Wrong data and no error, none = Not hidden
+    zeros-det (Who found it first): customer = The customer, internal-alert = Our alert, internal-test = Our test
+    zeros-cause (Type of cause): code = Our code, config = Config or toggle, 3rdparty = Another team's system, data = Bad data, usage = How it was used
+    zeros-left (What we left behind): test = A test, alert = An alert, msg = A clearer error message, none = Nothing yet
     """
 
+    /// Line: `name (Title): value = meaning, value = meaning` (title and meanings optional).
     public init(text: String) {
         fields = text.split(whereSeparator: \.isNewline).compactMap { line in
             let parts = line.split(separator: ":", maxSplits: 1)
             guard parts.count == 2 else { return nil }
-            let name = parts[0].trimmingCharacters(in: .whitespaces)
-            let values = parts[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            guard !name.isEmpty, !name.hasPrefix("#"), !values.isEmpty else { return nil }
-            return Field(name: name, values: values)
+            var head = parts[0].trimmingCharacters(in: .whitespaces)
+            guard !head.isEmpty, !head.hasPrefix("#") else { return nil }
+            var title: String?
+            if let open = head.firstIndex(of: "("), head.hasSuffix(")") {
+                title = String(head[head.index(after: open)..<head.index(before: head.endIndex)]).trimmingCharacters(in: .whitespaces)
+                head = head[..<open].trimmingCharacters(in: .whitespaces)
+            }
+            var values: [String] = []
+            var meanings: [String: String] = [:]
+            for item in parts[1].split(separator: ",") {
+                let kv = item.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                guard let v = kv.first, !v.isEmpty else { continue }
+                values.append(v)
+                if kv.count == 2, !kv[1].isEmpty { meanings[v] = kv[1] }
+            }
+            guard !head.isEmpty, !values.isEmpty else { return nil }
+            return Field(name: head, title: title?.isEmpty == true ? nil : title, values: values, meanings: meanings)
         }
     }
 
@@ -34,7 +56,9 @@ public struct IncidentScheme: Equatable, Sendable {
 
     /// For prompts: one line per field.
     public var promptText: String {
-        fields.map { "\($0.name): \($0.values.joined(separator: " | "))" }.joined(separator: "\n")
+        fields.map { f in
+            "\(f.name) (\(f.displayTitle)): " + f.values.map { v in f.meaning(v).map { "\(v) = \($0)" } ?? v }.joined(separator: " | ")
+        }.joined(separator: "\n")
     }
 
     /// Jira labels for a classification, in scheme order; values not in the scheme are left out.

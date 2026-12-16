@@ -60,23 +60,32 @@ struct IncidentView: View {
         return VStack(alignment: .leading, spacing: 8) {
             SectionTitle("Wrap-up")
             if !scheme.isEmpty {
-                FlowLayout(spacing: 6) {
+                Text("Labels for the team's incident KPI. Close Out fills them in and writes a note for next time; click a label to change it.")
+                    .scaledFont(size: 11)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(scheme.fields, id: \.name) { f in
-                        Menu {
-                            ForEach(f.values, id: \.self) { v in
-                                Button(v) { manager.setLabel(i.id, field: f.name, value: v) }
+                        let value = i.data.classification[f.name]
+                        HStack(spacing: 8) {
+                            Text(f.displayTitle)
+                                .scaledFont(size: 12)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 150, alignment: .leading)
+                            Menu {
+                                ForEach(f.values, id: \.self) { v in
+                                    Button(f.meaning(v).map { "\($0)  (\(v))" } ?? v) { manager.setLabel(i.id, field: f.name, value: v) }
+                                }
+                                Divider()
+                                Button("Not set") { manager.setLabel(i.id, field: f.name, value: nil) }
+                            } label: {
+                                Text(value.map { v in f.meaning(v) ?? v } ?? "Not set")
+                                    .scaledFont(size: 12, weight: value == nil ? .regular : .medium)
                             }
-                            Divider()
-                            Button("None") { manager.setLabel(i.id, field: f.name, value: nil) }
-                        } label: {
-                            Text("\(f.name): \(i.data.classification[f.name] ?? "—")")
-                                .scaledFont(size: 11, design: .monospaced)
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                            .help(value.map { "Jira label: \(f.name)-\($0)" } ?? "Pick a value")
                         }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.1)))
                     }
                 }
                 if let n = i.data.classificationNote {
@@ -91,7 +100,7 @@ struct IncidentView: View {
                 }
             }
             HStack(spacing: 8) {
-                Button { app.closeOut(i) } label: { Label(i.data.notePath == nil ? "Close Out" : "Close Out Again", systemImage: "checkmark.seal") }
+                Button { app.closeOut(i) } label: { Label(i.data.notePath == nil ? "Mark Solved: Fill Labels + Write Note" : "Redo Labels + Note", systemImage: "checkmark.seal") }
                     .disabled(app.session == nil)
                     .help("Mark solved, pick the KPI labels and write a firefighter note so the next one is faster")
                 if let key = i.jiraKey, !labels.isEmpty {

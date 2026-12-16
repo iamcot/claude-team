@@ -131,7 +131,7 @@ struct GeneralSettings: View {
                 TextEditor(text: $incidentScheme)
                     .font(.system(size: 12, design: .monospaced))
                     .frame(minHeight: 90)
-                Text("One field per line: “field: value, value, …”. Close Out picks one value per field; the Jira label is field-value (e.g. zeros-src-sct-submit). "
+                Text("One group per line: “label-prefix (Plain title): value = what it means, value = what it means”. Close Out picks one value per group; the Jira label is prefix-value (e.g. zeros-src-sct-submit). "
                      + "Sidebar ▸ Incidents ▸ Export for KPI writes a CSV with these columns.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)

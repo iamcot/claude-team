@@ -174,7 +174,9 @@ final class IncidentTests: XCTestCase {
         XCTAssertTrue(csv.hasPrefix("jira_key,title,status,created,solved"))
         XCTAssertTrue(csv.contains("SDFENG-6262,\"Approve, form Failed\",solved"))
         XCTAssertTrue(csv.contains(",sct-submit,,customer,3rdparty,made-up,"))
-        XCTAssertTrue(IncidentPrompts.closeOut(now, scheme: scheme, notesFolder: "/n").contains("zeros-src: sbpa | sct-submit"))
+        XCTAssertTrue(IncidentPrompts.closeOut(now, scheme: scheme, notesFolder: "/n").contains("zeros-src (Where it broke): sbpa = SBPA workflow or inbox | sct-submit"))
+        XCTAssertEqual(scheme.fields[1].meaning("s3"), "User was told it worked")
+        XCTAssertEqual(IncidentScheme(text: "x: a, b").fields[0].displayTitle, "x")
     }
 
     func testPromptsMentionIncident() {
