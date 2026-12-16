@@ -337,8 +337,11 @@ private struct ChainView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
         if let step = link.step {
-            Button { open(step) } label: { content.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+            // Tap gesture, not Button: on macOS a button's label does not wrap, so a long link widened the panel.
+            content
+                .contentShape(Rectangle())
+                .onTapGesture { open(step) }
+                .accessibilityAddTraits(.isButton)
                 .help("Show step \(step)")
         } else {
             content
@@ -355,8 +358,8 @@ private struct StepRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: toggle) {
-                HStack(alignment: .top, spacing: 8) {
+            // Tap gesture, not Button: a macOS button's label does not wrap (long titles widened the panel).
+            HStack(alignment: .top, spacing: 8) {
                     Image(systemName: step.status.icon).foregroundStyle(step.status.color).scaledFont(size: 13)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
@@ -377,8 +380,8 @@ private struct StepRow: View {
                     }
                 }
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+                .onTapGesture(perform: toggle)
+                .accessibilityAddTraits(.isButton)
             if expanded {
                 if let d = step.detail { Text(d).scaledFont(size: 12).textSelection(.enabled).padding(.leading, 22) }
                 ForEach(Array(step.attachments.enumerated()), id: \.offset) { _, a in
