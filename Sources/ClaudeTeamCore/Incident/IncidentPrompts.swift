@@ -11,7 +11,7 @@ public enum IncidentPrompts {
         guard !t.isEmpty else {
             return "Code of other systems: none set. If the evidence points into code that is not in the project folder (e.g. the partner system), ask the user (through the orchestrator) for a local path or a repository URL to clone instead of guessing how it behaves."
         }
-        return "Code of other systems (read it, and its git log, when the evidence points there; a repository URL is cloned (git clone --depth 200) into ~/.claudeteam/repos/<name> when first needed, or pulled if already there; ask the user for a path or a repository URL if one you need is missing):\n\(t)"
+        return "Code of other systems (read it, and its git log, when the evidence points there; a repository URL is cloned (git clone --depth 200) into ~/.claudeteam/repos/<name> when first needed, or pulled if already there; a line may also be a folder holding many repositories or an organization/group URL, one repository per service: pick the one named like the service in the logs (e.g. sct-sourcing-service), listing the folder or the organization's repositories to find it; ask the user for a path or a repository URL if one you need is missing):\n\(t)"
     }
 
     public static func investigate(incidentId: String, jiraKey: String, ticket: String, continuing: Bool,

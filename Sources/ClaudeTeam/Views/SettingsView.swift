@@ -119,8 +119,9 @@ struct GeneralSettings: View {
                 TextEditor(text: $otherCode)
                     .font(.system(size: 12, design: .monospaced))
                     .frame(minHeight: 70)
-                Text("One repository per line: a folder (“SCT: ~/code/sct”) or a repository URL (“Workflow engine: https://github.com/org/wf”). "
-                     + "Investigations read this code when the evidence points there; a URL is cloned when needed. "
+                Text("One per line: a repository folder or URL (“SDF: ~/code/sdf”), or for a system with many repositories the folder "
+                     + "that holds them or its organization URL (“SCT: ~/code/sct-all” or “SCT: https://github.tools.sap/sct”). "
+                     + "Investigations pick the repository named like the service in the logs (e.g. sct-sourcing-service); a URL is cloned when needed. "
                      + "Missing one? Threads ask you. Projects can add their own in Project Settings.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
