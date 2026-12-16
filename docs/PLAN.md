@@ -54,6 +54,8 @@ env: ENABLE_TOOL_SEARCH=false, CLAUDE_CODE_PROMPT_CACHE_TTL=1h, CLAUDETEAM_* ; k
 | `report(summary, status)` | thread con | Báo chủ động (bị chặn, cần quyết định) |
 | `memory_read` / `memory_write` | cả hai (con chỉ đọc) | Ghi chú dài hạn của project |
 | `permission_prompt` | cả hai | Đích của `--permission-prompt-tool` |
+| `incident_open(jira_key?, title, source?)` | orchestrator | Mở incident (điều tra root cause) hoặc mở lại incident cũ cùng key |
+| `incident_update` / `incident_step` / `incident_hypothesis` / `incident_read` | cả hai | Ghi kết quả điều tra có cấu trúc (root cause, chuỗi nguyên nhân, các bước của request lỗi kèm log/code, so sánh payload, giả thuyết, log còn thiếu) cho tab Incident. Thread gắn với incident qua `spawn_thread(incident_id)` |
 
 Mọi phiên thấy **cùng một danh sách tool, cùng thứ tự** (xem mục Prompt caching). App kiểm tra quyền theo `thread_id` khi tool được gọi: thread con gọi tool của orchestrator thì nhận lỗi `not_allowed_for_role`. Thread con không tạo thread con khác.
 
@@ -105,6 +107,7 @@ Bố cục theo giao diện project của Claude trên web (người dùng gửi
 - **Phải (inspector, bật/tắt được):** hai tab **Threads** và **Context**. Threads: danh sách thread con theo nhóm Running / Needs you / Ready for review / Done; bấm một thread → mở chat của thread đó ngay trong cột phải (nút ‹ quay lại danh sách, nút ✓ Mark done, menu ⋯: Reopen, Open in Terminal, Open in VS Code, View code / diff), có ô nhập riêng "Steer this thread…" và model picker riêng. Context: folder, branch, session id, model, tổng chi phí và cache, quy tắc "Always allow" (xoá được), memory của project.
 - Nút phóng to cột phải (thread chiếm cả cửa sổ) và nút ẩn/hiện cột phải trên toolbar.
 - **Jira (2026-12-10):** sidebar có mục Jira ("My Issues") nằm giữa Projects và Changes; bấm vào mở tab Jira ở cột phải: đăng nhập Jira công ty (MCP server `https://mcp.jira.tools.sap/mcp`) và danh sách issue được giao cho mình, nhóm theo project. Chỉ đọc. Chi tiết ở `docs/DECISIONS.md`.
+- **Incident (2026-12-16):** Jira có nút **Investigate**: app mở incident (bảng `incidents`), orchestrator mở 2–3 thread kiểm từng giả thuyết, các thread ghi kết quả bằng tool `incident_*`. Tab **Incident** ở cột phải vẽ từ dữ liệu đó: root cause + % chắc chắn + chuỗi nguyên nhân (bấm để mở bước), đường đi của request lỗi (mỗi bước mở log/code, "Open in editor" nhảy đúng dòng trong Monaco), payload lỗi so với lần thành công gần nhất, các giả thuyết đang kiểm, log còn thiếu (soạn sẵn yêu cầu gửi team đối tác); nút Fix it + add test, Post RCA lên Jira. Sidebar có nhóm Incidents (thu gọn, ẩn incident đã xong, Remove from list, Delete for good). Chi tiết ở `docs/DECISIONS.md`.
 
 ### Xem và sửa code trong app
 

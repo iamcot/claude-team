@@ -190,6 +190,9 @@ struct ProjectSidebar: View {
                 JiraSidebarRow(app: app, store: app.jira, mode: .mine)
                 JiraSidebarRow(app: app, store: app.jira, mode: .board)
             }
+            if let m = app.incidentManager {
+                IncidentsSection(app: app, manager: m)
+            }
             if app.project != nil && !app.projectChanges.isEmpty {
                 Section {
                     if changesExpanded { ForEach(app.projectChanges, id: \.path) { c in
@@ -364,6 +367,86 @@ struct OrchestratorCacheBadge: View {
 
     var body: some View {
         if session.cacheLow { CacheWarning(session: session) }
+    }
+}
+
+/// Sidebar "Incidents (n)": investigations of the open project. Collapsible; solved ones can be hidden; each row's menu
+/// removes it from the list (investigating the same ticket again brings it back) or deletes it for good.
+struct IncidentsSection: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var manager: IncidentManager
+    @AppStorage("claudeteam.incidentsExpanded") private var expanded = true
+    @AppStorage("claudeteam.incidentsHideSolved") private var hideSolved = false
+
+    private var rows: [Incident] {
+        manager.visible.filter { !hideSolved || $0.status != .solved }
+    }
+
+    var body: some View {
+        if !manager.visible.isEmpty {
+            Section {
+                if expanded {
+                    ForEach(rows) { i in IncidentRow(app: app, incident: i) }
+                    if rows.isEmpty {
+                        Text("All solved").scaledFont(size: 11).foregroundStyle(.secondary).padding(.horizontal, 6)
+                    }
+                }
+            } header: {
+                HStack(spacing: 4) {
+                    SectionToggle(title: "Incidents (\(manager.visible.count))", expanded: $expanded)
+                    Menu {
+                        Toggle("Hide Solved", isOn: $hideSolved)
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Filter the list")
+                }
+            }
+            .collapsible(false)
+        }
+    }
+}
+
+struct IncidentRow: View {
+    @ObservedObject var app: AppModel
+    let incident: Incident
+
+    private var selected: Bool { app.showInspector && app.inspectorTab == .incident(incident.id) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(incident.status == .solved ? Color.green : Color.orange)
+                .frame(width: 7, height: 7)
+            if let key = incident.jiraKey {
+                Text(key).scaledFont(size: 11, weight: .semibold, design: .monospaced).lineLimit(1).fixedSize()
+            }
+            Text(incident.title).lineLimit(1).foregroundStyle(incident.status == .solved ? .secondary : .primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .contentShape(Rectangle())
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.secondary.opacity(0.18) : Color.clear))
+        .onTapGesture { app.openIncident(incident.id) }
+        .help(incident.status == .solved ? "Solved" : "Under investigation")
+        .contextMenu {
+            Button("Open") { app.openIncident(incident.id) }
+            if let url = app.jiraURL(of: incident) {
+                Button("Open in Jira") { NSWorkspace.shared.open(url) }
+            }
+            Divider()
+            if incident.status == .solved {
+                Button("Reopen") { app.incidentManager?.setStatus(incident.id, .investigating) }
+            } else {
+                Button("Mark as Solved") { app.incidentManager?.setStatus(incident.id, .solved) }
+            }
+            Button("Remove from List") { app.hideIncident(incident) }
+            Button("Delete for Good…") { app.confirmDeleteIncident(incident) }
+        }
     }
 }
 

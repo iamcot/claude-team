@@ -42,6 +42,17 @@ struct InspectorView: View {
                             .help("Close tab")
                         }
                     }
+                    ForEach(app.openIncidents, id: \.self) { id in
+                        HStack(spacing: 4) {
+                            tabButton(.incident(id), app.incidentManager?.incident(id)?.shortName ?? "Incident", "stethoscope")
+                            Button { app.closeIncident(id) } label: {
+                                Image(systemName: "xmark").scaledFont(size: 9, weight: .semibold)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("Close tab")
+                        }
+                    }
                     ForEach(app.openCode, id: \.self) { target in
                         HStack(spacing: 4) {
                             tabButton(.code(target), target.title, "chevron.left.forwardslash.chevron.right")
@@ -89,6 +100,12 @@ struct InspectorView: View {
                 case .jira: JiraPanel(store: app.jira)
                 case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
                 case .code: Color.clear
+                case .incident(let id):
+                    if let m = app.incidentManager {
+                        IncidentView(app: app, manager: m, incidentId: id).id(id)
+                    } else {
+                        Color.clear
+                    }
                 }
                 // Code panels stay alive while another tab is shown, so unsaved edits are not lost.
                 ForEach(app.openCode, id: \.self) { target in

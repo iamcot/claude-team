@@ -445,6 +445,9 @@ final class JiraStore: ObservableObject {
     var ask: ((String, String) -> Bool)?
     var canAsk: () -> Bool = { false }
     var openThread: ((String) -> Void)?
+    /// "Investigate": opens (or reopens) the issue's incident and asks the orchestrator to find the cause. Set by
+    /// `AppModel`; false when nothing was sent (no project, or the user cancelled).
+    var investigate: ((JiraIssue, JiraIssueDetail?) -> Bool)?
     /// Threads of the open project whose title names an issue key ("Work on this" asks for the key in the title).
     @Published private(set) var linkedThreads: [String: [ChatThread]] = [:]
     @Published var askError: String?
@@ -480,6 +483,19 @@ final class JiraStore: ObservableObject {
             let d = await detailFor(issue)
             preparing = nil
             send(JiraPrompts.workOn(issue, detail: d), display: "Work on \(issue.key): \(issue.summary)")
+        }
+    }
+
+    func investigateIssue(_ issue: JiraIssue) {
+        guard canAsk() else { askError = "Open a project first: the investigation is run by its orchestrator."; return }
+        preparing = issue.key
+        Task {
+            let d = await detailFor(issue)
+            preparing = nil
+            if investigate?(issue, d) == true {
+                askError = nil
+                closeDetail()
+            }
         }
     }
 

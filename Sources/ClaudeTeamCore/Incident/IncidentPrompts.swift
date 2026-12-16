@@ -23,7 +23,7 @@ public enum IncidentPrompts {
         with \(jiraKey)), each told which guess to prove or rule out and which language to write the incident text in \
         (the user's language). The app adds the incident instructions to their prompts.
         - As reports come in, keep incident_update current: root_cause, confidence, chain, and mark guesses ruled out. \
-        When one guess holds, ask its thread to reproduce it with a test (it may then need mode work), and set reproduced.
+        When one guess holds, ask its thread to reproduce it with a test (that thread may need to write the test in its worktree), and set reproduced.
         - Tell me briefly what each thread is checking. \(JiraPrompts.readOnlyNote)
 
         \(ticket)

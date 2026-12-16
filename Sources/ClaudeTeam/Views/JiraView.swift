@@ -421,6 +421,7 @@ struct JiraIssueMenu: View {
     var body: some View {
         if let store = JiraStore.current {
             Button("Work on This with Claude") { store.workOn(issue) }
+            Button("Investigate (Find Root Cause)") { store.investigateIssue(issue) }
             Menu("Ask Claude") {
                 ForEach(JiraPrompts.issueQuestions, id: \.self) { q in Button(q) { store.ask(q, about: issue) } }
                 Divider()
@@ -1135,6 +1136,8 @@ struct IssueAskBar: View {
                 Button { store.workOn(issue) } label: { Label("Work on This", systemImage: "hammer") }
                     .buttonStyle(.borderedProminent)
                     .help("The orchestrator starts a thread for this issue, with its description and comments")
+                Button { store.investigateIssue(issue) } label: { Label("Investigate", systemImage: "stethoscope") }
+                    .help("Find the root cause of this bug: guesses are tested by threads in parallel, results show in the Incident tab")
                 TextField("Ask Claude about this issue…", text: $question)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(send)

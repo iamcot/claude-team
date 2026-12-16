@@ -47,6 +47,8 @@ enum InspectorTab: Hashable {
     case code(CodeTarget)
     /// Jira issues assigned to the user (company Jira MCP server, read-only).
     case jira
+    /// One incident (root-cause investigation) of the open project, by id.
+    case incident(String)
 }
 
 /// Ask a code panel to open a file (sidebar explorer click). `token` makes each click a new request.
@@ -119,6 +121,11 @@ final class AppModel: ObservableObject {
     private var projects: ProjectStore?
     private var permissions: PermissionStore?
     private var usageStore: UsageStore?
+    private var incidentStore: IncidentStore?
+    /// Incidents of the open project (sidebar list, Incident tab).
+    @Published private(set) var incidentManager: IncidentManager?
+    /// Incident tabs open in the right panel.
+    @Published private(set) var openIncidents: [String] = []
     /// Stored cost and tokens of the current project, per thread id (the orchestrator has its own id).
     @Published private(set) var usageByThread: [String: UsageTotals] = [:]
     private var server: AppSocketServer?
@@ -215,6 +222,7 @@ final class AppModel: ObservableObject {
             threadStore = ThreadStore(db: db)
             permissions = PermissionStore(db: db)
             usageStore = UsageStore(db: db)
+            incidentStore = IncidentStore(db: db)
         } catch {
             setupError = "Could not open ~/.claudeteam/app.db: \(error)"
             return
@@ -323,6 +331,8 @@ final class AppModel: ObservableObject {
             project = nil
             session = nil
             threadManager = nil
+            incidentManager = nil
+            openIncidents = []
             selectedThreadId = nil
             threadExpanded = false
             inspectorTab = .threads
@@ -360,6 +370,7 @@ final class AppModel: ObservableObject {
         project = p
         openFiles = []
         openCode = []
+        openIncidents = []
         projectChanges = []
         startChangesWatch(folder: p.folder)
         inspectorTab = .threads
@@ -370,11 +381,13 @@ final class AppModel: ObservableObject {
         if let rt = runtimes[p.id] {
             session = rt.session
             threadManager = rt.threads
+            incidentManager = rt.incidents
             return
         }
         guard let claude = claudePath else {
             session = nil
             threadManager = nil
+            incidentManager = nil
             return
         }
         guard let mcp = mcpBinaryPath, let srv = server else {
@@ -386,13 +399,14 @@ final class AppModel: ObservableObject {
         runtimes[p.id] = rt
         session = rt.session
         threadManager = rt.threads
+        incidentManager = rt.incidents
         applyThreadSettings()
         if UserDefaults.standard.bool(forKey: Self.autoResumeKey) { rt.threads.resumeInterrupted() }
     }
 
     /// Orchestrator session, threads, memory and handoff of one project.
     private func makeRuntime(_ p: Project, _ ctx: LaunchContext) -> ProjectRuntime? {
-        guard let store = threadStore else { return nil }
+        guard let store = threadStore, let iStore = incidentStore else { return nil }
         let pid = p.id
         let memory = ProjectMemory(projectId: pid)
         let role = { Prompts.orchestratorRole + "\n\n" + memory.roleAddendum() }
@@ -465,7 +479,8 @@ final class AppModel: ObservableObject {
         }
         handoff.threshold = max(20_000, Self.intSetting(Self.handoffTokensKey, 150_000))
         handoff.attach()
-        return ProjectRuntime(session: s, threads: m, memory: memory, handoff: handoff)
+        return ProjectRuntime(session: s, threads: m, memory: memory, handoff: handoff,
+                              incidents: IncidentManager(projectId: pid, store: iStore))
     }
 
     // MARK: - Diagnostics
@@ -753,8 +768,34 @@ final class AppModel: ObservableObject {
 
     func closeCode(_ target: CodeTarget) {
         openCode.removeAll { $0 == target }
-        if inspectorTab == .code(target) {
-            inspectorTab = openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? .threads
+        if inspectorTab == .code(target) { inspectorTab = fallbackTab }
+    }
+
+    /// Tab shown when the current one closes.
+    private var fallbackTab: InspectorTab {
+        openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? openIncidents.last.map { .incident($0) } ?? .threads
+    }
+
+    /// Code a thread pointed to (Incident tab): the file in the project's Code tab at that line. `file` is relative to
+    /// the project folder (or absolute inside it).
+    func openCodeAt(file: String, line: Int?) {
+        guard let p = project else { return }
+        let root = URL(fileURLWithPath: p.folder).standardizedFileURL.path
+        let abs = file.hasPrefix("/") ? URL(fileURLWithPath: file).standardizedFileURL.path
+            : URL(fileURLWithPath: root).appendingPathComponent(file).standardizedFileURL.path
+        guard abs.hasPrefix(root + "/"), FileManager.default.fileExists(atPath: abs) else {
+            let alert = NSAlert()
+            alert.messageText = "File not found"
+            alert.informativeText = "\(file) is not in the project folder. It may be in another repository or on another branch."
+            alert.runModal()
+            return
+        }
+        if MonacoAssets.directory != nil {
+            let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
+            openCode(target)
+            codeOpenRequest = CodeOpenRequest(target: target, path: String(abs.dropFirst(root.count + 1)), line: line)
+        } else {
+            openFile(URL(fileURLWithPath: abs))
         }
     }
 
@@ -775,6 +816,7 @@ final class AppModel: ObservableObject {
         case .code(let t): NotificationCenter.default.post(name: Self.closeTabNotification, object: t)
         case .file(let url): closeFile(url)
         case .jira: closeJira()
+        case .incident(let id): closeIncident(id)
         case .threads, .context: break
         }
     }
@@ -799,6 +841,7 @@ final class AppModel: ObservableObject {
         }
         jira.canAsk = { [weak self] in self?.session != nil }
         jira.openThread = { [weak self] id in self?.openThread(id) }
+        jira.investigate = { [weak self] issue, detail in self?.investigate(issue, detail: detail) ?? false }
         jiraThreadsSub = $threadManager
             .map { m -> AnyPublisher<[ChatThread], Never> in
                 m.map { $0.$threads.eraseToAnyPublisher() } ?? Just([]).eraseToAnyPublisher()
@@ -808,11 +851,100 @@ final class AppModel: ObservableObject {
             .sink { [weak self] threads in self?.jira.updateLinkedThreads(threads) }
     }
 
+    // MARK: - Incidents
+
+    func openIncident(_ id: String) {
+        if !openIncidents.contains(id) { openIncidents.append(id) }
+        inspectorTab = .incident(id)
+        showInspector = true
+    }
+
+    func closeIncident(_ id: String) {
+        openIncidents.removeAll { $0 == id }
+        if inspectorTab == .incident(id) { inspectorTab = fallbackTab }
+    }
+
+    /// Jira "Investigate": opens the issue's incident (asks first when it was investigated before), then asks the
+    /// orchestrator to find the cause. False when nothing was sent.
+    func investigate(_ issue: JiraIssue, detail: JiraIssueDetail?) -> Bool {
+        guard let m = incidentManager, let s = session else { return false }
+        let source = Self.serviceNowRef(in: [issue.summary, detail?.description ?? ""].joined(separator: "\n"))
+        let url = issue.url?.absoluteString
+        var continuing = false
+        let incident: Incident
+        if let old = m.existing(jiraKey: issue.key) {
+            let alert = NSAlert()
+            alert.messageText = "\(issue.key) was investigated before"
+            alert.informativeText = "Continue keeps what was found (\(old.data.steps.count) steps, \(old.data.hypotheses.count) guesses) and picks up from there. Start fresh begins a new investigation; the old one stays in the database."
+            alert.addButton(withTitle: "Continue")
+            alert.addButton(withTitle: "Start Fresh")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                incident = m.open(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url).incident
+                continuing = true
+            case .alertSecondButtonReturn:
+                incident = m.startFresh(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url)
+            default:
+                return false
+            }
+        } else {
+            incident = m.open(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url).incident
+        }
+        let prompt = IncidentPrompts.investigate(incidentId: incident.id, jiraKey: issue.key,
+                                                 ticket: JiraPrompts.issueContext(issue, detail: detail),
+                                                 continuing: continuing)
+        s.send(prompt, display: "\(continuing ? "Continue investigating" : "Investigate") \(issue.key): \(issue.summary)")
+        threadExpanded = false
+        openIncident(incident.id)
+        return true
+    }
+
+    /// ServiceNow incident number (INC0012345) in the ticket text, shown as the incident's source.
+    static func serviceNowRef(in text: String) -> String? {
+        guard let r = text.range(of: #"\bINC\d{5,}\b"#, options: .regularExpression) else { return nil }
+        return "ServiceNow \(text[r])"
+    }
+
+    /// Incident buttons that ask the orchestrator (Fix it, Post RCA, Draft a request).
+    func askOrchestrator(_ prompt: String, display: String) {
+        guard let s = session else { return }
+        s.send(prompt, display: display)
+        threadExpanded = false
+    }
+
+    /// Jira page of an incident's ticket.
+    func jiraURL(of i: Incident) -> URL? {
+        if let u = i.data.jiraURL.flatMap(URL.init(string:)) { return u }
+        guard let key = i.jiraKey, let base = jira.client.webBase else { return nil }
+        return base.appendingPathComponent("browse").appendingPathComponent(key)
+    }
+
+    func confirmDeleteIncident(_ i: Incident) {
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(i.shortName)” for good?"
+        alert.informativeText = "Its findings are removed from the database. Threads it started stay. To only tidy the list, use Remove from List: investigating the same ticket again brings it back."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let id = i.id
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard let app = AppModel.current else { return }
+                app.closeIncident(id)
+                app.incidentManager?.delete(id)
+            }
+        }
+    }
+
+    func hideIncident(_ i: Incident) {
+        closeIncident(i.id)
+        incidentManager?.setHidden(i.id, true)
+    }
+
     func closeJira() {
         jiraOpen = false
-        if inspectorTab == .jira {
-            inspectorTab = openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? .threads
-        }
+        if inspectorTab == .jira { inspectorTab = fallbackTab }
     }
 
     /// Refresh `projectChanges` now and every 3 seconds (git runs off the main thread).
@@ -1018,9 +1150,23 @@ final class AppModel: ObservableObject {
             return [
                 "spawn_thread", "list_threads", "read_thread", "message_thread", "close_thread", "report",
                 "memory_read", "memory_write",
-            ].contains(method) ? .failure(AppSocketError("This project is not open in the app.")) : nil
+            ].contains(method) || IncidentManager.toolNames.contains(method)
+                ? .failure(AppSocketError("This project is not open in the app.")) : nil
         }
         if let r = rt.memory.handle(method: method, params: params) { return r }
+        if let r = rt.incidents.handle(method: method, params: params, caller: threadId) { return r }
+        // A thread started for an incident: the app adds the incident instructions and links the thread to it.
+        if method == "spawn_thread", let iid = params["incident_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
+           !iid.isEmpty, var p = params.objectValue,
+           let prompt = params["prompt"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard rt.incidents.incident(iid) != nil else { return .failure(AppSocketError("unknown incident_id \(iid)")) }
+            p["prompt"] = .string(prompt + IncidentPrompts.threadBrief(incidentId: iid))
+            let r = rt.threads.handle(method: method, params: .object(p), caller: threadId)
+            if case .success(let v)? = r, let tid = v["thread_id"]?.stringValue {
+                rt.incidents.link(threadId: tid, incidentId: iid)
+            }
+            return r
+        }
         return rt.threads.handle(method: method, params: params, caller: threadId)
     }
 
@@ -1082,11 +1228,14 @@ final class ProjectRuntime {
     let threads: ThreadManager
     let memory: ProjectMemory
     let handoff: OrchestratorHandoff
+    let incidents: IncidentManager
 
-    init(session: ChatSession, threads: ThreadManager, memory: ProjectMemory, handoff: OrchestratorHandoff) {
+    init(session: ChatSession, threads: ThreadManager, memory: ProjectMemory, handoff: OrchestratorHandoff,
+         incidents: IncidentManager) {
         self.session = session
         self.threads = threads
         self.memory = memory
         self.handoff = handoff
+        self.incidents = incidents
     }
 }
