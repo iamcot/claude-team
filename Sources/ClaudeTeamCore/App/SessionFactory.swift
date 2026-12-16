@@ -54,7 +54,7 @@ public enum SessionFactory {
             ],
         ]]
         if let chrome = ctx.chrome { servers[ChromeDevToolsConfig.serverName] = chrome.serverJSON }
-        return JSONValue.object(servers).compactString()
+        return JSONValue.object(["mcpServers": .object(servers)]).compactString()
     }
 
     /// Phần chung của mọi phiên.
