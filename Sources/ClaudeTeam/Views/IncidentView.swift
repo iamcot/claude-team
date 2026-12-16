@@ -25,7 +25,8 @@ struct IncidentView: View {
                         ForEach(Array(i.data.missing.enumerated()), id: \.offset) { _, m in missing(i, m) }
                     }
                     .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Exactly the panel's width: a long line must wrap, never widen the panel.
+                    .containerRelativeFrame(.horizontal, alignment: .leading)
                 }
             }
         } else {
@@ -88,9 +89,13 @@ struct IncidentView: View {
                             .foregroundStyle(.green)
                     }
                     Spacer(minLength: 0)
-                    if let impact = i.data.impact {
-                        StatusPill(text: impact, color: .red)
-                    }
+                }
+                if let impact = i.data.impact {
+                    Label(impact, systemImage: "person.2.fill")
+                        .scaledFont(size: 12, weight: .semibold)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
                 Text(cause).scaledFont(size: 14, weight: .medium).textSelection(.enabled)
                 if !i.data.chain.isEmpty {
@@ -164,30 +169,32 @@ struct IncidentView: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Failed payload vs last good one")
             if let note = d.note { Text(note).scaledFont(size: 12).foregroundStyle(.secondary).textSelection(.enabled) }
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
-                GridRow {
-                    Text("Field")
-                    Text(d.goodLabel ?? "Last good")
-                    Text(d.badLabel ?? "Failed")
-                }
-                .scaledFont(size: 10, weight: .bold)
-                .foregroundStyle(.secondary)
-                Divider()
-                ForEach(Array(d.fields.enumerated()), id: \.offset) { _, f in
-                    GridRow(alignment: .top) {
-                        Text(f.field).scaledFont(size: 12, weight: f.key == true ? .semibold : .regular, design: .monospaced)
-                        Text(f.good ?? "—").scaledFont(size: 12, design: .monospaced).foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(f.bad ?? "—").scaledFont(size: 12, weight: f.key == true ? .semibold : .regular, design: .monospaced)
-                                .foregroundStyle(f.key == true ? Color.red : Color.primary)
-                            if let n = f.note { Text(n).scaledFont(size: 11).foregroundStyle(.secondary) }
-                        }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(d.fields.enumerated()), id: \.offset) { n, f in
+                    if n > 0 { Divider() }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(f.field).scaledFont(size: 12, weight: .semibold, design: .monospaced)
+                        diffLine(d.goodLabel ?? "Last good", f.good, color: .secondary, bold: false)
+                        diffLine(d.badLabel ?? "Failed", f.bad, color: f.key == true ? .red : .primary, bold: f.key == true)
+                        if let n = f.note { Text(n).scaledFont(size: 11).foregroundStyle(.secondary) }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
+        }
+    }
+
+    private func diffLine(_ label: String, _ value: String?, color: Color, bold: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).scaledFont(size: 10, weight: .semibold).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+            Text(value ?? "—")
+                .scaledFont(size: 12, weight: bold ? .semibold : .regular, design: .monospaced)
+                .foregroundStyle(color)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -298,34 +305,43 @@ private struct ChainView: View {
     }
 
     var body: some View {
-        FlowLayout(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(chain.enumerated()), id: \.offset) { n, link in
-                HStack(spacing: 6) {
-                    if n > 0 { Image(systemName: "arrow.right").scaledFont(size: 10).foregroundStyle(.secondary) }
-                    chip(link)
+                if n > 0 {
+                    Image(systemName: "arrow.down").scaledFont(size: 9).foregroundStyle(.secondary).padding(.leading, 12)
                 }
+                row(link)
             }
         }
     }
 
     @ViewBuilder
-    private func chip(_ link: IncidentChainLink) -> some View {
-        let label = HStack(spacing: 5) {
-            Image(systemName: Self.icon(link.kind)).scaledFont(size: 10)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(link.kind.uppercased()).scaledFont(size: 8, weight: .bold).foregroundStyle(.secondary)
-                Text(link.text).scaledFont(size: 11).lineLimit(2)
+    private func row(_ link: IncidentChainLink) -> some View {
+        let content = HStack(alignment: .top, spacing: 8) {
+            Image(systemName: Self.icon(link.kind)).scaledFont(size: 11).foregroundStyle(.secondary).frame(width: 16)
+            Text(link.kind.uppercased())
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading)
+                .padding(.top, 2)
+            Text(link.text)
+                .scaledFont(size: 12)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if link.step != nil {
+                Image(systemName: "chevron.right").scaledFont(size: 9, weight: .semibold).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
         if let step = link.step {
-            Button { open(step) } label: { label.contentShape(Rectangle()) }
+            Button { open(step) } label: { content.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .help("Show step \(step)")
         } else {
-            label
+            content
         }
     }
 }
@@ -408,6 +424,7 @@ private struct AttachmentBox: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let n = attachment.note { Text(n).scaledFont(size: 11).foregroundStyle(.secondary).textSelection(.enabled) }
         }
