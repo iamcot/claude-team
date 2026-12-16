@@ -149,6 +149,8 @@ final class AppModel: ObservableObject {
     /// How threads reach Chrome: `claude` (Chrome just for Claude, started by the app, default), `mine` (my running
     /// Chrome via `--autoConnect`, Chrome asks each time) or `url` (the Browser URL setting).
     static let chromeModeKey = "claudeteam.chromeMode"
+    /// Every team's repositories, one per line ("SCT: ~/code/sct" or a repository URL), for incident investigations.
+    static let otherCodeKey = "claudeteam.otherCode"
 
     nonisolated static var chromeMode: String {
         if let m = UserDefaults.standard.string(forKey: chromeModeKey) { return m }
@@ -912,7 +914,7 @@ final class AppModel: ObservableObject {
         let prompt = IncidentPrompts.investigate(incidentId: incident.id, jiraKey: issue.key,
                                                  ticket: JiraPrompts.issueContext(issue, detail: detail),
                                                  continuing: continuing,
-                                                 otherCode: ProjectPrefs.otherCode(m.projectId))
+                                                 otherCode: ProjectPrefs.allOtherCode(m.projectId))
         s.send(prompt, display: "\(continuing ? "Continue investigating" : "Investigate") \(issue.key): \(issue.summary)")
         threadExpanded = false
         openIncident(incident.id)
@@ -1180,7 +1182,7 @@ final class AppModel: ObservableObject {
            let prompt = params["prompt"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard rt.incidents.incident(iid) != nil else { return .failure(AppSocketError("unknown incident_id \(iid)")) }
             p["prompt"] = .string(prompt + IncidentPrompts.threadBrief(incidentId: iid,
-                                                                       otherCode: ProjectPrefs.otherCode(rt.incidents.projectId)))
+                                                                       otherCode: ProjectPrefs.allOtherCode(rt.incidents.projectId)))
             let r = rt.threads.handle(method: method, params: .object(p), caller: threadId)
             if case .success(let v)? = r, let tid = v["thread_id"]?.stringValue {
                 rt.incidents.link(threadId: tid, incidentId: iid)

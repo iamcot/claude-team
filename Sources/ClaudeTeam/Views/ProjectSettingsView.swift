@@ -31,6 +31,13 @@ enum ProjectPrefs {
     /// Folders with the code of other systems (partner services…), one per line like "SCT: ~/code/sct". Given to
     /// incident investigations so threads read that code instead of guessing.
     static func otherCode(_ id: String) -> String { UserDefaults.standard.string(forKey: key(id, "otherCode")) ?? "" }
+
+    /// What investigations get: the app-wide list (Settings, every team's repos) plus this project's own lines.
+    static func allOtherCode(_ id: String) -> String {
+        let global = UserDefaults.standard.string(forKey: AppModel.otherCodeKey) ?? ""
+        return [global, otherCode(id)].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
     static func setOtherCode(_ id: String, _ v: String) { UserDefaults.standard.set(v, forKey: key(id, "otherCode")) }
 }
 
@@ -105,7 +112,7 @@ struct ProjectSettingsView: View {
                     TextEditor(text: $otherCode)
                         .font(.system(size: 12, design: .monospaced))
                         .frame(minHeight: 60)
-                    Text("One per line, for example “SCT: ~/code/sct”. Investigations read this code when the evidence points there. Not listed? Threads ask you for a path or a repository to clone.")
+                    Text("Only for this project, added to the list in Settings ▸ General. One per line, for example “SCT: ~/code/sct”.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }

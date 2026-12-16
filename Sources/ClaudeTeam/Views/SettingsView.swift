@@ -34,6 +34,7 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.chromeEnabledKey) private var chromeEnabled = false
     @AppStorage(AppModel.chromeURLKey) private var chromeURL = ""
     @AppStorage(AppModel.chromeModeKey) private var chromeMode = AppModel.chromeMode
+    @AppStorage(AppModel.otherCodeKey) private var otherCode = ""
     @State private var chromeError: String?
     @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
@@ -114,6 +115,16 @@ struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
             .onAppear { npxPath = ChromeDevToolsConfig.findNpx() }
+            Section("Code of other teams") {
+                TextEditor(text: $otherCode)
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(minHeight: 70)
+                Text("One repository per line: a folder (“SCT: ~/code/sct”) or a repository URL (“Workflow engine: https://github.com/org/wf”). "
+                     + "Investigations read this code when the evidence points there; a URL is cloned when needed. "
+                     + "Missing one? Threads ask you. Projects can add their own in Project Settings.")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
+            }
             Section("New projects") {
                 Picker("Default model", selection: $defaultModel) {
                     ForEach(ModelChoice.builtIn) { m in Text(m.label).tag(m.alias) }
