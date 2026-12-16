@@ -85,7 +85,7 @@ public enum IncidentPrompts {
     public static func postRCA(_ i: Incident) -> String {
         """
         [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
-        Write a short root cause analysis of this incident in my language (what happened, impact, root cause with the \
+        Write a short root cause analysis of this incident in English (the team reads it) (what happened, impact, root cause with the \
         key evidence, fix or next steps, what is still unknown) and add it as a comment on Jira \(i.jiraKey ?? "the ticket") \
         with jira_write (jira_add_comment). I am asking for this Jira change. Show me the comment you posted.
 
@@ -127,7 +127,7 @@ public enum IncidentPrompts {
             : "Folder: \(notesFolder) (one Markdown file per incident, named <jira key>-<short slug>.md, plus an INDEX.md table: date, key, title, labels, one-line symptom, file link; add a row, keep the table sorted newest first)."
         let labels = scheme.isEmpty ? "No label scheme is set (Settings): skip the classification." : """
         Classify it for our KPI tracking with exactly one value per field from this scheme, and record it with \
-        incident_update classification {field: value} and classification_note (why, one or two lines):
+        incident_update classification {field: value} and classification_note (why, one or two lines, in English: it goes to the team's KPI sheet):
         \(scheme.promptText)
         """
         return """
@@ -135,7 +135,7 @@ public enum IncidentPrompts {
         This incident is resolved. Close it out:
         1. \(labels)
         2. Write a firefighter note so the next on-call person solves a similar incident faster. Start a work thread \
-        for it (incident_id \(i.id)) and give it the findings below. \(folder) The note, in my language, with these \
+        for it (incident_id \(i.id)) and give it the findings below. \(folder) The note, in English (it is shared with the team), with these \
         sections: Symptoms (what the user saw, exact error messages, log signatures to search for); Root cause; How to \
         confirm quickly (the log searches, queries and code to check, with the ids to replace); Fix or workaround; \
         Left behind (test, alert or better message that now catches it, or "none"); Labels. Mask personal data. The \
