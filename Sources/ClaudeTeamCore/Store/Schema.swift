@@ -86,6 +86,23 @@ public enum Schema {
         [
             "ALTER TABLE threads ADD COLUMN engine TEXT NOT NULL DEFAULT 'claude'",
         ],
+        // v6: incidents (Incident tab): findings the threads record with the incident tools, as one JSON document.
+        [
+            """
+            CREATE TABLE incidents (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                jira_key TEXT,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('investigating','solved')),
+                hidden INTEGER NOT NULL DEFAULT 0,
+                data_json TEXT NOT NULL DEFAULT '{}',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX idx_incidents_project ON incidents(project_id, jira_key)",
+        ],
     ]
 
     /// Đường dẫn DB mặc định: `~/.claudeteam/app.db`.

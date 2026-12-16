@@ -1,0 +1,110 @@
+import Foundation
+
+/// Messages about incidents: what the app sends to the orchestrator (Investigate, Fix it, Post RCA…) and the
+/// instructions it adds to the prompt of a thread started for an incident. In English like every prompt.
+public enum IncidentPrompts {
+    /// Jira "Investigate": open (or continue) the incident and start the investigating threads.
+    /// `ticket`: the issue as `JiraPrompts.issueContext` writes it.
+    public static func investigate(incidentId: String, jiraKey: String, ticket: String, continuing: Bool) -> String {
+        let start = continuing
+            ? "Continue the investigation of incident \(incidentId) (Jira \(jiraKey)); it was investigated before. Call incident_read first to see what was found, then pick up from there: message the earlier threads if they are still useful, or start new ones for what is still open."
+            : "Investigate this production problem. The app opened incident \(incidentId) for Jira \(jiraKey) (Incident tab)."
+        return """
+        [incident id=\(incidentId) jira=\(jiraKey)]
+        \(start)
+
+        How to run it:
+        - From the ticket, work out what failed (the request, form, sync job or hook), when, and any ids (correlation id, \
+        request id, customer or record id). Record what you know with incident_update (correlation_id, impact).
+        - Think of the 2 or 3 most likely causes and record each with incident_hypothesis (labels 1, 2, 3; status testing). \
+        Typical causes: a recent change on our side (code, mapping, config), a change on the partner system's side, bad \
+        input data, a call or hook that never happened.
+        - Start one research thread per guess with spawn_thread (model sonnet, incident_id \(incidentId), title starting \
+        with \(jiraKey)), each told which guess to prove or rule out and which language to write the incident text in \
+        (the user's language). The app adds the incident instructions to their prompts.
+        - As reports come in, keep incident_update current: root_cause, confidence, chain, and mark guesses ruled out. \
+        When one guess holds, ask its thread to reproduce it with a test (it may then need mode work), and set reproduced.
+        - Tell me briefly what each thread is checking. \(JiraPrompts.readOnlyNote)
+
+        \(ticket)
+        """
+    }
+
+    /// Added by the app to the prompt of a thread started with spawn_thread(incident_id:).
+    public static func threadBrief(incidentId: String) -> String {
+        """
+
+        [incident \(incidentId)] You are investigating this incident for the app's Incident tab. Record what you find with \
+        the incident tools as you go (incident_id can be left out: you are linked to it); the user watches the tab, so \
+        record each finding when you have it, not only at the end. Text in these tools is shown to the user: write it in \
+        the language the orchestrator asked for.
+        - incident_hypothesis: keep your guess's confidence, status and a one-line note current (ruled_out with the \
+        deciding evidence, needs_data when only logs you cannot read would settle it).
+        - incident_step: the path of the failed request or job, one step per hop (app, our API, partner system, workflow \
+        engine, hook back…), with status ok / failed / skipped / not_found and, as attachments, the exact log lines \
+        (from the log search skill or tools you have, e.g. Kibana) and the code involved (file relative to the project \
+        folder, line, a few lines around it, the commit that changed it). For a hook or call that never happened, \
+        record not_found and list where and how you searched. Mask personal data in log lines.
+        - incident_update payload_diff: when a payload or synced record looks wrong, find the last good one of the same \
+        kind in the logs and compare field by field (only differing fields, mark the ones that matter with key true).
+        - incident_update missing: log sources you could not read (e.g. the partner system's logs), what they would \
+        settle, and a ready request for their owners with the exact ids, times and endpoint.
+        - Check recent code changes on every side involved (git log of the relevant files and repos) before concluding.
+        Do not change anything in Jira.
+        """
+    }
+
+    public static func fixIt(_ i: Incident) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        Fix the root cause of this incident: start a work thread (incident_id \(i.id)) that first writes a test that \
+        reproduces the failure (it must fail before the fix), then fixes the code so the test passes, and leaves the \
+        changes uncommitted for me. Update the incident when the test reproduces it (reproduced true).
+
+        \(summary(i))
+        """
+    }
+
+    public static func postRCA(_ i: Incident) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        Write a short root cause analysis of this incident in my language (what happened, impact, root cause with the \
+        key evidence, fix or next steps, what is still unknown) and add it as a comment on Jira \(i.jiraKey ?? "the ticket") \
+        with jira_write (jira_add_comment). I am asking for this Jira change. Show me the comment you posted.
+
+        \(summary(i))
+        """
+    }
+
+    public static func draftRequest(_ i: Incident, _ m: IncidentMissing) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        Draft a message I can send to the owners of \(m.source) asking for the logs we need for this incident: what we \
+        need to see and why, with the exact ids, times and endpoint. Write it in my language, ready to copy. Do not send \
+        it anywhere.\(m.request.map { "\n\nWhat the threads noted:\n\($0)" } ?? "")
+
+        \(summary(i))
+        """
+    }
+
+    /// The incident's findings in a few lines, for the prompts above.
+    public static func summary(_ i: Incident) -> String {
+        var lines = ["Incident: \(i.title)" + (i.jiraKey.map { " (Jira \($0))" } ?? "")]
+        if let s = i.data.source { lines.append("Source: \(s)") }
+        if let c = i.data.correlationId { lines.append("Correlation id: \(c)") }
+        if let r = i.data.rootCause { lines.append("Root cause so far (\(i.data.confidence.map { "\($0)%" } ?? "?") sure): \(r)") }
+        if !i.data.chain.isEmpty { lines.append("Chain: " + i.data.chain.map { "\($0.kind) \($0.text)" }.joined(separator: " → ")) }
+        for s in i.data.steps {
+            lines.append("Step \(s.order) [\(s.status.rawValue)] \(s.title)" + (s.result.map { " → \($0)" } ?? "")
+                + (s.detail.map { ": \($0)" } ?? ""))
+        }
+        for h in i.data.hypotheses {
+            lines.append("Guess \(h.label) [\(h.status.rawValue), \(h.confidence)%] \(h.title)" + (h.note.map { ": \($0)" } ?? ""))
+        }
+        if let d = i.data.payloadDiff, !d.fields.isEmpty {
+            lines.append("Payload diff: " + d.fields.map { "\($0.field) \($0.good ?? "-") → \($0.bad ?? "-")" }.joined(separator: "; "))
+        }
+        for m in i.data.missing { lines.append("Missing logs: \(m.source)" + (m.why.map { " (\($0))" } ?? "")) }
+        return lines.joined(separator: "\n")
+    }
+}

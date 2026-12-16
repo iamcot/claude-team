@@ -1,0 +1,227 @@
+import Foundation
+
+/// An investigation of a production problem (usually a Jira ticket created from a ServiceNow incident).
+/// Threads fill it through the `incident_*` tools; the app draws the Incident tab from it.
+/// Text fields are written by Claude for the user (in the user's language); labels around them are the app's.
+public struct Incident: Equatable, Identifiable, Sendable {
+    public var id: String
+    public var projectId: String
+    /// Jira key (`SDF-1932`); the same key opens the same incident again.
+    public var jiraKey: String?
+    public var title: String
+    public var status: IncidentStatus
+    /// Removed from the sidebar list (data kept; investigating the same key again brings it back).
+    public var hidden: Bool
+    public var data: IncidentData
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: String = UUID().uuidString.lowercased(), projectId: String, jiraKey: String? = nil, title: String,
+                status: IncidentStatus = .investigating, hidden: Bool = false, data: IncidentData = IncidentData(),
+                createdAt: Date = Date(), updatedAt: Date = Date()) {
+        self.id = id; self.projectId = projectId; self.jiraKey = jiraKey; self.title = title
+        self.status = status; self.hidden = hidden; self.data = data
+        self.createdAt = createdAt; self.updatedAt = updatedAt
+    }
+
+    /// Name in the sidebar and the tab: the Jira key when there is one.
+    public var shortName: String { jiraKey ?? title }
+}
+
+public enum IncidentStatus: String, Codable, CaseIterable, Sendable {
+    case investigating, solved
+}
+
+/// Everything the threads found, kept as one JSON document in `incidents.data_json`.
+public struct IncidentData: Codable, Equatable, Sendable {
+    /// Where the ticket came from, e.g. "ServiceNow INC0012345".
+    public var source: String?
+    public var jiraURL: String?
+    /// Request id used to follow the failed request through the logs.
+    public var correlationId: String?
+    public var rootCause: String?
+    /// 0–100.
+    public var confidence: Int?
+    /// A thread reproduced the failure with a test.
+    public var reproduced: Bool?
+    /// Short impact text, e.g. "37 customers since 09:30".
+    public var impact: String?
+    /// From the change to the symptom, each link backed by evidence.
+    public var chain: [IncidentChainLink] = []
+    /// Path of the failed request (or sync job) through the systems.
+    public var steps: [IncidentStep] = []
+    public var payloadDiff: IncidentPayloadDiff?
+    /// Log sources the threads could not read (e.g. the partner system's logs).
+    public var missing: [IncidentMissing] = []
+    public var hypotheses: [IncidentHypothesis] = []
+    /// Threads started for this incident (spawn_thread incident_id).
+    public var threadIds: [String] = []
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case source, jiraURL = "jira_url", correlationId = "correlation_id", rootCause = "root_cause", confidence,
+             reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        jiraURL = try c.decodeIfPresent(String.self, forKey: .jiraURL)
+        correlationId = try c.decodeIfPresent(String.self, forKey: .correlationId)
+        rootCause = try c.decodeIfPresent(String.self, forKey: .rootCause)
+        confidence = try c.decodeIfPresent(Int.self, forKey: .confidence)
+        reproduced = try c.decodeIfPresent(Bool.self, forKey: .reproduced)
+        impact = try c.decodeIfPresent(String.self, forKey: .impact)
+        chain = try c.decodeIfPresent([IncidentChainLink].self, forKey: .chain) ?? []
+        steps = try c.decodeIfPresent([IncidentStep].self, forKey: .steps) ?? []
+        payloadDiff = try c.decodeIfPresent(IncidentPayloadDiff.self, forKey: .payloadDiff)
+        missing = try c.decodeIfPresent([IncidentMissing].self, forKey: .missing) ?? []
+        hypotheses = try c.decodeIfPresent([IncidentHypothesis].self, forKey: .hypotheses) ?? []
+        threadIds = try c.decodeIfPresent([String].self, forKey: .threadIds) ?? []
+    }
+}
+
+/// One link of "what led to what": commit → code → payload → reply → ticket.
+public struct IncidentChainLink: Codable, Equatable, Sendable {
+    /// Short label such as commit, code, payload, log, reply, ticket.
+    public var kind: String
+    public var text: String
+    /// Step whose evidence backs this link (clicking the link opens that step).
+    public var step: Int?
+
+    public init(kind: String, text: String, step: Int? = nil) { self.kind = kind; self.text = text; self.step = step }
+}
+
+public enum IncidentStepStatus: String, Codable, CaseIterable, Sendable {
+    case ok, failed, skipped, notFound = "not_found", warning, unknown
+
+    public static func parse(_ s: String?) -> IncidentStepStatus {
+        guard let s = s?.lowercased().replacingOccurrences(of: " ", with: "_") else { return .unknown }
+        if s == "notfound" || s == "missing" { return .notFound }
+        if s == "error" || s == "fail" { return .failed }
+        if s == "warn" { return .warning }
+        return IncidentStepStatus(rawValue: s) ?? .unknown
+    }
+}
+
+/// One hop of the failed request: app → our API → partner system → workflow engine → hook back.
+public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int { order }
+    /// Position in the path (1, 2, 3…); the same order replaces the step.
+    public var order: Int
+    public var title: String
+    public var time: String?
+    public var status: IncidentStepStatus
+    /// Short result shown next to the status, e.g. "400", "201 · 84 ms".
+    public var result: String?
+    public var detail: String?
+    public var attachments: [IncidentAttachment] = []
+
+    public init(order: Int, title: String, time: String? = nil, status: IncidentStepStatus = .unknown,
+                result: String? = nil, detail: String? = nil, attachments: [IncidentAttachment] = []) {
+        self.order = order; self.title = title; self.time = time; self.status = status
+        self.result = result; self.detail = detail; self.attachments = attachments
+    }
+}
+
+/// Log lines, a code excerpt or a search that backs a step.
+public struct IncidentAttachment: Codable, Equatable, Sendable {
+    /// log, code, search or note.
+    public var kind: String
+    /// Where it came from: "sdf-api · SctClient · 10:41:03", "CustomerMapper.java (commit a3f9c1)".
+    public var source: String?
+    public var lines: [String] = []
+    /// Code: path of the file (relative to the project folder, or absolute) and the line to open it at.
+    public var file: String?
+    public var line: Int?
+    /// Link to the log search (Kibana) or another page.
+    public var url: String?
+    public var note: String?
+
+    public init(kind: String, source: String? = nil, lines: [String] = [], file: String? = nil, line: Int? = nil,
+                url: String? = nil, note: String? = nil) {
+        self.kind = kind; self.source = source; self.lines = lines; self.file = file; self.line = line
+        self.url = url; self.note = note
+    }
+}
+
+/// The failed payload next to the last good one of the same kind, field by field.
+public struct IncidentPayloadDiff: Codable, Equatable, Sendable {
+    public var goodLabel: String?
+    public var badLabel: String?
+    public var note: String?
+    public var fields: [IncidentDiffField] = []
+
+    enum CodingKeys: String, CodingKey { case goodLabel = "good_label", badLabel = "bad_label", note, fields }
+
+    public init(goodLabel: String? = nil, badLabel: String? = nil, note: String? = nil, fields: [IncidentDiffField] = []) {
+        self.goodLabel = goodLabel; self.badLabel = badLabel; self.note = note; self.fields = fields
+    }
+}
+
+public struct IncidentDiffField: Codable, Equatable, Sendable {
+    public var field: String
+    public var good: String?
+    public var bad: String?
+    public var note: String?
+    /// The difference matters for the failure (highlighted).
+    public var key: Bool?
+
+    public init(field: String, good: String? = nil, bad: String? = nil, note: String? = nil, key: Bool? = nil) {
+        self.field = field; self.good = good; self.bad = bad; self.note = note; self.key = key
+    }
+}
+
+/// A log source nobody could read yet, what it would settle, and a ready request for its owners.
+public struct IncidentMissing: Codable, Equatable, Sendable {
+    public var source: String
+    public var why: String?
+    public var request: String?
+
+    public init(source: String, why: String? = nil, request: String? = nil) {
+        self.source = source; self.why = why; self.request = request
+    }
+}
+
+public enum IncidentHypothesisStatus: String, Codable, CaseIterable, Sendable {
+    case testing, leading, confirmed, needsData = "needs_data", ruledOut = "ruled_out"
+
+    public static func parse(_ s: String?) -> IncidentHypothesisStatus {
+        guard let s = s?.lowercased().replacingOccurrences(of: " ", with: "_") else { return .testing }
+        return IncidentHypothesisStatus(rawValue: s) ?? .testing
+    }
+
+    /// Label in the app (simple English).
+    public var label: String {
+        switch self {
+        case .testing: return "testing"
+        case .leading: return "leading"
+        case .confirmed: return "confirmed"
+        case .needsData: return "needs more data"
+        case .ruledOut: return "ruled out"
+        }
+    }
+}
+
+/// A guess about the cause, tested by one thread.
+public struct IncidentHypothesis: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { label }
+    /// "1", "2", "3"… (shown as Guess 1); the same label replaces the guess.
+    public var label: String
+    public var title: String
+    /// 0–100.
+    public var confidence: Int
+    public var status: IncidentHypothesisStatus
+    /// What the thread is doing or found last.
+    public var note: String?
+    public var threadId: String?
+
+    enum CodingKeys: String, CodingKey { case label, title, confidence, status, note, threadId = "thread_id" }
+
+    public init(label: String, title: String, confidence: Int = 0, status: IncidentHypothesisStatus = .testing,
+                note: String? = nil, threadId: String? = nil) {
+        self.label = label; self.title = title; self.confidence = confidence; self.status = status
+        self.note = note; self.threadId = threadId
+    }
+}

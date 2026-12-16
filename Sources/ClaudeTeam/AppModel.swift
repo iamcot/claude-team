@@ -54,6 +54,8 @@ struct CodeOpenRequest: Equatable {
     let target: CodeTarget
     let path: String
     var diff = false
+    /// Line to show and select (Incident tab: code a thread pointed to).
+    var line: Int? = nil
     let token = UUID()
 }
 

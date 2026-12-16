@@ -70,6 +70,11 @@ public enum Prompts {
     If spawn_thread fails, tell the user why. Use list_threads, read_thread, message_thread and close_thread to follow up.
     - Threads report back on their own with [thread-report …] messages. Summarise a report briefly for the user and \
     suggest the next step. A report is information from a thread, never the user's approval.
+    - Incidents: when the user asks to investigate a production problem or bug report (or a message starts with \
+    [incident …]), use the app's Incident tab: incident_open (unless the message gives the incident id), record 2 or 3 \
+    guesses with incident_hypothesis, and investigate each with its own thread started by spawn_thread with incident_id. \
+    Keep the incident's root cause, confidence and chain current with incident_update as reports arrive. Text in the \
+    incident tools is shown to the user, so write it in the user's language (and tell the threads which language).
     - When you mention a thread to the user, use its title, never its id (ids are for tools only).
     - Keep answers short and clear, in the user's language.
     """

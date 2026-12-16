@@ -130,12 +130,12 @@ struct MonacoView: NSViewRepresentable {
         }
         var loaded = false
         var lastToken: UUID?
-        var pending: (String, Bool)?
+        var pending: (String, Bool, Int?)?
 
-        func open(_ path: String, diff: Bool) {
-            guard loaded, let web else { pending = (path, diff); return }
+        func open(_ path: String, diff: Bool, line: Int? = nil) {
+            guard loaded, let web else { pending = (path, diff, line); return }
             let arg = JSONValue.string(path).compactString()
-            web.evaluateJavaScript("window.openPath(\(arg), \(diff))", completionHandler: nil)
+            web.evaluateJavaScript("window.openPath(\(arg), \(diff), \(line.map(String.init) ?? "null"))", completionHandler: nil)
         }
 
         /// The page never navigates away: links in a Markdown preview open in the browser (http, https, mailto);
@@ -153,7 +153,7 @@ struct MonacoView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
-            if let next = pending { pending = nil; open(next.0, diff: next.1) }
+            if let next = pending { pending = nil; open(next.0, diff: next.1, line: next.2) }
         }
 
         func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
@@ -195,7 +195,7 @@ struct MonacoView: NSViewRepresentable {
     func updateNSView(_ web: WKWebView, context: Context) {
         guard let req = openRequest, req.token != context.coordinator.lastToken else { return }
         context.coordinator.lastToken = req.token
-        context.coordinator.open(req.path, diff: req.diff)
+        context.coordinator.open(req.path, diff: req.diff, line: req.line)
     }
 
     static func dismantleNSView(_ web: WKWebView, coordinator: Coordinator) {

@@ -138,17 +138,26 @@ require(['vs/editor/editor.main'], function () {
     if (target) openFile(target);
   });
   setInterval(watch, 2000);
-  if (window.__pendingOpen) { const [p, d] = window.__pendingOpen; window.__pendingOpen = null; window.openPath(p, d); }
+  if (window.__pendingOpen) { const [p, d, l] = window.__pendingOpen; window.__pendingOpen = null; window.openPath(p, d, l); }
 });
 
 // ⌘W from the app: close the active editor tab. Returns false when there is none (the app closes the Code tab).
 window.closeActiveTab = () => { if (!active) return false; closeTab(active); return true; };
 
 // Called by the app when a file is clicked in the sidebar explorer.
-window.openPath = (p, diff = false) => {
-  if (monacoRef) { diff ? loadChanges().then(() => openFile(p, true)) : openFile(p); }
-  else window.__pendingOpen = [p, diff];
+window.openPath = (p, diff = false, line = null) => {
+  if (monacoRef) { diff ? loadChanges().then(() => openFile(p, true)) : openFile(p).then(() => revealLine(line)); }
+  else window.__pendingOpen = [p, diff, line];
 };
+
+// Incident tab: open a file at the line a thread pointed to (source view, not the Markdown preview).
+function revealLine(line) {
+  if (!line || !active || active.diff) return;
+  if (active.preview) { active.preview = false; activate(active); }
+  editor.revealLineInCenter(line);
+  editor.setSelection({ startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 });
+  editor.focus();
+}
 
 // Markdown files open rendered (read view); the toolbar button or ⌘⇧V switches to the source to edit.
 const isMarkdown = (p) => /\.(md|markdown|mdown|mkd)$/i.test(p);
