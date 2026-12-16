@@ -911,7 +911,8 @@ final class AppModel: ObservableObject {
         }
         let prompt = IncidentPrompts.investigate(incidentId: incident.id, jiraKey: issue.key,
                                                  ticket: JiraPrompts.issueContext(issue, detail: detail),
-                                                 continuing: continuing)
+                                                 continuing: continuing,
+                                                 otherCode: ProjectPrefs.otherCode(m.projectId))
         s.send(prompt, display: "\(continuing ? "Continue investigating" : "Investigate") \(issue.key): \(issue.summary)")
         threadExpanded = false
         openIncident(incident.id)
@@ -1178,7 +1179,8 @@ final class AppModel: ObservableObject {
            !iid.isEmpty, var p = params.objectValue,
            let prompt = params["prompt"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard rt.incidents.incident(iid) != nil else { return .failure(AppSocketError("unknown incident_id \(iid)")) }
-            p["prompt"] = .string(prompt + IncidentPrompts.threadBrief(incidentId: iid))
+            p["prompt"] = .string(prompt + IncidentPrompts.threadBrief(incidentId: iid,
+                                                                       otherCode: ProjectPrefs.otherCode(rt.incidents.projectId)))
             let r = rt.threads.handle(method: method, params: .object(p), caller: threadId)
             if case .success(let v)? = r, let tid = v["thread_id"]?.stringValue {
                 rt.incidents.link(threadId: tid, incidentId: iid)

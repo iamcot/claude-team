@@ -27,6 +27,11 @@ enum ProjectPrefs {
         ThreadEngine.parse(UserDefaults.standard.string(forKey: key(id, "threadEngine"))) ?? .claude
     }
     static func setThreadEngine(_ id: String, _ v: ThreadEngine) { UserDefaults.standard.set(v.rawValue, forKey: key(id, "threadEngine")) }
+
+    /// Folders with the code of other systems (partner services…), one per line like "SCT: ~/code/sct". Given to
+    /// incident investigations so threads read that code instead of guessing.
+    static func otherCode(_ id: String) -> String { UserDefaults.standard.string(forKey: key(id, "otherCode")) ?? "" }
+    static func setOtherCode(_ id: String, _ v: String) { UserDefaults.standard.set(v, forKey: key(id, "otherCode")) }
 }
 
 /// Sheet: name, default model, thread limit, file-edit approvals, instructions, remove.
@@ -43,6 +48,7 @@ struct ProjectSettingsView: View {
     @State private var autoApprove = true
     @State private var engine = ThreadEngine.claude
     @State private var instructions = ""
+    @State private var otherCode = ""
     @State private var confirmRemove = false
 
     private var memory: ProjectMemory { ProjectMemory(projectId: project.id) }
@@ -95,6 +101,14 @@ struct ProjectSettingsView: View {
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }
+                Section("Code of other systems") {
+                    TextEditor(text: $otherCode)
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(minHeight: 60)
+                    Text("One per line, for example “SCT: ~/code/sct”. Investigations read this code when the evidence points there. Not listed? Threads ask you for a path or a repository to clone.")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                }
                 Section {
                     Button("Remove Project from ClaudeTeam…", role: .destructive) { confirmRemove = true }
                 }
@@ -133,6 +147,7 @@ struct ProjectSettingsView: View {
         autoApprove = ProjectPrefs.autoApprove(project.id)
         engine = ProjectPrefs.threadEngine(project.id)
         instructions = memory.instructions
+        otherCode = ProjectPrefs.otherCode(project.id)
     }
 
     private func save() {
@@ -140,6 +155,7 @@ struct ProjectSettingsView: View {
         if model != (project.model ?? "") { app.setProjectModel(project.id, model.isEmpty ? nil : model) }
         ProjectPrefs.setMaxThreads(project.id, customLimit ? limit : nil)
         ProjectPrefs.setAskBeforeEdits(project.id, askBeforeEdits)
+        ProjectPrefs.setOtherCode(project.id, otherCode)
         ProjectPrefs.setAutoApprove(project.id, autoApprove)
         ProjectPrefs.setThreadEngine(project.id, engine)
         app.refreshAutoApprove(projectId: project.id)

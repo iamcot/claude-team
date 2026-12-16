@@ -75,6 +75,8 @@ public enum Prompts {
     guesses with incident_hypothesis, and investigate each with its own thread started by spawn_thread with incident_id. \
     Keep the incident's root cause, confidence and chain current with incident_update as reports arrive. Text in the \
     incident tools is shown to the user, so write it in the user's language (and tell the threads which language).
+    - Code of other systems (a partner's service, a shared library) is often not in the project folder. When a thread \
+    needs it, ask the user for a local path or a repository URL to clone; never guess how that code behaves.
     - When you mention a thread to the user, use its title, never its id (ids are for tools only).
     - Keep answers short and clear, in the user's language.
     """

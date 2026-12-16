@@ -5,7 +5,17 @@ import Foundation
 public enum IncidentPrompts {
     /// Jira "Investigate": open (or continue) the incident and start the investigating threads.
     /// `ticket`: the issue as `JiraPrompts.issueContext` writes it.
-    public static func investigate(incidentId: String, jiraKey: String, ticket: String, continuing: Bool) -> String {
+    /// Project Settings "Code of other systems" (free text, e.g. "SCT: ~/code/sct"), as a prompt paragraph.
+    public static func otherCode(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else {
+            return "Code of other systems: none set. If the evidence points into code that is not in the project folder (e.g. the partner system), ask the user (through the orchestrator) for a local path or a repository URL to clone instead of guessing how it behaves."
+        }
+        return "Code of other systems (read it, and its git log, when the evidence points there; ask the user for a path or a repository URL to clone if one you need is missing):\n\(t)"
+    }
+
+    public static func investigate(incidentId: String, jiraKey: String, ticket: String, continuing: Bool,
+                                   otherCode: String = "") -> String {
         let start = continuing
             ? "Continue the investigation of incident \(incidentId) (Jira \(jiraKey)); it was investigated before. Call incident_read first to see what was found, then pick up from there: message the earlier threads if they are still useful, or start new ones for what is still open."
             : "Investigate this production problem. The app opened incident \(incidentId) for Jira \(jiraKey) (Incident tab)."
@@ -25,13 +35,14 @@ public enum IncidentPrompts {
         - As reports come in, keep incident_update current: root_cause, confidence, chain, and mark guesses ruled out. \
         When one guess holds, ask its thread to reproduce it with a test (that thread may need to write the test in its worktree), and set reproduced.
         - Tell me briefly what each thread is checking. \(JiraPrompts.readOnlyNote)
+        - \(Self.otherCode(otherCode)) Pass these paths on to the threads.
 
         \(ticket)
         """
     }
 
     /// Added by the app to the prompt of a thread started with spawn_thread(incident_id:).
-    public static func threadBrief(incidentId: String) -> String {
+    public static func threadBrief(incidentId: String, otherCode: String = "") -> String {
         """
 
         [incident \(incidentId)] You are investigating this incident for the app's Incident tab. Record what you find with \
@@ -52,6 +63,7 @@ public enum IncidentPrompts {
         English (it goes to another team); "why" stays in the user's language.
         - The user may add clues (query results, logs another team sent): incident_read shows them under clues.
         - Check recent code changes on every side involved (git log of the relevant files and repos) before concluding.
+        - \(Self.otherCode(otherCode))
         Do not change anything in Jira.
         """
     }
