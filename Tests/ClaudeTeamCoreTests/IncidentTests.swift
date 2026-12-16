@@ -141,6 +141,20 @@ final class IncidentTests: XCTestCase {
         XCTAssertEqual(e.message, "not_allowed_for_role")
     }
 
+    func testCluesAreSavedAndSentToClaude() throws {
+        let (m, store, _) = try makeManager()
+        let i = m.open(jiraKey: "SDF-7", title: "Sync misses rows").incident
+        XCTAssertNil(m.addClue(i.id, kind: .note, title: nil, source: nil, text: "   "))
+        let c = try XCTUnwrap(m.addClue(i.id, kind: .reply, title: "validationResults", source: "SCT team", text: "status FAILED, errorCount 3"))
+        XCTAssertEqual(try store.get(id: i.id)?.data.clues.first?.text, "status FAILED, errorCount 3")
+        XCTAssertEqual(try store.get(id: i.id)?.data.clues.first?.kind, .reply)
+        let prompt = IncidentPrompts.newClue(m.incident(i.id)!, c)
+        XCTAssertTrue(prompt.contains("errorCount 3"))
+        XCTAssertTrue(prompt.contains("from SCT team"))
+        m.removeClue(i.id, clueId: c.id)
+        XCTAssertTrue(m.incident(i.id)!.data.clues.isEmpty)
+    }
+
     func testPromptsMentionIncident() {
         var i = Incident(projectId: "p", jiraKey: "SDF-9", title: "T")
         i.data.steps = [IncidentStep(order: 1, title: "Call", status: .failed, result: "400")]

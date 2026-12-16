@@ -11,6 +11,8 @@ struct IncidentView: View {
     let incidentId: String
     @State private var openSteps: Set<Int> = []
     @State private var highlighted: Int?
+    /// Add Clue sheet; prefilled kind/source when opened from a "Missing" box.
+    @State private var clueDraft: ClueDraft?
 
     var body: some View {
         if let i = manager.incident(incidentId) {
@@ -24,6 +26,7 @@ struct IncidentView: View {
                         if let d = i.data.payloadDiff, !d.fields.isEmpty { payloadDiff(d) }
                         if !i.data.hypotheses.isEmpty { guesses(i) }
                         ForEach(Array(i.data.missing.enumerated()), id: \.offset) { _, m in missing(i, m) }
+                        clues(i)
                     }
                     .padding(16)
                     // Exactly the panel's width, so long lines wrap. Not containerRelativeFrame: its container here was
@@ -38,6 +41,42 @@ struct IncidentView: View {
                 Text("This incident was deleted.").foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func addClue(_ draft: ClueDraft) {
+        guard let c = manager.addClue(incidentId, kind: draft.kind, title: draft.title, source: draft.source, text: draft.text),
+              let i = manager.incident(incidentId) else { return }
+        app.askOrchestrator(IncidentPrompts.newClue(i, c),
+                            display: "New clue for \(i.shortName): \(c.title ?? c.kind.label)")
+    }
+
+    // MARK: Clues from the user
+
+    private func clues(_ i: Incident) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionTitle("Clues you found")
+                Spacer()
+                Button { clueDraft = ClueDraft() } label: { Label("Add Clue…", systemImage: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("Paste a query result, a log another team sent, or a note. Claude checks the guesses against it.")
+            }
+            if i.data.clues.isEmpty {
+                Text("Found something yourself (a DB query result, logs another team sent)? Add it here and Claude checks the guesses against it.")
+                    .scaledFont(size: 12)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(i.data.clues) { c in
+                ClueBox(clue: c) { manager.removeClue(i.id, clueId: c.id) }
+            }
+        }
+        .sheet(item: $clueDraft) { d in
+            ClueSheet(draft: d) { done in
+                clueDraft = nil
+                if let done { addClue(done) }
+            }
         }
     }
 
@@ -233,10 +272,18 @@ struct IncidentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
             }
-            Button {
-                app.askOrchestrator(IncidentPrompts.draftRequest(i, m), display: "Draft a log request to the \(m.source) team")
-            } label: { Label("Draft a Request to the \(m.source) Team", systemImage: "envelope") }
-            .disabled(app.session == nil)
+            HStack(spacing: 8) {
+                Button {
+                    app.askOrchestrator(IncidentPrompts.draftRequest(i, m), display: "Draft a log request to the \(m.source) team")
+                } label: { Label("Draft a Request", systemImage: "envelope") }
+                .disabled(app.session == nil)
+                .help("Claude writes a message in English for the \(m.source) team, ready to copy")
+                Button {
+                    clueDraft = ClueDraft(kind: .reply, source: m.source)
+                } label: { Label("Add Their Reply…", systemImage: "tray.and.arrow.down") }
+                .disabled(app.session == nil)
+                .help("Paste what the \(m.source) team sent back; Claude checks the guesses against it")
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -245,6 +292,89 @@ struct IncidentView: View {
 }
 
 // MARK: - Pieces
+
+struct ClueDraft: Identifiable {
+    let id = UUID()
+    var kind: IncidentClueKind = .query
+    var title = ""
+    var source = ""
+    var text = ""
+}
+
+/// Add Clue: kind, a short title, where it came from, and the pasted text.
+private struct ClueSheet: View {
+    @State var draft: ClueDraft
+    let done: (ClueDraft?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Add a Clue").scaledFont(size: 15, weight: .semibold)
+            Picker("Kind", selection: $draft.kind) {
+                ForEach(IncidentClueKind.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            TextField("Title", text: $draft.title, prompt: Text("e.g. form_instance rows for the 3 forms"))
+            TextField("From", text: $draft.source, prompt: Text("e.g. prod DB, SCT team"))
+            Text("Paste it here").scaledFont(size: 11).foregroundStyle(.secondary)
+            TextEditor(text: $draft.text)
+                .font(.system(size: 12, design: .monospaced))
+                .frame(minHeight: 220)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Text("Saved with the incident and sent to the orchestrator. Mask personal data first.")
+                .scaledFont(size: 10)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
+                Button("Add and Send to Claude") { done(draft) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 560)
+    }
+}
+
+private struct ClueBox: View {
+    let clue: IncidentClue
+    let remove: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: clue.kind == .query ? "cylinder.split.1x2" : clue.kind == .note ? "note.text" : "doc.text")
+                    .foregroundStyle(.secondary)
+                Text(([clue.title ?? clue.kind.label] + [clue.source.map { "from \($0)" }].compactMap { $0 }).joined(separator: " · "))
+                    .scaledFont(size: 12, weight: .medium)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Text(clue.addedAt.formatted(date: .omitted, time: .shortened)).scaledFont(size: 10).foregroundStyle(.secondary)
+                Menu {
+                    Button(expanded ? "Show Less" : "Show All") { expanded.toggle() }
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(clue.text, forType: .string)
+                    }
+                    Button("Remove") { remove() }
+                } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(expanded ? clue.text : clue.text.split(separator: "\n", omittingEmptySubsequences: false).prefix(6).joined(separator: "\n"))
+                    .scaledFont(size: 11, design: .monospaced)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+    }
+}
 
 private struct SectionTitle: View {
     let text: String

@@ -104,6 +104,27 @@ public final class IncidentManager: ObservableObject {
     }
 
     /// A thread was started for this incident: its calls default to it.
+    /// Max characters of one clue (a query result or a log excerpt pasted by the user).
+    public static let maxClueText = 30_000
+    static let maxClues = 30
+
+    /// Evidence the user adds by hand. nil when the text is empty or the incident is gone.
+    @discardableResult
+    public func addClue(_ id: String, kind: IncidentClueKind, title: String?, source: String?, text: String) -> IncidentClue? {
+        guard incident(id) != nil, let t = Self.clean(text) else { return nil }
+        let clue = IncidentClue(kind: kind, title: Self.clean(title).map { Self.cut($0, 200) },
+                                source: Self.clean(source).map { Self.cut($0, 100) }, text: Self.cut(t, Self.maxClueText))
+        change(id) { i in
+            i.data.clues.append(clue)
+            if i.data.clues.count > Self.maxClues { i.data.clues.removeFirst(i.data.clues.count - Self.maxClues) }
+        }
+        return clue
+    }
+
+    public func removeClue(_ id: String, clueId: String) {
+        change(id) { $0.data.clues.removeAll { $0.id == clueId } }
+    }
+
     public func link(threadId: String, incidentId: String) {
         change(incidentId) { if !$0.data.threadIds.contains(threadId) { $0.data.threadIds.append(threadId) } }
     }
@@ -293,6 +314,7 @@ public final class IncidentManager: ObservableObject {
             }
         } else {
             o["steps"] = .number(Double(i.data.steps.count))
+            if !i.data.clues.isEmpty { o["clues_from_user"] = .number(Double(i.data.clues.count)) }
             o["guesses"] = .array(i.data.hypotheses.map { h in
                 ["label": .string(h.label), "status": .string(h.status.rawValue), "confidence": .number(Double(h.confidence))]
             })

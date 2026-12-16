@@ -56,12 +56,14 @@ public struct IncidentData: Codable, Equatable, Sendable {
     public var hypotheses: [IncidentHypothesis] = []
     /// Threads started for this incident (spawn_thread incident_id).
     public var threadIds: [String] = []
+    /// Evidence the user found and added (a DB query result, logs another team sent, a note).
+    public var clues: [IncidentClue] = []
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case source, jiraURL = "jira_url", correlationId = "correlation_id", rootCause = "root_cause", confidence,
-             reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids"
+             reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids", clues
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +81,40 @@ public struct IncidentData: Codable, Equatable, Sendable {
         missing = try c.decodeIfPresent([IncidentMissing].self, forKey: .missing) ?? []
         hypotheses = try c.decodeIfPresent([IncidentHypothesis].self, forKey: .hypotheses) ?? []
         threadIds = try c.decodeIfPresent([String].self, forKey: .threadIds) ?? []
+        clues = try c.decodeIfPresent([IncidentClue].self, forKey: .clues) ?? []
+    }
+}
+
+/// Kind of evidence the user adds by hand.
+public enum IncidentClueKind: String, Codable, CaseIterable, Sendable {
+    case query, log, reply, note
+
+    /// Label in the app (simple English).
+    public var label: String {
+        switch self {
+        case .query: return "Query result"
+        case .log: return "Log"
+        case .reply: return "Reply from another team"
+        case .note: return "Note"
+        }
+    }
+}
+
+/// Evidence the user found and pasted into the incident (Add Clue).
+public struct IncidentClue: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: IncidentClueKind
+    public var title: String?
+    /// Where it came from, e.g. "SCT team", "prod DB".
+    public var source: String?
+    public var text: String
+    public var addedAt: Date
+
+    enum CodingKeys: String, CodingKey { case id, kind, title, source, text, addedAt = "added_at" }
+
+    public init(id: String = UUID().uuidString.lowercased(), kind: IncidentClueKind, title: String? = nil,
+                source: String? = nil, text: String, addedAt: Date = Date()) {
+        self.id = id; self.kind = kind; self.title = title; self.source = source; self.text = text; self.addedAt = addedAt
     }
 }
 

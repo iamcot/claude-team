@@ -48,7 +48,9 @@ public enum IncidentPrompts {
         - incident_update payload_diff: when a payload or synced record looks wrong, find the last good one of the same \
         kind in the logs and compare field by field (only differing fields, mark the ones that matter with key true).
         - incident_update missing: log sources you could not read (e.g. the partner system's logs), what they would \
-        settle, and a ready request for their owners with the exact ids, times and endpoint.
+        settle, and a ready request for their owners with the exact ids, times and endpoint. Write the request in \
+        English (it goes to another team); "why" stays in the user's language.
+        - The user may add clues (query results, logs another team sent): incident_read shows them under clues.
         - Check recent code changes on every side involved (git log of the relevant files and repos) before concluding.
         Do not change anything in Jira.
         """
@@ -80,8 +82,24 @@ public enum IncidentPrompts {
         """
         [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
         Draft a message I can send to the owners of \(m.source) asking for the logs we need for this incident: what we \
-        need to see and why, with the exact ids, times and endpoint. Write it in my language, ready to copy. Do not send \
-        it anywhere.\(m.request.map { "\n\nWhat the threads noted:\n\($0)" } ?? "")
+        need to see and why, with the exact ids, times and endpoint. Write it in English (it goes to another team), \
+        ready to copy. Do not send it anywhere.\(m.request.map { "\n\nWhat the threads noted:\n\($0)" } ?? "")
+
+        \(summary(i))
+        """
+    }
+
+    /// The user added evidence by hand (Add Clue): check the guesses against it and pass it on.
+    public static func newClue(_ i: Incident, _ c: IncidentClue) -> String {
+        let head = [c.kind.label, c.title, c.source.map { "from \($0)" }].compactMap { $0 }.joined(separator: ", ")
+        return """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        I found a new clue for this incident (\(head)). Check the guesses against it: send it to the threads it \
+        concerns with message_thread (or start one if none fits), and update the incident (steps, guesses, root cause, \
+        missing logs: drop a missing source this clue now covers). Tell me briefly what it changes.
+
+        Clue:
+        \(c.text)
 
         \(summary(i))
         """
@@ -105,6 +123,7 @@ public enum IncidentPrompts {
             lines.append("Payload diff: " + d.fields.map { "\($0.field) \($0.good ?? "-") → \($0.bad ?? "-")" }.joined(separator: "; "))
         }
         for m in i.data.missing { lines.append("Missing logs: \(m.source)" + (m.why.map { " (\($0))" } ?? "")) }
+        for c in i.data.clues { lines.append("Clue from the user: \(c.kind.rawValue)" + (c.title.map { " \($0)" } ?? "") + " (incident_read has the text)") }
         return lines.joined(separator: "\n")
     }
 }
