@@ -260,6 +260,8 @@ struct ThreadChat: View {
     @ObservedObject var app: AppModel
     /// The "Threads" back button belongs to the right panel; the canvas shows threads in their own windows.
     var showBack = true
+    /// Double-click on the header (the canvas uses it to fill the screen and back).
+    var onHeaderDoubleClick: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -343,6 +345,8 @@ struct ThreadChat: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { onHeaderDoubleClick?() }
             Divider()
             ChatView(session: session, placeholder: "Steer this thread…") { id, choice in
                 app.decide(id, choice)

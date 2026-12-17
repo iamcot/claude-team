@@ -53,6 +53,8 @@ final class CanvasModel: ObservableObject {
         reveal = id
     }
 
+    static let orchestratorId = "orchestrator"
+
     func toggleMaximize(_ id: String) { maximized = maximized == id ? nil : id }
 }
 
@@ -101,9 +103,9 @@ struct CanvasView: View {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
                         HStack(alignment: .top, spacing: gap) {
-                            if !full {
+                            if !full || model.maximized == CanvasModel.orchestratorId {
                                 orchestratorPanel
-                                    .frame(width: orchW, height: height)
+                                    .frame(width: model.maximized == CanvasModel.orchestratorId ? viewW : orchW, height: height)
                                     .id("orchestrator")
                             }
                             ForEach(model.maximized.map { id in model.windows.filter { $0.id == id } } ?? model.windows) { w in
@@ -176,6 +178,9 @@ struct CanvasView: View {
         VStack(spacing: 0) {
             Text("Orchestrator").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity).frame(height: 30)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { model.toggleMaximize(CanvasModel.orchestratorId) }
+                .help("Double-click to fill the screen, again to go back")
             ChatView(session: session, placeholder: "Ask a question or start a task…",
                      onDecide: { id, choice in app.decide(id, choice) },
                      onOpenThread: { app.openThread($0) })
@@ -218,7 +223,7 @@ struct CanvasView: View {
 
             Group {
                 switch w.kind {
-                case .thread(let id): ThreadWindowBody(app: app, manager: manager, id: id).id(id)
+                case .thread(let id): ThreadWindowBody(app: app, manager: manager, id: id) { model.toggleMaximize(w.id) }.id(id)
                 case .jira: JiraPanel(store: app.jira)
                 case .incident(let id):
                     if let m = app.incidentManager { IncidentView(app: app, manager: m, incidentId: id).id(id) }
@@ -331,12 +336,13 @@ struct ThreadWindowBody: View {
     @ObservedObject var app: AppModel
     @ObservedObject var manager: ThreadManager
     let id: String
+    var onHeaderDoubleClick: (() -> Void)?
     @State private var session: ChatSession?
 
     var body: some View {
         Group {
             if let t = manager.thread(id), let s = session {
-                ThreadChat(thread: t, session: s, manager: manager, app: app, showBack: false)
+                ThreadChat(thread: t, session: s, manager: manager, app: app, showBack: false, onHeaderDoubleClick: onHeaderDoubleClick)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
