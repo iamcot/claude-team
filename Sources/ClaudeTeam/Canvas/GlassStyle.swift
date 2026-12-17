@@ -4,12 +4,12 @@ import AppKit
 /// Liquid Glass look for the canvas view. Uses `glassEffect` on macOS 26 (when built with a new enough SDK),
 /// and a blurred material on older systems. A faint dark layer sits behind the content so text stays easy to read.
 enum Glass {
-    static let backgroundTop = Color(red: 0.40, green: 0.31, blue: 0.13)
-    static let backgroundBottom = Color(red: 0.24, green: 0.18, blue: 0.07)
-    static let backgroundMid = Color(red: 0.33, green: 0.25, blue: 0.10)
-    static let gold = Color(red: 0.98, green: 0.80, blue: 0.40)
-    static let scrim = Color.black.opacity(0.06)
-    static let sheen = LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let backgroundTop = Color(red: 0.50, green: 0.42, blue: 0.31)
+    static let backgroundBottom = Color(red: 0.17, green: 0.12, blue: 0.08)
+    static let backgroundMid = Color(red: 0.34, green: 0.27, blue: 0.19)
+    static let gold = Color(red: 0.95, green: 0.78, blue: 0.50)
+    static let scrim = Color.black.opacity(0.10)
+    static let sheen = LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.07)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 private struct GlassPanel<S: InsettableShape>: ViewModifier {
@@ -55,7 +55,7 @@ struct CanvasBackdrop: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundBottom, Glass.backgroundMid], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundMid, Glass.backgroundBottom], startPoint: .top, endPoint: .bottom)
             Canvas { ctx, size in
                 let step = max(14, 36 * scale)
                 let ox = offset.width.truncatingRemainder(dividingBy: step)

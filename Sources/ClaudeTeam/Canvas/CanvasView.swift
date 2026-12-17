@@ -81,7 +81,7 @@ struct CanvasView: View {
             // Visible width of the scrolling row (everything right of the tool rail).
             let viewW = max(400, geo.size.width - leftX - margin)
             let height = max(300, geo.size.height - top - margin)
-            let orchW = min(500, max(380, viewW * 0.3))
+            let orchW = min(640, max(480, viewW * 0.36))
             // Orchestrator + two windows fill the screen; the thread list is then one scroll to the right.
             // On smaller screens (14") windows keep a readable width and the row scrolls instead.
             let winW = full ? viewW : max(580, (viewW - orchW - 2 * gap) / 2)
