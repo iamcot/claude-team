@@ -63,19 +63,20 @@ struct GeneralSettings: View {
             }
             Section("Theme") {
                 Picker("Look", selection: Binding(
-                    get: { glassCanvas ? (Glass.isLight(glassTone) ? "light" : "dark") : "classic" },
+                    get: { glassCanvas ? (["dark", "slate", "light"].contains(glassTone) ? glassTone : "dark") : "classic" },
                     set: { v in
                         glassCanvas = v != "classic"
                         if v != "classic" { glassTone = v }
                     })) {
                     Text("Classic").tag("classic")
-                    Text("Glass dark").tag("dark")
+                    Text("Glass graphite").tag("dark")
+                    Text("Glass slate").tag("slate")
                     Text("Glass light").tag("light")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 Text(glassCanvas
-                     ? "Canvas view: the orchestrator, open windows and thread cards side by side on glass. Dark uses a warm graphite background, light uses a soft grey one. Pick Classic any time if it tires your eyes."
+                     ? "Canvas view: the orchestrator, open windows and thread cards side by side on glass. Graphite is a warm dark grey, slate a dark blue-grey, light a soft grey. Pick Classic any time if it tires your eyes."
                      : "The normal three-column layout. Pick a Glass look to try the canvas view.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)

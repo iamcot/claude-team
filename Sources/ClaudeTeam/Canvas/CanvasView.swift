@@ -303,8 +303,8 @@ struct CanvasView: View {
                 app.columnVisibility = app.columnVisibility == .detailOnly ? .all : .detailOnly
             }
             railButton("checklist", "Open Jira") { app.openJira(.mine) }
-            railButton(Glass.isLight(tone) ? "moon" : "sun.max", Glass.isLight(tone) ? "Use the dark glass" : "Use the light glass") {
-                tone = Glass.isLight(tone) ? "dark" : "light"
+            railButton("circle.lefthalf.filled", "Change the glass color (graphite, slate, light)") {
+                tone = Glass.next(tone)
             }
             railButton("rectangle.split.3x1", "Back to the classic view") {
                 UserDefaults.standard.set(false, forKey: AppModel.glassCanvasKey)
