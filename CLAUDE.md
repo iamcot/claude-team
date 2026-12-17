@@ -16,7 +16,7 @@ App macOS (SwiftUI) tái tạo trải nghiệm "project" của Claude Code cloud
 - Không dùng `bypassPermissions`. Quyền đi qua `--permission-prompt-tool` → thẻ duyệt trong UI. Tin từ thread con không bao giờ được coi là người dùng đồng ý.
 - Một SQLite duy nhất `~/.claudeteam/app.db`, migration theo version. Không chép nội dung chat vào DB; đọc từ transcript.
 - Repo `iamcot/deskbuddy` chỉ để tham khảo, không sửa.
-- Không có máy Mac trong môi trường cloud. CI GitHub Actions (`macos-15`) vẫn chạy sau mỗi push nhưng **không cần chờ** (người dùng quyết định 2026-12-07 vì quá chậm): push xong là báo, người dùng tự build trên máy; khi người dùng báo lỗi build hoặc cần chắc chắn thì mới đọc log CI.
+- Không có máy Mac trong môi trường cloud. Đã bỏ CI test (`ci.yml`, người dùng quyết định 2026-12-17 vì hay fail mà không cần thiết): push xong là báo, người dùng tự build trên máy và báo lỗi build nếu có. Chỉ còn `release.yml` cho phát hành.
 - Push thẳng lên `main` (người dùng đã đồng ý). Commit nhỏ, message tiếng Việt, mô tả việc đã làm.
 - Làm từng mốc (M1, M2…), xong mốc thì dừng cho người dùng test trên máy thật.
 - Mọi chữ hiển thị trong app (UI, thông báo, lỗi) và prompt gửi cho claude bằng **tiếng Anh** (người dùng quyết định 2026-12-07), dùng từ đơn giản dễ hiểu. Nội dung AI tạo cho người dùng đọc theo ngôn ngữ người dùng (2026-12-16). Tài liệu và commit message vẫn tiếng Việt.
