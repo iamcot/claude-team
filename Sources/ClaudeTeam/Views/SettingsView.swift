@@ -37,6 +37,7 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.otherCodeKey) private var otherCode = ""
     @AppStorage(AppModel.incidentSchemeKey) private var incidentScheme = IncidentScheme.defaultText
     @State private var chromeError: String?
+    @AppStorage(AppModel.glassCanvasKey) private var glassCanvas = false
     @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
     @AppStorage(TerminalFont.sizeKey) private var terminalFontSize = 12.0
@@ -58,6 +59,19 @@ struct GeneralSettings: View {
                     Button("Choose…") { app.chooseClaudeBinary() }
                     Button("Detect Again") { app.setClaudePath(claudePathSetting) }
                 }
+            }
+            Section("Theme") {
+                Picker("Look", selection: $glassCanvas) {
+                    Text("Classic").tag(false)
+                    Text("Glass canvas (beta)").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(glassCanvas
+                     ? "Dark canvas where each thread is a glass card you can drag and zoom, with a Talk to Claude bar at the bottom. Uses Liquid Glass on macOS 26 and a blurred look on older systems. Pick Classic any time if it tires your eyes."
+                     : "The normal three-column layout. Pick Glass canvas to try the dark canvas with thread cards.")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
             }
             Section("Codex (optional)") {
                 let found = AppModel.codexPath()

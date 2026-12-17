@@ -13,6 +13,7 @@ enum Chrome {
 /// Three columns like Claude's project page on the web: projects | project chat | Threads / Context.
 struct RootView: View {
     @ObservedObject var app: AppModel
+    @AppStorage(AppModel.glassCanvasKey) private var glassCanvas = false
 
     var body: some View {
         NavigationSplitView(columnVisibility: $app.columnVisibility) {
@@ -21,10 +22,15 @@ struct RootView: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
-                SplitDetail(app: app) {
-                    center
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Chrome.contentBackground)
+                if glassCanvas, app.setupError == nil, app.claudePath != nil,
+                   let p = app.project, let s = app.session, let m = app.threadManager {
+                    CanvasView(app: app, manager: m, session: s, project: p)
+                } else {
+                    SplitDetail(app: app) {
+                        center
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Chrome.contentBackground)
+                    }
                 }
                 if app.showTerminal && app.project != nil {
                     TerminalPanel(app: app, store: app.terminals)

@@ -153,6 +153,8 @@ final class AppModel: ObservableObject {
     /// Every team's repositories, one per line ("SCT: ~/code/sct" or a repository URL), for incident investigations.
     static let otherCodeKey = "claudeteam.otherCode"
     /// Labels for classifying incidents (KPI), one field per line; see `IncidentScheme`.
+    /// Glass canvas view (threads as cards on a dark canvas) instead of the classic three columns.
+    static let glassCanvasKey = "claudeteam.glassCanvas"
     static let incidentSchemeKey = "claudeteam.incidentScheme"
 
     static var incidentScheme: IncidentScheme {
