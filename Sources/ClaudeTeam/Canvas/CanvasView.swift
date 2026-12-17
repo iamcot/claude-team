@@ -331,18 +331,9 @@ struct ThreadCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassPanel(cornerRadius: 20, tint: tint)
+        .glassPanel(cornerRadius: 20)
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
             .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5))
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private var tint: Color? {
-        switch thread.status {
-        case .needsYou: return .orange
-        case .failed: return .red
-        case .reviewReady: return .green
-        default: return nil
-        }
     }
 }
