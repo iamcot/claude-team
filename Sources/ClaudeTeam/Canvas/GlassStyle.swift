@@ -4,9 +4,10 @@ import AppKit
 /// Liquid Glass look for the canvas view. Uses `glassEffect` on macOS 26 (when built with a new enough SDK),
 /// and a blurred material on older systems. A faint dark layer sits behind the content so text stays easy to read.
 enum Glass {
-    static let backgroundTop = Color(red: 0.24, green: 0.18, blue: 0.13)
-    static let backgroundBottom = Color(red: 0.17, green: 0.125, blue: 0.09)
-    static let gold = Color(red: 0.92, green: 0.68, blue: 0.32)
+    static let backgroundTop = Color(red: 0.40, green: 0.31, blue: 0.13)
+    static let backgroundBottom = Color(red: 0.24, green: 0.18, blue: 0.07)
+    static let backgroundMid = Color(red: 0.33, green: 0.25, blue: 0.10)
+    static let gold = Color(red: 0.98, green: 0.80, blue: 0.40)
     static let scrim = Color.black.opacity(0.06)
     static let sheen = LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
@@ -54,7 +55,7 @@ struct CanvasBackdrop: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundBottom], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundBottom, Glass.backgroundMid], startPoint: .topLeading, endPoint: .bottomTrailing)
             Canvas { ctx, size in
                 let step = max(14, 36 * scale)
                 let ox = offset.width.truncatingRemainder(dividingBy: step)

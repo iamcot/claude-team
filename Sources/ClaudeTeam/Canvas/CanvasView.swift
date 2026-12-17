@@ -65,10 +65,9 @@ struct CanvasView: View {
     let project: Project
     @StateObject private var model = CanvasModel()
 
-    private let railWidth: CGFloat = 56
     private let trayWidth: CGFloat = 340
     private let gap: CGFloat = 14
-    private let top: CGFloat = 66
+    private let top: CGFloat = 62
     private let margin: CGFloat = 16
 
     private var trayThreads: [ChatThread] {
@@ -78,13 +77,14 @@ struct CanvasView: View {
     var body: some View {
         GeometryReader { geo in
             let full = model.maximized != nil
-            let leftX = margin + railWidth + gap
+            let leftX = margin
             // Visible width of the scrolling row (everything right of the tool rail).
             let viewW = max(400, geo.size.width - leftX - margin)
             let height = max(300, geo.size.height - top - margin)
-            let orchW = min(520, viewW * 0.34)
+            let orchW = min(500, max(380, viewW * 0.3))
             // Orchestrator + two windows fill the screen; the thread list is then one scroll to the right.
-            let winW = full ? viewW : max(420, (viewW - orchW - 2 * gap) / 2)
+            // On smaller screens (14") windows keep a readable width and the row scrolls instead.
+            let winW = full ? viewW : max(580, (viewW - orchW - 2 * gap) / 2)
 
             ZStack(alignment: .topLeading) {
                 CanvasBackdrop(offset: .zero, scale: 1)
@@ -120,8 +120,6 @@ struct CanvasView: View {
                 .frame(width: geo.size.width - leftX, height: height)
                 .offset(x: leftX, y: top)
 
-                toolRail
-                    .offset(x: margin, y: top)
                 topBar
                     .offset(x: margin, y: 14)
             }
@@ -251,11 +249,12 @@ struct CanvasView: View {
                     .font(.system(size: 12))
             }
             .padding(.horizontal, 16).padding(.vertical, 8).glassPill()
+            toolRail
         }
     }
 
     private var toolRail: some View {
-        VStack(spacing: 18) {
+        HStack(spacing: 16) {
             railButton("sidebar.left", "Show or hide the project list") {
                 app.columnVisibility = app.columnVisibility == .detailOnly ? .all : .detailOnly
             }
@@ -264,13 +263,13 @@ struct CanvasView: View {
                 UserDefaults.standard.set(false, forKey: AppModel.glassCanvasKey)
             }
         }
-        .padding(.vertical, 16).padding(.horizontal, 10)
-        .glassPanel(cornerRadius: 28)
+        .padding(.horizontal, 12).padding(.vertical, 2)
+        .glassPill()
     }
 
     private func railButton(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 16)).frame(width: 30, height: 30)
+            Image(systemName: icon).font(.system(size: 14)).frame(width: 28, height: 30)
         }
         .buttonStyle(.plain)
         .help(help)
