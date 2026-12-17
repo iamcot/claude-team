@@ -195,22 +195,27 @@ struct IncidentView: View {
     // MARK: Root cause
 
     /// One short sentence: the headline the threads wrote, else the first sentence of the root cause.
-    static func headline(_ d: IncidentData) -> String? {
-        if let h = d.headline { return h }
+    /// Headline and the text under it. Without a `headline` from Claude: the first sentence of the root cause, and the
+    /// rest of it below (not the same sentence twice). An "..." inside a shortened id is not the end of a sentence.
+    static func headline(_ d: IncidentData) -> (head: String, rest: String?)? {
         guard let r = d.rootCause else { return nil }
-        for sep in [". ", "; ", ": "] {
-            if let range = r.range(of: sep), r.distance(from: r.startIndex, to: range.lowerBound) >= 20 {
-                return String(r[..<range.lowerBound]) + (sep == ". " ? "." : "")
+        if let h = d.headline { return (h, r) }
+        var from = r.startIndex
+        while let range = r.range(of: ". ", range: from..<r.endIndex) {
+            let before = range.lowerBound > r.startIndex ? r[r.index(before: range.lowerBound)] : " "
+            if before != ".", r.distance(from: r.startIndex, to: range.lowerBound) >= 20 {
+                let rest = r[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                return (String(r[..<range.lowerBound]) + ".", rest.isEmpty ? nil : rest)
             }
+            from = range.upperBound
         }
-        return r.count > 160 ? String(r.prefix(157)) + "…" : r
+        return (r, nil)
     }
 
     @ViewBuilder
     private func rootCause(_ i: Incident, proxy: ScrollViewProxy) -> some View {
         if let cause = i.data.rootCause {
-            let headline = Self.headline(i.data) ?? cause
-            let hasMore = cause != headline || !i.data.chain.isEmpty || (i.data.impact?.count ?? 0) > 90
+            let parts = Self.headline(i.data) ?? (head: cause, rest: nil)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Text("ROOT CAUSE").scaledFont(size: 10, weight: .bold).foregroundStyle(.secondary)
@@ -220,7 +225,7 @@ struct IncidentView: View {
                     if i.data.reproduced == true { StatusPill(text: "reproduced by a test", color: .green) }
                     Spacer(minLength: 0)
                 }
-                Text(headline)
+                Text(parts.head)
                     .scaledFont(size: 16, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -228,20 +233,19 @@ struct IncidentView: View {
                     Label(impact, systemImage: "person.2.fill")
                         .scaledFont(size: 12, weight: .medium)
                         .foregroundStyle(.red)
-                        .lineLimit(showDetails ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help(impact)
                 }
-                if hasMore {
+                // The explanation always shows (the user wants it at a glance); only the evidence chain folds.
+                if let rest = parts.rest {
+                    Text(rest).scaledFont(size: 13).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                if !i.data.chain.isEmpty {
                     if showDetails {
-                        if cause != headline {
-                            Text(cause).scaledFont(size: 13).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                        if !i.data.chain.isEmpty {
-                            ChainView(chain: i.data.chain) { step in
-                                selectedStep = step
-                                withAnimation { proxy.scrollTo("path", anchor: .top) }
-                            }
+                        ChainView(chain: i.data.chain) { step in
+                            selectedStep = step
+                            withAnimation { proxy.scrollTo("path", anchor: .top) }
                         }
                     }
                     Button { withAnimation(.easeInOut(duration: 0.15)) { showDetails.toggle() } } label: {
