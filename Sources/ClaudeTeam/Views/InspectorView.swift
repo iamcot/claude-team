@@ -258,10 +258,13 @@ struct ThreadChat: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var manager: ThreadManager
     @ObservedObject var app: AppModel
+    /// The "Threads" back button belongs to the right panel; the canvas shows threads in their own windows.
+    var showBack = true
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if showBack {
                 Button { app.selectedThreadId = nil } label: {
                     Label("Threads", systemImage: "chevron.left")
                         .scaledFont(size: 12, weight: .medium)
@@ -273,6 +276,7 @@ struct ThreadChat: View {
                 .controlSize(.regular)
                 .keyboardShortcut("[", modifiers: .command)
                 .help("Back to threads (⌘[)")
+                }
                 StatusDot(status: thread.status)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread.title).scaledFont(size: 13, weight: .semibold).lineLimit(1)

@@ -4,8 +4,9 @@ import AppKit
 /// Liquid Glass look for the canvas view. Uses `glassEffect` on macOS 26 (when built with a new enough SDK),
 /// and a blurred material on older systems. A faint dark layer sits behind the content so text stays easy to read.
 enum Glass {
-    static let backgroundTop = Color(red: 0.07, green: 0.08, blue: 0.11)
-    static let backgroundBottom = Color(red: 0.03, green: 0.03, blue: 0.05)
+    static let backgroundTop = Color(red: 0.11, green: 0.08, blue: 0.055)
+    static let backgroundBottom = Color(red: 0.04, green: 0.03, blue: 0.02)
+    static let gold = Color(red: 0.92, green: 0.68, blue: 0.32)
     static let scrim = Color.black.opacity(0.10)
     static let sheen = LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
@@ -55,9 +56,9 @@ struct CanvasBackdrop: View {
         ZStack {
             LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundBottom], startPoint: .top, endPoint: .bottom)
             // Soft colour glows so the glass has something to blur (dark, no picture).
-            RadialGradient(colors: [Color(red: 0.25, green: 0.35, blue: 0.75).opacity(0.45), .clear], center: .init(x: 0.2, y: 0.25), startRadius: 0, endRadius: 420)
-            RadialGradient(colors: [Color(red: 0.55, green: 0.25, blue: 0.65).opacity(0.38), .clear], center: .init(x: 0.8, y: 0.7), startRadius: 0, endRadius: 460)
-            RadialGradient(colors: [Color(red: 0.15, green: 0.55, blue: 0.55).opacity(0.28), .clear], center: .init(x: 0.55, y: 0.1), startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [Color(red: 0.85, green: 0.55, blue: 0.2).opacity(0.38), .clear], center: .init(x: 0.2, y: 0.25), startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.6, green: 0.3, blue: 0.14).opacity(0.45), .clear], center: .init(x: 0.8, y: 0.7), startRadius: 0, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.45, green: 0.48, blue: 0.22).opacity(0.28), .clear], center: .init(x: 0.55, y: 0.1), startRadius: 0, endRadius: 360)
             Canvas { ctx, size in
                 let step = max(14, 36 * scale)
                 let ox = offset.width.truncatingRemainder(dividingBy: step)
@@ -73,36 +74,5 @@ struct CanvasBackdrop: View {
                 }
             }
         }
-    }
-}
-
-/// Catches trackpad / mouse-wheel scrolling over the canvas: plain scroll moves it, ⌘ or ⌃ + scroll zooms.
-struct ScrollCatcher: NSViewRepresentable {
-    var onScroll: (CGSize, Bool) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        context.coordinator.view = v
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak v] e in
-            guard let v, let w = v.window, e.window === w else { return e }
-            let p = v.convert(e.locationInWindow, from: nil)
-            guard v.bounds.contains(p) else { return e }
-            let zoom = e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control)
-            context.coordinator.handler?(CGSize(width: e.scrollingDeltaX, height: e.scrollingDeltaY), zoom)
-            return nil
-        }
-        return v
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) { context.coordinator.handler = onScroll }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
-        if let m = coordinator.monitor { NSEvent.removeMonitor(m) }
-    }
-
-    final class Coordinator {
-        weak var view: NSView?
-        var monitor: Any?
-        var handler: ((CGSize, Bool) -> Void)?
     }
 }
