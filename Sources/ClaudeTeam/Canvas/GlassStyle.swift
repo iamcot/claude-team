@@ -4,11 +4,11 @@ import AppKit
 /// Liquid Glass look for the canvas view. Uses `glassEffect` on macOS 26 (when built with a new enough SDK),
 /// and a blurred material on older systems. A faint dark layer sits behind the content so text stays easy to read.
 enum Glass {
-    static let backgroundTop = Color(red: 0.085, green: 0.065, blue: 0.05)
-    static let backgroundBottom = Color(red: 0.05, green: 0.04, blue: 0.032)
+    static let backgroundTop = Color(red: 0.24, green: 0.18, blue: 0.13)
+    static let backgroundBottom = Color(red: 0.17, green: 0.125, blue: 0.09)
     static let gold = Color(red: 0.92, green: 0.68, blue: 0.32)
-    static let scrim = Color.black.opacity(0.10)
-    static let sheen = LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let scrim = Color.black.opacity(0.06)
+    static let sheen = LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 private struct GlassPanel<S: InsettableShape>: ViewModifier {

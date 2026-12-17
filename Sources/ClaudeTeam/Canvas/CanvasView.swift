@@ -78,48 +78,47 @@ struct CanvasView: View {
     var body: some View {
         GeometryReader { geo in
             let full = model.maximized != nil
-            let orchW = min(460, geo.size.width * 0.3)
             let leftX = margin + railWidth + gap
-            let areaX = full ? leftX : leftX + orchW + gap
-            let areaRight = full ? geo.size.width - margin : geo.size.width - margin - trayWidth - gap
-            let area = CGSize(width: max(300, areaRight - areaX), height: max(300, geo.size.height - top - margin))
+            // Visible width of the scrolling row (everything right of the tool rail).
+            let viewW = max(400, geo.size.width - leftX - margin)
+            let height = max(300, geo.size.height - top - margin)
+            let orchW = min(520, viewW * 0.34)
+            // Orchestrator + two windows fill the screen; the thread list is then one scroll to the right.
+            let winW = full ? viewW : max(420, (viewW - orchW - 2 * gap) / 2)
 
             ZStack(alignment: .topLeading) {
                 CanvasBackdrop(offset: .zero, scale: 1)
 
-                // Orchestrator: always shown unless a window is maximized.
-                if !full {
-                    VStack(spacing: 0) {
-                        Text("Orchestrator").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity).frame(height: 30)
-                        ChatView(session: session, placeholder: "Ask a question or start a task…",
-                                 onDecide: { id, choice in app.decide(id, choice) },
-                                 onOpenThread: { app.openThread($0) })
+                // One row that scrolls sideways: orchestrator, open windows, thread list.
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: gap) {
+                            if !full {
+                                orchestratorPanel
+                                    .frame(width: orchW, height: height)
+                                    .id("orchestrator")
+                            }
+                            ForEach(model.maximized.map { id in model.windows.filter { $0.id == id } } ?? model.windows) { w in
+                                windowView(w, isMax: model.maximized == w.id)
+                                    .frame(width: winW, height: height)
+                                    .id(w.id)
+                            }
+                            if !full {
+                                tray
+                                    .frame(width: trayWidth, height: height)
+                                    .id("tray")
+                            }
+                        }
+                        .padding(.trailing, margin)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .glassPanel()
-                    .frame(width: orchW, height: area.height)
-                    .offset(x: leftX, y: top)
+                    .scrollIndicators(.automatic)
+                    .onChange(of: model.reveal) { _, id in
+                        guard let id else { return }
+                        withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .trailing) }
+                    }
                 }
-
-                // Thread tray (cards that are not open as windows).
-                if !full {
-                    tray
-                        .frame(width: trayWidth, height: area.height)
-                        .offset(x: geo.size.width - margin - trayWidth, y: top)
-                }
-
-                // Windows: side by side. One fills the area, two share it, more scroll sideways.
-                windowRow(area: area)
-                    .frame(width: area.width, height: area.height)
-                    .offset(x: areaX, y: top)
-
-                if model.windows.isEmpty && !full && trayThreads.isEmpty {
-                    Text("No threads yet. Ask the orchestrator for a task and a card appears here.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .padding(20).glassPanel()
-                        .frame(width: area.width).offset(x: areaX, y: top + area.height / 2 - 30)
-                }
+                .frame(width: geo.size.width - leftX, height: height)
+                .offset(x: leftX, y: top)
 
                 toolRail
                     .offset(x: margin, y: top)
@@ -161,28 +160,16 @@ struct CanvasView: View {
         model.close(w.id)
     }
 
-    private func windowRow(area: CGSize) -> some View {
-        let gap = self.gap
-        let n = model.windows.count
-        let shown = model.maximized.map { id in model.windows.filter { $0.id == id } } ?? model.windows
-        let width: CGFloat = (model.maximized != nil || n <= 1) ? area.width : (area.width - gap) / 2
-        return ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: gap) {
-                    ForEach(shown) { w in
-                        windowView(w, isMax: model.maximized == w.id)
-                            .frame(width: width, height: area.height)
-                            .id(w.id)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollIndicators(.automatic)
-            .onChange(of: model.reveal) { _, id in
-                guard let id else { return }
-                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .trailing) }
-            }
+    private var orchestratorPanel: some View {
+        VStack(spacing: 0) {
+            Text("Orchestrator").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity).frame(height: 30)
+            ChatView(session: session, placeholder: "Ask a question or start a task…",
+                     onDecide: { id, choice in app.decide(id, choice) },
+                     onOpenThread: { app.openThread($0) })
         }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .glassPanel()
     }
 
     private func windowView(_ w: CanvasWindow, isMax: Bool) -> some View {
@@ -235,6 +222,11 @@ struct CanvasView: View {
         VStack(spacing: 8) {
             Text("Threads  \(trayThreads.count)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 .padding(.horizontal, 16).padding(.vertical, 6).glassPill()
+            if trayThreads.isEmpty {
+                Text(manager.threads.isEmpty ? "No threads yet. Ask the orchestrator for a task and a card appears here." : "All threads are open.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .padding(20)
+            }
             ScrollView {
                 LazyVStack(spacing: 12) {
                     ForEach(trayThreads) { t in
