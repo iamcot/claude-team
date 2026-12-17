@@ -64,6 +64,7 @@ struct CanvasView: View {
     let session: ChatSession
     let project: Project
     @StateObject private var model = CanvasModel()
+    @AppStorage(Glass.toneKey) private var tone = "dark"
 
     private let trayWidth: CGFloat = 340
     private let gap: CGFloat = 14
@@ -135,7 +136,7 @@ struct CanvasView: View {
                 for w in model.windows { if case .incident(let id) = w.kind, !ids.contains(id) { model.close(w.id) } }
             }
         }
-        .tint(Glass.gold)
+        .tint(Glass.accent(tone))
         .clipped()
     }
 
@@ -259,6 +260,9 @@ struct CanvasView: View {
                 app.columnVisibility = app.columnVisibility == .detailOnly ? .all : .detailOnly
             }
             railButton("checklist", "Open Jira") { app.openJira(.mine) }
+            railButton(Glass.isLight(tone) ? "moon" : "sun.max", Glass.isLight(tone) ? "Use the dark glass" : "Use the light glass") {
+                tone = Glass.isLight(tone) ? "dark" : "light"
+            }
             railButton("rectangle.split.3x1", "Back to the classic view") {
                 UserDefaults.standard.set(false, forKey: AppModel.glassCanvasKey)
             }

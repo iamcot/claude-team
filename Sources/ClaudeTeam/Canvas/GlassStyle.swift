@@ -4,20 +4,49 @@ import AppKit
 /// Liquid Glass look for the canvas view. Uses `glassEffect` on macOS 26 (when built with a new enough SDK),
 /// and a blurred material on older systems. A faint dark layer sits behind the content so text stays easy to read.
 enum Glass {
-    static let backgroundTop = Color(red: 0.50, green: 0.42, blue: 0.31)
-    static let backgroundBottom = Color(red: 0.17, green: 0.12, blue: 0.08)
-    static let backgroundMid = Color(red: 0.34, green: 0.27, blue: 0.19)
-    static let gold = Color(red: 0.95, green: 0.78, blue: 0.50)
-    static let scrim = Color.black.opacity(0.10)
-    static let sheen = LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.07)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// "dark" (warm graphite) or "light" (mist grey). Picked in Settings → Theme or from the canvas toolbar.
+    static let toneKey = "claudeteam.glassTone"
+
+    static func isLight(_ tone: String) -> Bool { tone == "light" }
+
+    static func background(_ tone: String) -> [Color] {
+        isLight(tone)
+            ? [Color(red: 0.894, green: 0.886, blue: 0.871), Color(red: 0.812, green: 0.800, blue: 0.776)]
+            : [Color(red: 0.176, green: 0.169, blue: 0.161), Color(red: 0.122, green: 0.118, blue: 0.110)]
+    }
+
+    /// Two very soft colour patches so the glass has something to blur.
+    static func patches(_ tone: String) -> [Color] {
+        isLight(tone)
+            ? [Color(red: 0.85, green: 0.79, blue: 0.68), Color(red: 0.73, green: 0.77, blue: 0.81)]
+            : [Color(red: 0.42, green: 0.35, blue: 0.27), Color(red: 0.24, green: 0.29, blue: 0.33)]
+    }
+
+    static func accent(_ tone: String) -> Color {
+        isLight(tone) ? Color(red: 0.62, green: 0.42, blue: 0.12) : Color(red: 0.95, green: 0.78, blue: 0.50)
+    }
+
+    /// Faint layer behind the content so text stays easy to read.
+    static func scrim(_ tone: String) -> Color { isLight(tone) ? .white.opacity(0.35) : .black.opacity(0.12) }
+
+    static func sheen(_ tone: String) -> LinearGradient {
+        LinearGradient(colors: isLight(tone) ? [.white.opacity(0.45), .white.opacity(0.2)] : [.white.opacity(0.08), .white.opacity(0.03)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func edge(_ tone: String) -> LinearGradient {
+        LinearGradient(colors: isLight(tone) ? [.white.opacity(0.9), .white.opacity(0.4)] : [.white.opacity(0.22), .white.opacity(0.06)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
 }
 
 private struct GlassPanel<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color?
+    @AppStorage(Glass.toneKey) private var tone = "dark"
 
     func body(content: Content) -> some View {
-        let base = content.background(shape.fill(Glass.scrim)).background(shape.fill(Glass.sheen))
+        let base = content.background(shape.fill(Glass.scrim(tone))).background(shape.fill(Glass.sheen(tone)))
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             base.glassEffect(tint.map { .regular.tint($0.opacity(0.25)) } ?? .regular, in: shape)
@@ -31,8 +60,8 @@ private struct GlassPanel<S: InsettableShape>: ViewModifier {
 
     private func fallback<V: View>(_ v: V) -> some View {
         v.background(.ultraThinMaterial.opacity(0.85), in: shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.9))
-            .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+            .overlay(shape.strokeBorder(Glass.edge(tone), lineWidth: 0.9))
+            .shadow(color: .black.opacity(Glass.isLight(tone) ? 0.12 : 0.35), radius: 14, y: 6)
     }
 }
 
@@ -52,10 +81,18 @@ extension View {
 struct CanvasBackdrop: View {
     var offset: CGSize
     var scale: CGFloat
+    @AppStorage(Glass.toneKey) private var tone = "dark"
 
     var body: some View {
+        let p = Glass.patches(tone)
         ZStack {
-            LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundMid, Glass.backgroundBottom], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: Glass.background(tone), startPoint: .top, endPoint: .bottom)
+            GeometryReader { g in
+                Circle().fill(p[0]).frame(width: 520, height: 520).blur(radius: 140).opacity(0.45)
+                    .position(x: g.size.width * 0.15, y: g.size.height * 0.1)
+                Circle().fill(p[1]).frame(width: 600, height: 600).blur(radius: 160).opacity(0.4)
+                    .position(x: g.size.width * 0.9, y: g.size.height * 0.95)
+            }
             Canvas { ctx, size in
                 let step = max(14, 36 * scale)
                 let ox = offset.width.truncatingRemainder(dividingBy: step)
@@ -64,7 +101,7 @@ struct CanvasBackdrop: View {
                 while y < size.height + step {
                     var x = ox - step
                     while x < size.width + step {
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)), with: .color(.white.opacity(0.04)))
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)), with: .color((Glass.isLight(tone) ? Color.black : .white).opacity(0.04)))
                         x += step
                     }
                     y += step

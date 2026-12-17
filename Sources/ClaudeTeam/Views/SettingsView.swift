@@ -38,6 +38,7 @@ struct GeneralSettings: View {
     @AppStorage(AppModel.incidentSchemeKey) private var incidentScheme = IncidentScheme.defaultText
     @State private var chromeError: String?
     @AppStorage(AppModel.glassCanvasKey) private var glassCanvas = false
+    @AppStorage(Glass.toneKey) private var glassTone = "dark"
     @AppStorage(TextScale.key) private var textScale = TextScale.defaultValue
     @AppStorage(TerminalFont.familyKey) private var terminalFont = ""
     @AppStorage(TerminalFont.sizeKey) private var terminalFontSize = 12.0
@@ -61,15 +62,21 @@ struct GeneralSettings: View {
                 }
             }
             Section("Theme") {
-                Picker("Look", selection: $glassCanvas) {
-                    Text("Classic").tag(false)
-                    Text("Glass canvas (beta)").tag(true)
+                Picker("Look", selection: Binding(
+                    get: { glassCanvas ? (Glass.isLight(glassTone) ? "light" : "dark") : "classic" },
+                    set: { v in
+                        glassCanvas = v != "classic"
+                        if v != "classic" { glassTone = v }
+                    })) {
+                    Text("Classic").tag("classic")
+                    Text("Glass dark").tag("dark")
+                    Text("Glass light").tag("light")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 Text(glassCanvas
-                     ? "Dark canvas where each thread is a glass card you can drag and zoom, with a Talk to Claude bar at the bottom. Uses Liquid Glass on macOS 26 and a blurred look on older systems. Pick Classic any time if it tires your eyes."
-                     : "The normal three-column layout. Pick Glass canvas to try the dark canvas with thread cards.")
+                     ? "Canvas view: the orchestrator, open windows and thread cards side by side on glass. Dark uses a warm graphite background, light uses a soft grey one. Pick Classic any time if it tires your eyes."
+                     : "The normal three-column layout. Pick a Glass look to try the canvas view.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
             }

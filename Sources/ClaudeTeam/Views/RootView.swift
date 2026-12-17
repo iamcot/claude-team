@@ -14,6 +14,7 @@ enum Chrome {
 struct RootView: View {
     @ObservedObject var app: AppModel
     @AppStorage(AppModel.glassCanvasKey) private var glassCanvas = false
+    @AppStorage(Glass.toneKey) private var glassTone = "dark"
 
     var body: some View {
         NavigationSplitView(columnVisibility: $app.columnVisibility) {
@@ -39,7 +40,7 @@ struct RootView: View {
             .ignoresSafeArea(.container, edges: .top)
             .toolbar(removing: .sidebarToggle)
         }
-        .preferredColorScheme(glassCanvas ? .dark : nil)
+        .preferredColorScheme(glassCanvas ? (Glass.isLight(glassTone) ? .light : .dark) : nil)
         .sheet(item: $app.settingsProject) { p in ProjectSettingsView(app: app, project: p) }
         .overlay {
             if let v = app.imageViewer {
