@@ -37,6 +37,7 @@ struct RootView: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .top)
+            .toolbar(removing: .sidebarToggle)
         }
         .sheet(item: $app.settingsProject) { p in ProjectSettingsView(app: app, project: p) }
         .overlay {
