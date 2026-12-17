@@ -71,6 +71,13 @@ struct CanvasView: View {
     private let top: CGFloat = 62
     private let margin: CGFloat = 16
 
+    @State private var showDone = false
+
+    /// Finished threads not open as windows, newest first.
+    private var doneThreads: [ChatThread] {
+        manager.threads.filter { $0.status == .done && !model.has(.thread($0.id)) }.reversed()
+    }
+
     private var trayThreads: [ChatThread] {
         manager.threads.filter { $0.status != .done && !model.has(.thread($0.id)) }
     }
@@ -221,7 +228,7 @@ struct CanvasView: View {
         VStack(spacing: 8) {
             Text("Threads  \(trayThreads.count)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 .padding(.horizontal, 16).padding(.vertical, 6).glassPill()
-            if trayThreads.isEmpty {
+            if trayThreads.isEmpty && doneThreads.isEmpty {
                 Text(manager.threads.isEmpty ? "No threads yet. Ask the orchestrator for a task and a card appears here." : "All threads are open.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .padding(20)
@@ -232,6 +239,33 @@ struct CanvasView: View {
                         ThreadCard(thread: t, selected: false)
                             .frame(height: CanvasModel.cardHeight)
                             .onTapGesture { app.selectedThreadId = t.id }
+                    }
+                    if !doneThreads.isEmpty {
+                        Button { showDone.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: showDone ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold))
+                                Text("Done (\(doneThreads.count))").font(.system(size: 12, weight: .semibold))
+                                Spacer()
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 6)
+                        if showDone {
+                            ForEach(doneThreads) { t in
+                                HStack(spacing: 8) {
+                                    StatusDot(status: t.status)
+                                    Text(t.title).font(.system(size: 12)).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .glassPanel(cornerRadius: 14)
+                                .contentShape(Rectangle())
+                                .onTapGesture { app.selectedThreadId = t.id }
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 4)
