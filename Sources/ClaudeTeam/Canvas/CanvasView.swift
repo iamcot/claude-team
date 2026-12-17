@@ -72,6 +72,7 @@ struct CanvasView: View {
     @StateObject private var model = CanvasModel()
     @State private var showOrchestrator = false
     @State private var command = ""
+    @State private var handTool = false
 
     private var threads: [ChatThread] { manager.threads.filter { $0.status != .done } }
 
@@ -94,8 +95,8 @@ struct CanvasView: View {
                             .position(x: geo.size.width / 2 + p.x, y: geo.size.height / 2 + p.y)
                             .onTapGesture { app.selectedThreadId = t.id }
                             .gesture(DragGesture(minimumDistance: 3)
-                                .onChanged { model.dragCard(t.id, index: i, translation: $0.translation) }
-                                .onEnded { _ in model.endDragCard(t.id) })
+                                .onChanged { handTool ? model.pan($0.translation) : model.dragCard(t.id, index: i, translation: $0.translation) }
+                                .onEnded { _ in handTool ? model.endPan() : model.endDragCard(t.id) })
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -118,6 +119,10 @@ struct CanvasView: View {
                     commandBar
                 }
                 .padding(16)
+
+                toolRail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.leading, 16)
 
                 HStack(alignment: .top) {
                     if showOrchestrator {
@@ -146,7 +151,7 @@ struct CanvasView: View {
                         .glassPanel()
                     }
                 }
-                .padding(.top, 76).padding(.bottom, 84).padding(.horizontal, 16)
+                .padding(.top, 76).padding(.bottom, 84).padding(.leading, 84).padding(.trailing, 16)
             }
         }
         .preferredColorScheme(.dark)
@@ -155,36 +160,69 @@ struct CanvasView: View {
         .onChange(of: project.id) { _, id in model.load(projectId: id) }
     }
 
+    /// Top row: project pill on the left, zoom slider on the right.
     private var toolbar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             Text(project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            Text("\(threads.count) thread\(threads.count == 1 ? "" : "s")")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-            Divider().frame(height: 16)
-            Button { showOrchestrator.toggle() } label: {
-                Label("Orchestrator", systemImage: "bubble.left.and.bubble.right")
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .glassPill()
+            HStack(spacing: 6) {
+                Circle().fill(Color.green).frame(width: 7, height: 7)
+                Text("Canvas  \(threads.count) card\(threads.count == 1 ? "" : "s")").font(.system(size: 12))
             }
-            .foregroundStyle(showOrchestrator ? Color.accentColor : .primary)
-            Button { model.zoom(by: 0.8) } label: { Image(systemName: "minus") }.help("Zoom out")
-            Text("\(Int(model.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 40)
-            Button { model.zoom(by: 1.25) } label: { Image(systemName: "plus") }.help("Zoom in")
-            Button { model.reset() } label: { Image(systemName: "scope") }.help("Center the canvas")
-            Divider().frame(height: 16)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .glassPill()
+            Spacer()
+            HStack(spacing: 8) {
+                Image(systemName: "minus").foregroundStyle(.secondary)
+                Slider(value: Binding(get: { Double(model.scale) }, set: { model.scale = CGFloat($0) }), in: 0.3...2.5)
+                    .frame(width: 150)
+                Image(systemName: "plus").foregroundStyle(.secondary)
+                Text("\(Int(model.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 40)
+            }
+            .font(.system(size: 12))
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .glassPill()
             Button {
                 UserDefaults.standard.set(false, forKey: AppModel.glassCanvasKey)
             } label: { Label("Classic view", systemImage: "rectangle.split.3x1") }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .glassPill()
                 .help("Go back to the classic layout")
         }
+    }
+
+    /// Floating vertical tool rail on the left.
+    private var toolRail: some View {
+        VStack(spacing: 18) {
+            railButton("cursorarrow", "Select and move cards", active: !handTool) { handTool = false }
+            railButton("hand.raised", "Move the canvas", active: handTool) { handTool = true }
+            railButton("scope", "Center the canvas", active: false) { model.reset() }
+            railButton("bubble.left.and.bubble.right", "Orchestrator chat", active: showOrchestrator) { showOrchestrator.toggle() }
+            railButton("sidebar.left", "Show or hide the project list", active: false) {
+                app.columnVisibility = app.columnVisibility == .detailOnly ? .all : .detailOnly
+            }
+        }
+        .padding(.vertical, 18).padding(.horizontal, 10)
+        .glassPanel(cornerRadius: 28)
+    }
+
+    private func railButton(_ icon: String, _ help: String, active: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 16))
+                .foregroundStyle(active ? Color.accentColor : .primary)
+                .frame(width: 30, height: 30)
+        }
         .buttonStyle(.plain)
-        .labelStyle(.titleAndIcon)
-        .font(.system(size: 12))
-        .padding(.horizontal, 18).padding(.vertical, 9)
-        .glassPill()
+        .help(help)
     }
 
     private var commandBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles").foregroundStyle(.secondary)
+                .frame(width: 30, height: 30).background(Circle().fill(Color.white.opacity(0.12)))
             TextField("Talk to Claude…", text: $command)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
@@ -195,7 +233,7 @@ struct CanvasView: View {
                 .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 18).padding(.vertical, 11)
-        .frame(maxWidth: 560)
+        .frame(maxWidth: 640)
         .glassPill()
     }
 
@@ -219,6 +257,7 @@ struct ThreadCard: View {
                 StatusDot(status: thread.status)
                 Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
                 Spacer(minLength: 0)
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10)).foregroundStyle(.secondary)
             }
             HStack(spacing: 6) {
                 Text(thread.mode == .code ? (thread.branch ?? "work") : "research")
