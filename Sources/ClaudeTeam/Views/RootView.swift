@@ -431,6 +431,13 @@ struct IncidentRow: View {
 
     private var selected: Bool { app.showInspector && app.inspectorTab == .incident(incident.id) }
 
+    /// Incidents are listed in every project; say where it was investigated when that is another project.
+    private var fromProject: String {
+        guard incident.projectId != app.project?.id,
+              let name = app.projectList.first(where: { $0.id == incident.projectId })?.name else { return "" }
+        return " · investigated in \(name)"
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Circle()
@@ -447,7 +454,7 @@ struct IncidentRow: View {
         .contentShape(Rectangle())
         .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.secondary.opacity(0.18) : Color.clear))
         .onTapGesture { app.openIncident(incident.id) }
-        .help(incident.status == .solved ? "Solved" : "Under investigation")
+        .help((incident.status == .solved ? "Solved" : "Under investigation") + fromProject)
         .contextMenu {
             Button("Open") { app.openIncident(incident.id) }
             if let url = app.jiraURL(of: incident) {

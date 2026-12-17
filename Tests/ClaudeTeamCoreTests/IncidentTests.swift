@@ -189,6 +189,22 @@ final class IncidentTests: XCTestCase {
         XCTAssertEqual(m.incident(i.id)!.data.steps.map(\.title), ["Step 1", "Step 2", "Step 3"])
     }
 
+    func testIncidentsAreListedForEveryProject() throws {
+        let (m, store, p) = try makeManager()
+        let a = m.open(jiraKey: "SDF-1", title: "A").incident
+        let b = m.open(jiraKey: "SDF-2", title: "B", projectId: "other").incident
+        XCTAssertEqual(a.projectId, p.id)
+        XCTAssertEqual(b.projectId, "other")
+        // A new manager (another project's view) sees both.
+        let m2 = IncidentManager(projectId: "other", store: store)
+        XCTAssertEqual(Set(m2.incidents.map(\.id)), [a.id, b.id])
+        // Without incident_id a call only guesses among its own project's open incidents.
+        let r = m.handle(method: "incident_update", params: ["headline": "x"], caller: "orch:x", projectId: "other")
+        if case .failure = r! { XCTFail("expected the other project's only incident") }
+        XCTAssertEqual(m.incident(b.id)?.data.headline, "x")
+        XCTAssertNil(m.incident(a.id)?.data.headline)
+    }
+
     func testSchemeLabelsAndCSV() throws {
         let scheme = IncidentScheme(text: IncidentScheme.defaultText + "\n# comment: x\nbroken line")
         XCTAssertEqual(scheme.fields.map(\.name), ["zeros-src", "zeros-silent", "zeros-det", "zeros-cause", "zeros-left"])

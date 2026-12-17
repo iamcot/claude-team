@@ -57,6 +57,11 @@ public final class IncidentStore {
                      [.text(projectId)]).compactMap(incidentFrom)
     }
 
+    /// Every project's incidents (incidents are shown app-wide), newest first; hidden ones too.
+    public func listAll() throws -> [Incident] {
+        try db.query("SELECT * FROM incidents ORDER BY created_at DESC, id").compactMap(incidentFrom)
+    }
+
     /// Latest incident of this Jira key in the project, hidden or not.
     public func latest(projectId: String, jiraKey: String) throws -> Incident? {
         try db.query("""

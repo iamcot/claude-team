@@ -6,12 +6,15 @@ enum CanvasKind: Hashable {
     case thread(String)
     case jira
     case incident(String)
+    /// A code editor (a file a thread pointed to from the Incident tab, or Open in Editor).
+    case code(CodeTarget)
 
     var key: String {
         switch self {
         case .thread(let id): return "thread:\(id)"
         case .jira: return "jira"
         case .incident(let id): return "incident:\(id)"
+        case .code(let t): return "code:\(t.root)"
         }
     }
 }
@@ -142,7 +145,19 @@ struct CanvasView: View {
                     model.close(CanvasKind.thread(t.id).key)
                 }
             }
-            .onChange(of: project.id) { _, _ in model.closeAll(); app.selectedThreadId = nil }
+            .onChange(of: project.id) { _, _ in
+                model.closeAll()
+                app.selectedThreadId = nil
+                // Incidents are app-wide: their windows stay.
+                for id in app.openIncidents { model.open(.incident(id)) }
+                if app.jiraOpen { model.open(.jira) }
+            }
+            .onChange(of: app.codeOpenRequest?.token) { _, _ in
+                if let t = app.codeOpenRequest?.target { model.open(.code(t)) }
+            }
+            .onChange(of: app.openCode) { _, open in
+                for w in model.windows { if case .code(let t) = w.kind, !open.contains(t) { model.close(w.id) } }
+            }
             .onChange(of: app.jiraOpen, initial: true) { _, open in
                 if open { model.open(.jira) } else { model.close(CanvasKind.jira.key) }
             }
@@ -163,6 +178,7 @@ struct CanvasView: View {
         case .thread(let id): return (manager.thread(id)?.title ?? "Thread", "bubble.left.and.bubble.right")
         case .jira: return ("Jira", "checklist")
         case .incident(let id): return (app.incidentManager?.incident(id)?.shortName ?? "Incident", "stethoscope")
+        case .code(let t): return (t.title == "Code" ? "Code" : "Code · \(t.title)", "chevron.left.forwardslash.chevron.right")
         }
     }
 
@@ -171,6 +187,7 @@ struct CanvasView: View {
         case .thread: model.close(w.id)
         case .jira: app.closeJira()
         case .incident(let id): app.closeIncident(id)
+        case .code(let t): app.closeCode(t)
         }
         model.close(w.id)
     }
@@ -229,6 +246,8 @@ struct CanvasView: View {
                 case .incident(let id):
                     if let m = app.incidentManager { IncidentView(app: app, manager: m, incidentId: id).id(id) }
                     else { Color.clear }
+                case .code(let t):
+                    CodePanel(target: t, openRequest: app.codeOpenRequest?.target == t ? app.codeOpenRequest : nil)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

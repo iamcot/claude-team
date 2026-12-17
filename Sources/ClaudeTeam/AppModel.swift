@@ -399,7 +399,7 @@ final class AppModel: ObservableObject {
         project = p
         openFiles = []
         openCode = []
-        openIncidents = []
+        // Incident tabs stay: incidents are app-wide.
         projectChanges = []
         startChangesWatch(folder: p.folder)
         inspectorTab = .threads
@@ -509,7 +509,16 @@ final class AppModel: ObservableObject {
         handoff.threshold = max(20_000, Self.intSetting(Self.handoffTokensKey, 150_000))
         handoff.attach()
         return ProjectRuntime(session: s, threads: m, memory: memory, handoff: handoff,
-                              incidents: IncidentManager(projectId: pid, store: iStore))
+                              incidents: sharedIncidents(iStore, defaultProject: pid))
+    }
+
+    /// One incident list for the whole app (every project's runtime uses it), so switching projects keeps it.
+    private var incidentsAllProjects: IncidentManager?
+    private func sharedIncidents(_ store: IncidentStore, defaultProject: String) -> IncidentManager {
+        if let m = incidentsAllProjects { return m }
+        let m = IncidentManager(projectId: defaultProject, store: store)
+        incidentsAllProjects = m
+        return m
     }
 
     // MARK: - Diagnostics
@@ -805,27 +814,120 @@ final class AppModel: ObservableObject {
         openCode.last.map { .code($0) } ?? openFiles.last.map { .file($0) } ?? openIncidents.last.map { .incident($0) } ?? .threads
     }
 
-    /// Code a thread pointed to (Incident tab): the file in the project's Code tab at that line. `file` is relative to
-    /// the project folder (or absolute inside it).
+    /// Code a thread pointed to (Incident tab): opens the file at that line. `file` may be absolute, or relative to the
+    /// project folder, a thread's worktree, any project's folder, or a folder of "Code of other teams" (also one level
+    /// down, for a folder holding many repositories, and repositories cloned to ~/.claudeteam/repos). When nothing
+    /// matches the path as given, files whose path ends with it are searched for.
     func openCodeAt(file: String, line: Int?) {
-        guard let p = project else { return }
-        let root = URL(fileURLWithPath: p.folder).standardizedFileURL.path
-        let abs = file.hasPrefix("/") ? URL(fileURLWithPath: file).standardizedFileURL.path
-            : URL(fileURLWithPath: root).appendingPathComponent(file).standardizedFileURL.path
-        guard abs.hasPrefix(root + "/"), FileManager.default.fileExists(atPath: abs) else {
+        let roots = codeRoots()
+        guard let hit = Self.resolveCode(file, roots: roots) else {
             let alert = NSAlert()
             alert.messageText = "File not found"
-            alert.informativeText = "\(file) is not in the project folder. It may be in another repository or on another branch."
+            alert.informativeText = "\(file) is not in the project folder, the threads' worktrees or the code of other teams (Settings ▸ General ▸ Code of other teams, Project Settings ▸ Code of other systems). Add the folder of that repository there and try again."
             alert.runModal()
             return
         }
+        let root = hit.root
         if MonacoAssets.directory != nil {
-            let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
+            let isProject = project.map { URL(fileURLWithPath: $0.folder).standardizedFileURL.path == root } ?? false
+            let target = CodeTarget(root: root, title: isProject ? "Code" : (root as NSString).lastPathComponent, diffAgainst: nil)
             openCode(target)
-            codeOpenRequest = CodeOpenRequest(target: target, path: String(abs.dropFirst(root.count + 1)), line: line)
+            codeOpenRequest = CodeOpenRequest(target: target, path: hit.relative, line: line)
         } else {
-            openFile(URL(fileURLWithPath: abs))
+            if !openFiles.contains(URL(fileURLWithPath: hit.absolute)) { openFiles.append(URL(fileURLWithPath: hit.absolute)) }
+            inspectorTab = .file(URL(fileURLWithPath: hit.absolute))
+            showInspector = true
         }
+    }
+
+    /// Folders code paths are looked up in, most likely first.
+    private func codeRoots() -> [String] {
+        var out: [String] = []
+        if let p = project { out.append(p.folder) }
+        out += (threadManager?.threads ?? []).compactMap(\.worktreePath)
+        out += Self.otherCodeFolders(ProjectPrefs.allOtherCode(project?.id ?? ""))
+        out += projectList.map(\.folder)
+        out.append((NSHomeDirectory() as NSString).appendingPathComponent(".claudeteam/repos"))
+        var seen = Set<String>()
+        return out.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
+            .filter { seen.insert($0).inserted }
+    }
+
+    /// Local folders in "Code of other teams" lines ("SCT: ~/code/sct", "~/code/sct", a repository URL → its clone in
+    /// ~/.claudeteam/repos/<name>).
+    static func otherCodeFolders(_ text: String) -> [String] {
+        text.split(separator: "\n").compactMap { raw in
+            var l = raw.trimmingCharacters(in: .whitespaces)
+            guard !l.isEmpty, !l.hasPrefix("#") else { return nil }
+            if let r = l.range(of: "://") ?? l.range(of: "git@") {
+                let url = String(l[l.index(r.lowerBound, offsetBy: 0)...]).split(separator: " ").first.map(String.init) ?? ""
+                var name = (url as NSString).lastPathComponent
+                if name.hasSuffix(".git") { name = String(name.dropLast(4)) }
+                return name.isEmpty ? nil : (NSHomeDirectory() as NSString).appendingPathComponent(".claudeteam/repos/\(name)")
+            }
+            if let c = l.range(of: ": ") { l = String(l[c.upperBound...]).trimmingCharacters(in: .whitespaces) }
+            guard l.hasPrefix("/") || l.hasPrefix("~") else { return nil }
+            return (l as NSString).expandingTildeInPath
+        }
+    }
+
+    /// Where `file` is: (folder shown as the code tab's root, path inside it, absolute path).
+    static func resolveCode(_ file: String, roots: [String]) -> (root: String, relative: String, absolute: String)? {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        func isFile(_ p: String) -> Bool { fm.fileExists(atPath: p, isDirectory: &isDir) && !isDir.boolValue }
+        /// The repository holding a file: the nearest folder with .git, else its folder.
+        func repoRoot(of abs: String) -> String {
+            var dir = (abs as NSString).deletingLastPathComponent
+            while dir != "/" && !dir.isEmpty {
+                if fm.fileExists(atPath: (dir as NSString).appendingPathComponent(".git")) { return dir }
+                dir = (dir as NSString).deletingLastPathComponent
+            }
+            return (abs as NSString).deletingLastPathComponent
+        }
+        func hit(_ abs: String, under root: String?) -> (String, String, String) {
+            let r = root ?? repoRoot(of: abs)
+            return (r, String(abs.dropFirst(r.count + 1)), abs)
+        }
+        var f = (file as NSString).expandingTildeInPath
+        if f.hasPrefix("/") {
+            let abs = URL(fileURLWithPath: f).standardizedFileURL.path
+            if isFile(abs) { return hit(abs, under: nil) }
+            f = String(f.drop(while: { $0 == "/" }))  // an absolute path from another machine: try its tail below
+        }
+        if f.hasPrefix("./") { f = String(f.dropFirst(2)) }
+        // As given, under each root and one level down (a folder of many repositories).
+        for root in roots {
+            let abs = (root as NSString).appendingPathComponent(f)
+            if isFile(abs) { return hit(abs, under: root) }
+        }
+        for root in roots {
+            guard let kids = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for k in kids where !k.hasPrefix(".") {
+                let sub = (root as NSString).appendingPathComponent(k)
+                let abs = (sub as NSString).appendingPathComponent(f)
+                if isFile(abs) { return hit(abs, under: sub) }
+            }
+        }
+        // Search: a file whose path ends with the given one (at most two trailing parts if the path is long).
+        let parts = f.split(separator: "/").map(String.init)
+        guard let name = parts.last else { return nil }
+        let tails = [parts.joined(separator: "/"), parts.suffix(3).joined(separator: "/"), parts.suffix(2).joined(separator: "/")]
+        let skip: Set<String> = ["node_modules", ".git", "build", "dist", ".build", "target", "DerivedData", ".gradle", "vendor"]
+        var budget = 60_000
+        for root in roots {
+            guard let e = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.isDirectoryKey],
+                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let u as URL in e {
+                budget -= 1
+                if budget <= 0 { return nil }
+                if skip.contains(u.lastPathComponent) { e.skipDescendants(); continue }
+                guard u.lastPathComponent == name else { continue }
+                let p = u.standardizedFileURL.path
+                if tails.contains(where: { p.hasSuffix("/" + $0) }), isFile(p) { return hit(p, under: nil) }
+            }
+        }
+        return nil
     }
 
     /// ⌘W closes the current tab of the right panel (an editor tab inside Code, a file tab), never the window.
@@ -910,21 +1012,22 @@ final class AppModel: ObservableObject {
             alert.addButton(withTitle: "Cancel")
             switch alert.runModal() {
             case .alertFirstButtonReturn:
-                incident = m.open(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url).incident
+                incident = m.open(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url, projectId: project?.id).incident
                 continuing = true
             case .alertSecondButtonReturn:
-                incident = m.startFresh(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url)
+                incident = m.startFresh(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url, projectId: project?.id)
             default:
                 return false
             }
         } else {
-            incident = m.open(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url).incident
+            incident = m.open(jiraKey: issue.key, title: issue.summary, source: source, jiraURL: url, projectId: project?.id).incident
         }
+        let pid = project?.id ?? m.projectId
         let prompt = IncidentPrompts.investigate(incidentId: incident.id, jiraKey: issue.key,
                                                  ticket: JiraPrompts.issueContext(issue, detail: detail),
                                                  continuing: continuing,
-                                                 otherCode: ProjectPrefs.allOtherCode(m.projectId),
-                                                 notesFolder: ProjectPrefs.notesFolder(m.projectId))
+                                                 otherCode: ProjectPrefs.allOtherCode(pid),
+                                                 notesFolder: ProjectPrefs.notesFolder(pid))
         s.send(prompt, display: "\(continuing ? "Continue investigating" : "Investigate") \(issue.key): \(issue.summary)")
         threadExpanded = false
         openIncident(incident.id)
@@ -949,7 +1052,7 @@ final class AppModel: ObservableObject {
         guard let m = incidentManager else { return }
         m.setStatus(i.id, .solved)
         let now = m.incident(i.id) ?? i
-        askOrchestrator(IncidentPrompts.closeOut(now, scheme: Self.incidentScheme, notesFolder: ProjectPrefs.notesFolder(m.projectId)),
+        askOrchestrator(IncidentPrompts.closeOut(now, scheme: Self.incidentScheme, notesFolder: ProjectPrefs.notesFolder(project?.id ?? i.projectId)),
                         display: "Close out \(i.shortName): labels and firefighter note")
     }
 
@@ -970,11 +1073,11 @@ final class AppModel: ObservableObject {
                         display: "Add labels to \(i.jiraKey ?? i.shortName): \(labels.joined(separator: ", "))")
     }
 
-    /// All incidents of the open project (hidden ones too) as CSV for KPI tracking.
+    /// All incidents (every project, hidden ones too) as CSV for KPI tracking.
     func exportIncidentsCSV() {
         guard let m = incidentManager else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "incidents-\(project?.name ?? "project").csv"
+        panel.nameFieldStringValue = "incidents.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -1226,14 +1329,15 @@ final class AppModel: ObservableObject {
                 ? .failure(AppSocketError("This project is not open in the app.")) : nil
         }
         if let r = rt.memory.handle(method: method, params: params) { return r }
-        if let r = rt.incidents.handle(method: method, params: params, caller: threadId) { return r }
+        let pid = directory.projectId(of: threadId)
+        if let r = rt.incidents.handle(method: method, params: params, caller: threadId, projectId: pid) { return r }
         // A thread started for an incident: the app adds the incident instructions and links the thread to it.
         if method == "spawn_thread", let iid = params["incident_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
            !iid.isEmpty, var p = params.objectValue,
            let prompt = params["prompt"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard rt.incidents.incident(iid) != nil else { return .failure(AppSocketError("unknown incident_id \(iid)")) }
             p["prompt"] = .string(prompt + IncidentPrompts.threadBrief(incidentId: iid,
-                                                                       otherCode: ProjectPrefs.allOtherCode(rt.incidents.projectId)))
+                                                                       otherCode: ProjectPrefs.allOtherCode(pid ?? rt.incidents.projectId)))
             let r = rt.threads.handle(method: method, params: .object(p), caller: threadId)
             if case .success(let v)? = r, let tid = v["thread_id"]?.stringValue {
                 rt.incidents.link(threadId: tid, incidentId: iid)

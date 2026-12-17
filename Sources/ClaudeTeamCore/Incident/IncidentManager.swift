@@ -1,12 +1,13 @@
 import Foundation
 import Combine
 
-/// Incidents of one project: lifecycle (open from Jira, reopen by key, hide, delete) and the `incident_*` tools
+/// Incidents of every project (one list for the whole app, so switching projects keeps them): lifecycle (open from Jira, reopen by key, hide, delete) and the `incident_*` tools
 /// the orchestrator and its threads call to record findings.
 @MainActor
 public final class IncidentManager: ObservableObject {
     @Published public private(set) var incidents: [Incident] = []
 
+    /// Project new incidents belong to when the caller names none (the project they were investigated from).
     public let projectId: String
     private let store: IncidentStore
 
@@ -33,7 +34,7 @@ public final class IncidentManager: ObservableObject {
     }
 
     public func reload() {
-        incidents = (try? store.list(projectId: projectId)) ?? []
+        incidents = (try? store.listAll()) ?? []
     }
 
     public func incident(_ id: String) -> Incident? { incidents.first { $0.id == id } }
@@ -57,7 +58,8 @@ public final class IncidentManager: ObservableObject {
     /// Open the incident of this key, or a new one. An existing one comes back to the list and to "investigating",
     /// with everything found before. `reopened` is true when it existed.
     @discardableResult
-    public func open(jiraKey: String?, title: String, source: String? = nil, jiraURL: String? = nil) -> (incident: Incident, reopened: Bool) {
+    public func open(jiraKey: String?, title: String, source: String? = nil, jiraURL: String? = nil,
+                     projectId: String? = nil) -> (incident: Incident, reopened: Bool) {
         let key = Self.clean(jiraKey)
         if let key, var i = existing(jiraKey: key) {
             i.hidden = false
@@ -67,27 +69,28 @@ public final class IncidentManager: ObservableObject {
             save(i)
             return (incident(i.id) ?? i, true)
         }
-        return (create(jiraKey: key, title: title, source: source, jiraURL: jiraURL), false)
+        return (create(jiraKey: key, title: title, source: source, jiraURL: jiraURL, projectId: projectId), false)
     }
 
     /// A new investigation of the same key: earlier ones stay in the database (hidden), as history.
     @discardableResult
-    public func startFresh(jiraKey: String?, title: String, source: String? = nil, jiraURL: String? = nil) -> Incident {
+    public func startFresh(jiraKey: String?, title: String, source: String? = nil, jiraURL: String? = nil,
+                           projectId: String? = nil) -> Incident {
         if let key = Self.clean(jiraKey) {
             for var old in incidents where old.jiraKey?.caseInsensitiveCompare(key) == .orderedSame && !old.hidden {
                 old.hidden = true
                 save(old)
             }
         }
-        return create(jiraKey: Self.clean(jiraKey), title: title, source: source, jiraURL: jiraURL)
+        return create(jiraKey: Self.clean(jiraKey), title: title, source: source, jiraURL: jiraURL, projectId: projectId)
     }
 
-    private func create(jiraKey: String?, title: String, source: String?, jiraURL: String?) -> Incident {
+    private func create(jiraKey: String?, title: String, source: String?, jiraURL: String?, projectId: String?) -> Incident {
         var data = IncidentData()
         data.source = Self.clean(source)
         data.jiraURL = Self.clean(jiraURL)
         let t = Self.clean(title) ?? jiraKey ?? "Incident"
-        let i = Incident(projectId: projectId, jiraKey: jiraKey, title: Self.cut(t, 300), data: data)
+        let i = Incident(projectId: projectId ?? self.projectId, jiraKey: jiraKey, title: Self.cut(t, 300), data: data)
         try? store.insert(i)
         incidents.insert(i, at: 0)
         return i
@@ -202,10 +205,11 @@ public final class IncidentManager: ObservableObject {
     // MARK: - Tools
 
     /// Handles an `incident_*` call. nil = not an incident tool.
-    public func handle(method: String, params: JSONValue, caller: String) -> Result<JSONValue, AppSocketError>? {
+    /// `projectId`: the caller's project (new incidents belong to it; a call without incident_id only guesses among its incidents).
+    public func handle(method: String, params: JSONValue, caller: String, projectId: String? = nil) -> Result<JSONValue, AppSocketError>? {
         guard Self.toolNames.contains(method) else { return nil }
-        if method == "incident_open" { return openTool(params) }
-        guard let id = target(params, caller: caller) else {
+        if method == "incident_open" { return openTool(params, projectId: projectId) }
+        guard let id = target(params, caller: caller, projectId: projectId) else {
             return .failure(AppSocketError("No incident for this call: pass incident_id (the orchestrator gets it from incident_open or the [incident …] message)."))
         }
         guard incident(id) != nil else { return .failure(AppSocketError("unknown incident_id \(id)")) }
@@ -229,19 +233,20 @@ public final class IncidentManager: ObservableObject {
     }
 
     /// incident_id of the call; else the caller's incident (a thread), else the only incident under investigation.
-    private func target(_ params: JSONValue, caller: String) -> String? {
+    private func target(_ params: JSONValue, caller: String, projectId: String?) -> String? {
         if let id = Self.clean(params["incident_id"]?.stringValue) { return id }
         if let i = incident(forThread: caller) { return i.id }
-        let open = incidents.filter { $0.status == .investigating && !$0.hidden }
+        let pid = projectId ?? self.projectId
+        let open = incidents.filter { $0.status == .investigating && !$0.hidden && $0.projectId == pid }
         return open.count == 1 ? open[0].id : nil
     }
 
-    private func openTool(_ params: JSONValue) -> Result<JSONValue, AppSocketError> {
+    private func openTool(_ params: JSONValue, projectId: String?) -> Result<JSONValue, AppSocketError> {
         let key = Self.clean(params["jira_key"]?.stringValue)
         guard let title = Self.clean(params["title"]?.stringValue) ?? key else {
             return .failure(AppSocketError("title or jira_key is required"))
         }
-        let r = open(jiraKey: key, title: title, source: params["source"]?.stringValue)
+        let r = open(jiraKey: key, title: title, source: params["source"]?.stringValue, projectId: projectId)
         if let c = Self.clean(params["correlation_id"]?.stringValue) { change(r.incident.id) { $0.data.correlationId = c } }
         var out = snapshot(incident(r.incident.id) ?? r.incident, full: r.reopened).objectValue ?? [:]
         out["reopened"] = .bool(r.reopened)
