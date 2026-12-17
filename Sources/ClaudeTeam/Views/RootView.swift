@@ -140,6 +140,10 @@ struct ProjectHeader: View {
                 .fixedSize()
             Spacer()
             if let s = app.session { OrchestratorCacheBadge(session: s) }
+            Button { UserDefaults.standard.set(true, forKey: AppModel.glassCanvasKey) } label: { Image(systemName: "square.grid.3x3.square") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Switch to the glass canvas view")
             Button { app.toggleTerminal() } label: { Image(systemName: "terminal") }
                 .buttonStyle(.plain)
                 .foregroundStyle(app.showTerminal ? Color.accentColor : .secondary)

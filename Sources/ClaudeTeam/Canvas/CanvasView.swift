@@ -183,14 +183,6 @@ struct CanvasView: View {
             .font(.system(size: 12))
             .padding(.horizontal, 16).padding(.vertical, 9)
             .glassPill()
-            Button {
-                UserDefaults.standard.set(false, forKey: AppModel.glassCanvasKey)
-            } label: { Label("Classic view", systemImage: "rectangle.split.3x1") }
-                .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .glassPill()
-                .help("Go back to the classic layout")
         }
     }
 
@@ -201,6 +193,9 @@ struct CanvasView: View {
             railButton("hand.raised", "Move the canvas", active: handTool) { handTool = true }
             railButton("scope", "Center the canvas", active: false) { model.reset() }
             railButton("bubble.left.and.bubble.right", "Orchestrator chat", active: showOrchestrator) { showOrchestrator.toggle() }
+            railButton("rectangle.split.3x1", "Back to the classic view", active: false) {
+                UserDefaults.standard.set(false, forKey: AppModel.glassCanvasKey)
+            }
             railButton("sidebar.left", "Show or hide the project list", active: false) {
                 app.columnVisibility = app.columnVisibility == .detailOnly ? .all : .detailOnly
             }
