@@ -154,7 +154,6 @@ struct CanvasView: View {
                 .padding(.top, 76).padding(.bottom, 84).padding(.leading, 84).padding(.trailing, 16)
             }
         }
-        .preferredColorScheme(.dark)
         .clipped()
         .onAppear { model.load(projectId: project.id) }
         .onChange(of: project.id) { _, id in model.load(projectId: id) }

@@ -39,6 +39,7 @@ struct RootView: View {
             .ignoresSafeArea(.container, edges: .top)
             .toolbar(removing: .sidebarToggle)
         }
+        .preferredColorScheme(glassCanvas ? .dark : nil)
         .sheet(item: $app.settingsProject) { p in ProjectSettingsView(app: app, project: p) }
         .overlay {
             if let v = app.imageViewer {
