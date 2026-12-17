@@ -134,6 +134,12 @@ struct CanvasView: View {
             .onChange(of: app.selectedThreadId) { _, id in
                 if let id { model.open(.thread(id)); app.selectedThreadId = nil }
             }
+            // A thread that becomes done closes its window (it moves to Done in the list).
+            .onChange(of: manager.threads) { old, new in
+                for t in new where t.status == .done && old.first(where: { $0.id == t.id })?.status != .done {
+                    model.close(CanvasKind.thread(t.id).key)
+                }
+            }
             .onChange(of: project.id) { _, _ in model.closeAll(); app.selectedThreadId = nil }
             .onChange(of: app.jiraOpen, initial: true) { _, open in
                 if open { model.open(.jira) } else { model.close(CanvasKind.jira.key) }
@@ -182,8 +188,11 @@ struct CanvasView: View {
         let (name, icon) = title(w.kind)
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.secondary)
-                Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                // A thread window shows its title in its own header just below, so the bar stays empty.
+                if case .thread = w.kind {} else {
+                    Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                }
                 Spacer()
                 if !isMax && model.windows.count > 1 {
                     Button { model.shift(w.id, -1) } label: { Image(systemName: "chevron.left") }

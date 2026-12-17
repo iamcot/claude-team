@@ -27,7 +27,7 @@ enum Glass {
     }
 
     /// Faint layer behind the content so text stays easy to read.
-    static func scrim(_ tone: String) -> Color { isLight(tone) ? .white.opacity(0.35) : .black.opacity(0.12) }
+    static func scrim(_ tone: String) -> Color { isLight(tone) ? .white.opacity(0.25) : .black.opacity(0.05) }
 
     static func sheen(_ tone: String) -> LinearGradient {
         LinearGradient(colors: isLight(tone) ? [.white.opacity(0.45), .white.opacity(0.2)] : [.white.opacity(0.08), .white.opacity(0.03)],
@@ -88,9 +88,9 @@ struct CanvasBackdrop: View {
         ZStack {
             LinearGradient(colors: Glass.background(tone), startPoint: .top, endPoint: .bottom)
             GeometryReader { g in
-                Circle().fill(p[0]).frame(width: 520, height: 520).blur(radius: 140).opacity(0.45)
+                Circle().fill(p[0]).frame(width: 520, height: 520).blur(radius: 120).opacity(0.7)
                     .position(x: g.size.width * 0.15, y: g.size.height * 0.1)
-                Circle().fill(p[1]).frame(width: 600, height: 600).blur(radius: 160).opacity(0.4)
+                Circle().fill(p[1]).frame(width: 600, height: 600).blur(radius: 140).opacity(0.65)
                     .position(x: g.size.width * 0.9, y: g.size.height * 0.95)
             }
             Canvas { ctx, size in
