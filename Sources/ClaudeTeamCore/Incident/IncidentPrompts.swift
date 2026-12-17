@@ -69,6 +69,9 @@ public enum IncidentPrompts {
         - \(Self.otherCode(otherCode))
         - Keep text short: a headline and short step titles; put the evidence in attachments (raw log lines, code with \
         start_line), not in long sentences.
+        - Log attachments: lines are the log lines themselves, never your summary of them; always add raw (the original \
+        log documents, every field, as the log search returned them) and ids (correlation_id, trace_id, request_id, \
+        tenant): the user forwards them to other teams. Put your reading of the logs in the step's detail or note.
         Do not change anything in Jira.
         """
     }
@@ -122,6 +125,18 @@ public enum IncidentPrompts {
         \(c.text)
 
         \(summary(i))
+        """
+    }
+
+    /// "Get Raw Logs": the log evidence of a step has no original documents; fetch them again.
+    public static func rawLogs(_ i: Incident, step: IncidentStep) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        Step \(step.order) ("\(step.title)") has log evidence without the original log documents. Fetch them again with \
+        the log search (same queries, index and time range) and update the step with incident_step order \(step.order): \
+        attachments with lines (the log lines themselves), raw (each original log document, every field, as returned) \
+        and ids (correlation_id, trace_id, request_id, tenant). Keep its code attachments. Mask personal data. Do it \
+        yourself or ask the thread that found them; tell me in one line when it is done.
         """
     }
 

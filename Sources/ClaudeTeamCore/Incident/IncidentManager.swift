@@ -20,6 +20,9 @@ public final class IncidentManager: ObservableObject {
     static let maxText = 2000
     static let maxLines = 60
     static let maxLineLength = 500
+    /// Raw log documents are kept whole, so another team can search for them.
+    static let maxRawLines = 40
+    static let maxRawLength = 8000
     static let maxAttachments = 10
     static let maxSteps = 30
     static let maxHypotheses = 8
@@ -358,13 +361,28 @@ public final class IncidentManager: ObservableObject {
         lines = lines.prefix(maxLines).map { cut($0, maxLineLength) }
         let kind = clean(a["kind"]?.stringValue)?.lowercased() ?? (a["file"] != nil ? "code" : "log")
         let file = clean(a["file"]?.stringValue)
-        guard !lines.isEmpty || file != nil || clean(a["note"]?.stringValue) != nil else { return nil }
+        var raw: [String] = []
+        if let arr = a["raw"]?.arrayValue {
+            raw = arr.compactMap { $0.stringValue ?? ($0.isNull ? nil : $0.compactString()) }
+        } else if let s = a["raw"]?.stringValue {
+            raw = s.components(separatedBy: "\n")
+        }
+        raw = raw.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.prefix(maxRawLines).map { cut($0, maxRawLength) }
+        guard !lines.isEmpty || !raw.isEmpty || file != nil || clean(a["note"]?.stringValue) != nil else { return nil }
         var url = clean(a["url"]?.stringValue)
         if let u = url, !(u.lowercased().hasPrefix("https://") || u.lowercased().hasPrefix("http://")) { url = nil }
         var att = IncidentAttachment(kind: cut(kind, 20), source: clean(a["source"]?.stringValue).map { cut($0, 200) },
                                      lines: lines, file: file, line: a["line"]?.intValue,
                                      url: url, note: clean(a["note"]?.stringValue).map { cut($0, maxText) })
         att.startLine = a["start_line"]?.intValue
+        if !raw.isEmpty { att.raw = raw }
+        var ids: [String: String] = [:]
+        for (k, v) in (a["ids"]?.objectValue ?? [:]).prefix(10) {
+            if let key = clean(k), let val = clean(v.stringValue ?? (v.isNull ? nil : v.compactString())) { ids[cut(key, 40)] = cut(val, 200) }
+        }
+        // Ids the thread did not list but the log lines carry (correlation id, trace id…).
+        if kind == "log" { for (k, v) in LogIds.extract(raw.isEmpty ? lines : raw) where ids[k] == nil { ids[k] = cut(v, 200) } }
+        if !ids.isEmpty { att.ids = ids }
         return att
     }
 

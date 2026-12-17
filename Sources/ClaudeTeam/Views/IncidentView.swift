@@ -313,6 +313,14 @@ struct IncidentView: View {
         }
     }
 
+    /// "Get Raw Log": Claude searches the logs of this step again and saves the original documents.
+    private func rawAction(_ i: Incident, _ s: IncidentStep) -> (() -> Void)? {
+        guard app.session != nil else { return nil }
+        let prompt = IncidentPrompts.rawLogs(i, step: s)
+        let display = "Get the raw logs of step \(s.order) of \(i.shortName)"
+        return { app.askOrchestrator(prompt, display: display) }
+    }
+
     private func steps(_ i: Incident, width: CGFloat) -> some View {
         let all = i.data.steps
         let shown = shownStep(all)
@@ -322,6 +330,7 @@ struct IncidentView: View {
             if let s = shown {
                 StepDetail(app: app, step: s, clue: s.clueId.flatMap { cid in i.data.clues.first { $0.id == cid } },
                            removeFromPath: removeAction(i, s),
+                           askRaw: rawAction(i, s),
                            previous: all.last(where: { $0.order < s.order })?.order,
                            next: all.first(where: { $0.order > s.order })?.order) { selectedStep = $0 }
                     .id(s.order)
@@ -734,6 +743,8 @@ private struct StepDetail: View {
     var clue: IncidentClue?
     /// "Remove from path" for a step from outside (the clue stays).
     var removeFromPath: (() -> Void)?
+    /// "Get Raw Log" on log evidence saved without the original documents.
+    var askRaw: (() -> Void)? = nil
     let previous: Int?
     let next: Int?
     let go: (Int) -> Void
@@ -782,7 +793,7 @@ private struct StepDetail: View {
                 }
             }
             ForEach(Array(step.attachments.enumerated()), id: \.offset) { _, a in
-                AttachmentBox(app: app, attachment: a)
+                AttachmentBox(app: app, attachment: a, askRaw: askRaw)
             }
             if clue == nil, step.clueId == nil, let r = removeFromPath {
                 Button("Remove from Path", action: r).buttonStyle(.link).scaledFont(size: 11)
@@ -840,8 +851,14 @@ extension StepDetail {
 private struct AttachmentBox: View {
     @ObservedObject var app: AppModel
     let attachment: IncidentAttachment
+    /// Asks Claude to fetch the original log documents again (log evidence saved without them).
+    var askRaw: (() -> Void)? = nil
+    @State private var showRaw = false
+    @State private var copied: String?
 
     private var isCode: Bool { attachment.kind == "code" || (attachment.file != nil && attachment.kind != "log") }
+    private var isLog: Bool { !isCode && (attachment.kind == "log" || attachment.kind == "search") }
+    private var raw: [String] { attachment.raw ?? [] }
 
     private var icon: String {
         isCode ? "chevron.left.forwardslash.chevron.right" : attachment.kind == "log" ? "doc.text.magnifyingglass" : "note.text"
@@ -854,6 +871,13 @@ private struct AttachmentBox: View {
         return parts.isEmpty ? attachment.kind.capitalized : parts.joined(separator: " · ")
     }
 
+    private func copy(_ text: String, _ what: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = what
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copied == what { copied = nil } }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -861,12 +885,26 @@ private struct AttachmentBox: View {
                 Text(title).scaledFont(size: 10, weight: .semibold).foregroundStyle(.secondary).lineLimit(1)
                     .help(attachment.file ?? attachment.source ?? "")
                 Spacer(minLength: 4)
-                if !attachment.lines.isEmpty {
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(attachment.lines.joined(separator: "\n"), forType: .string)
-                    } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless).help("Copy")
+                if copied != nil {
+                    Text("Copied").scaledFont(size: 10).foregroundStyle(.green)
+                }
+                if !raw.isEmpty {
+                    Picker("", selection: $showRaw) {
+                        Text("Formatted").tag(false)
+                        Text("Raw").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .fixedSize()
+                    .help("Raw: the log documents as the log search returned them, every field")
+                    Button { copy(raw.joined(separator: "\n"), "raw") } label: { Label("Copy Raw", systemImage: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                        .scaledFont(size: 11)
+                        .help("Copy the original log documents (to send to another team)")
+                } else if !attachment.lines.isEmpty {
+                    Button { copy(attachment.lines.joined(separator: "\n"), "lines") } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless).help("Copy")
                 }
                 if let u = attachment.url.flatMap(URL.init(string:)) {
                     Button("Open Link") { NSWorkspace.shared.open(u) }.buttonStyle(.link).scaledFont(size: 11)
@@ -877,11 +915,54 @@ private struct AttachmentBox: View {
                         .scaledFont(size: 11)
                 }
             }
-            if !attachment.lines.isEmpty {
+            if let ids = attachment.ids, !ids.isEmpty {
+                // Ids to quote to another team: click one to copy it.
+                FlowLayout(spacing: 4) {
+                    ForEach(LogIds.sorted(ids), id: \.key) { id in
+                        HStack(spacing: 4) {
+                            Text(id.key).scaledFont(size: 9, weight: .bold).foregroundStyle(.secondary)
+                            Text(id.value).scaledFont(size: 10, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                            Image(systemName: "doc.on.doc").scaledFont(size: 8).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                        .frame(maxWidth: 320, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Capsule())
+                        .onTapGesture { copy(id.value, id.key) }
+                        .help("Copy \(id.key): \(id.value)")
+                    }
+                }
+            }
+            if showRaw && !raw.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(raw.enumerated()), id: \.offset) { _, r in
+                        Text(r)
+                            .scaledFont(size: 11, design: .monospaced)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.18)))
+            } else if !attachment.lines.isEmpty {
                 if isCode {
                     CodeLines(lines: attachment.lines, file: attachment.file, startLine: attachment.startLine, mark: attachment.line)
                 } else {
                     LogLines(lines: attachment.lines)
+                }
+            }
+            if isLog && raw.isEmpty {
+                HStack(spacing: 6) {
+                    Text("Raw log not saved for this evidence.").scaledFont(size: 10).foregroundStyle(.secondary)
+                    if let askRaw {
+                        Button("Get Raw Log", action: askRaw)
+                            .buttonStyle(.link)
+                            .scaledFont(size: 10)
+                            .help("Claude searches the logs again and saves the original documents with their ids")
+                    }
                 }
             }
             if let n = attachment.note {

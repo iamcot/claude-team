@@ -200,3 +200,52 @@ public enum CodeTokens {
         return ["py", "sh", "bash", "zsh", "rb", "yml", "yaml", "toml", "properties", "conf", "r"].contains(ext)
     }
 }
+
+/// Ids worth sending to another team, found in raw log lines (JSON fields, or `key=value` / `key: value` in text):
+/// correlation id, trace id, request id, tenant…
+public enum LogIds {
+    /// Field names (lowercased, without - and _) → the label shown in the app.
+    static let known: [(match: String, label: String)] = [
+        ("correlationid", "correlation_id"), ("xcorrelationid", "correlation_id"),
+        ("traceid", "trace_id"), ("xb3traceid", "trace_id"), ("spanid", "span_id"),
+        ("requestid", "request_id"), ("xrequestid", "request_id"), ("xvcaprequestid", "request_id"),
+        ("tenant", "tenant"), ("tenantid", "tenant"),
+    ]
+
+    static func label(for key: String) -> String? {
+        let last = key.split(separator: ".").last.map(String.init) ?? key
+        let k = last.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "")
+        return known.first { $0.match == k }?.label
+    }
+
+    private static let textPattern = try? NSRegularExpression(
+        pattern: #"\b([A-Za-z_\-]*(?:id|Id|ID|tenant|Tenant))"?\s*[=:]\s*"?([A-Za-z0-9][A-Za-z0-9_\-\.]{3,})"#)
+
+    /// First value of each known id in the lines.
+    public static func extract(_ lines: [String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for l in lines {
+            for f in LogLine.parse(l).fields {
+                if let lab = label(for: f.key), out[lab] == nil, !f.value.isEmpty { out[lab] = f.value }
+            }
+            // Text lines: correlationId=abc, x-correlation-id: abc
+            guard let re = textPattern else { continue }
+            for m in re.matches(in: l, range: NSRange(l.startIndex..., in: l)) {
+                guard let kr = Range(m.range(at: 1), in: l), let vr = Range(m.range(at: 2), in: l),
+                      let lab = label(for: String(l[kr])), out[lab] == nil else { continue }
+                out[lab] = String(l[vr])
+            }
+        }
+        return out
+    }
+
+    /// Order to show them in (others after, by name).
+    public static let order = ["correlation_id", "trace_id", "request_id", "span_id", "tenant"]
+
+    public static func sorted(_ ids: [String: String]) -> [(key: String, value: String)] {
+        ids.map { (key: $0.key, value: $0.value) }.sorted {
+            let a = order.firstIndex(of: $0.key) ?? order.count, b = order.firstIndex(of: $1.key) ?? order.count
+            return a != b ? a < b : $0.key < $1.key
+        }
+    }
+}

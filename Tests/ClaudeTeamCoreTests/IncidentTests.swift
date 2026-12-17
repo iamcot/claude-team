@@ -205,6 +205,23 @@ final class IncidentTests: XCTestCase {
         XCTAssertNil(m.incident(a.id)?.data.headline)
     }
 
+    func testRawLogsAndIdsAreKept() throws {
+        let (m, _, _) = try makeManager()
+        let i = m.open(jiraKey: "SDF-9", title: "Raw").incident
+        _ = m.handle(method: "incident_step", params: [
+            "incident_id": .string(i.id), "order": 1, "title": "SBPA tasks",
+            "attachments": [["kind": "log", "lines": ["getAllTasks → 0 tasks"],
+                             "raw": [#"{"msg":"getAllTasks","correlation_id":"c-1","tenant":"t1"}"#],
+                             "ids": ["trace_id": "tr-1"]]],
+        ], caller: "orch:x")
+        let a = try XCTUnwrap(m.incident(i.id)?.data.steps.first?.attachments.first)
+        XCTAssertEqual(a.raw?.count, 1)
+        XCTAssertEqual(a.ids?["trace_id"], "tr-1")
+        XCTAssertEqual(a.ids?["correlation_id"], "c-1")
+        XCTAssertEqual(a.ids?["tenant"], "t1")
+        XCTAssertTrue(IncidentPrompts.rawLogs(m.incident(i.id)!, step: m.incident(i.id)!.data.steps[0]).contains("order 1"))
+    }
+
     func testSchemeLabelsAndCSV() throws {
         let scheme = IncidentScheme(text: IncidentScheme.defaultText + "\n# comment: x\nbroken line")
         XCTAssertEqual(scheme.fields.map(\.name), ["zeros-src", "zeros-silent", "zeros-det", "zeros-cause", "zeros-left"])

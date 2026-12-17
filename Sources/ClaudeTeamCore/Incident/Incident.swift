@@ -221,6 +221,10 @@ public struct IncidentAttachment: Codable, Equatable, Sendable {
     /// Link to the log search (Kibana) or another page.
     public var url: String?
     public var note: String?
+    /// Logs: the original log documents exactly as the log search returned them (all fields), to send to another team.
+    public var raw: [String]?
+    /// Logs: ids to quote to another team, e.g. correlation_id, trace_id, request_id, tenant.
+    public var ids: [String: String]?
 
     public init(kind: String, source: String? = nil, lines: [String] = [], file: String? = nil, line: Int? = nil,
                 url: String? = nil, note: String? = nil) {
@@ -228,7 +232,7 @@ public struct IncidentAttachment: Codable, Equatable, Sendable {
         self.url = url; self.note = note
     }
 
-    enum CodingKeys: String, CodingKey { case kind, source, lines, file, line, startLine = "start_line", url, note }
+    enum CodingKeys: String, CodingKey { case kind, source, lines, file, line, startLine = "start_line", url, note, raw, ids }
 }
 
 /// The failed payload next to the last good one of the same kind, field by field.

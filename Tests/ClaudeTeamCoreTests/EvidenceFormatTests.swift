@@ -41,4 +41,17 @@ final class EvidenceFormatTests: XCTestCase {
         XCTAssertEqual(next.first?.kind, .comment)
         XCTAssertTrue(next.contains { $0.text == "'y'" && $0.kind == .string })
     }
+
+    func testLogIdsFromJsonAndText() {
+        let ids = LogIds.extract([
+            #"2026-12-15T08:42:35Z {"level":"error","msg":"x","correlation_id":"abc-123","tenant":"sa-prd","req":{"x-vcap-request-id":"r-9876"}}"#,
+            "08:42:36 INFO done traceId=t0ff1ce workflowId=1bfe6060",
+        ])
+        XCTAssertEqual(ids["correlation_id"], "abc-123")
+        XCTAssertEqual(ids["tenant"], "sa-prd")
+        XCTAssertEqual(ids["request_id"], "r-9876")
+        XCTAssertEqual(ids["trace_id"], "t0ff1ce")
+        XCTAssertNil(ids["workflowId"])
+        XCTAssertEqual(LogIds.sorted(ids).first?.key, "correlation_id")
+    }
 }
