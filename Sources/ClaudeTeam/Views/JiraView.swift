@@ -114,6 +114,8 @@ struct MyIssuesView: View {
     @ObservedObject var store: JiraStore
     let filter: String
     @State private var managing = false
+    /// The filter sheet opens with a new filter ready to edit (+ button).
+    @State private var addingFilter = false
 
     private struct Group: Identifiable {
         let id: String
@@ -154,7 +156,7 @@ struct MyIssuesView: View {
             Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .sheet(isPresented: $managing) { JiraFilterManager(store: store) }
+        .sheet(isPresented: $managing, onDismiss: { addingFilter = false }) { JiraFilterManager(store: store, startNew: addingFilter) }
     }
 
     private var filterBar: some View {
@@ -173,6 +175,12 @@ struct MyIssuesView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help(store.currentFilter.jql)
+            Button { addingFilter = true; managing = true } label: {
+                Image(systemName: "plus").scaledFont(size: 11, weight: .semibold)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Add a custom filter (JQL)")
             if !store.issues.isEmpty { Text(countText).scaledFont(size: 11).foregroundStyle(.secondary) }
             Spacer()
             pickMenu("Status", values: values(\.status), picked: $store.pickedStatus)
@@ -275,6 +283,8 @@ struct MyIssuesView: View {
 /// Add, rename, edit (JQL), reorder and delete the saved filters of My Issues.
 struct JiraFilterManager: View {
     @ObservedObject var store: JiraStore
+    /// Opens with a new filter added and selected.
+    var startNew = false
     @Environment(\.dismiss) private var dismiss
     @State private var selection: String?
 
@@ -335,7 +345,7 @@ struct JiraFilterManager: View {
             }
         }
         .frame(width: 680, height: 420)
-        .onAppear { selection = store.currentFilter.id }
+        .onAppear { if startNew { add() } else { selection = store.currentFilter.id } }
     }
 
     /// Binding to one field of the filter with `id` (by id, so deleting another filter cannot break it).
