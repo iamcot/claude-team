@@ -273,6 +273,7 @@ struct MyIssuesView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
             .overlay(alignment: .top) {
                 if store.phase == .loading { ProgressView().controlSize(.small).padding(6) }
             }
@@ -569,6 +570,8 @@ struct SprintBoardView: View {
                         .onTapGesture { store.choose(b) }
                     }
                     .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+            .scrollContentBackground(.hidden)
                 }
             }
             Spacer()
@@ -848,6 +851,7 @@ private struct BoardColumn: View {
 }
 
 private struct BoardCard: View {
+    @Environment(\.inGlass) private var inGlass
     let issue: JiraIssue
     let mine: Bool
     let client: JiraClient
@@ -900,7 +904,7 @@ private struct BoardCard: View {
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Chrome.contentBackground))
+        .background(RoundedRectangle(cornerRadius: 6).fill(inGlass ? Color.primary.opacity(0.06) : Chrome.contentBackground))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(mine ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.2)))
         .contentShape(Rectangle())
         .contextMenu { JiraIssueMenu(issue: issue) }
@@ -1268,6 +1272,7 @@ struct SprintHealthView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1330,6 +1335,7 @@ struct SprintChangesView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         } else {
             MessageScreen(icon: "clock.arrow.circlepath", title: "First look at this sprint",
                           detail: "The app saved today's state of the sprint. From tomorrow this page shows what moved, what was added or removed, and who was reassigned since the last time you opened the board.") {

@@ -152,6 +152,7 @@ struct CanvasView: View {
             }
         }
         .tint(Glass.accent(tone))
+        .environment(\.inGlass, true)
         .clipped()
     }
 

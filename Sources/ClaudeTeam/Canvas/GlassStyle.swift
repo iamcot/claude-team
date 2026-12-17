@@ -122,3 +122,13 @@ struct CanvasBackdrop: View {
         }
     }
 }
+
+/// True inside the glass canvas: views that normally paint an opaque background use a see-through one there.
+private struct InGlassKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var inGlass: Bool {
+        get { self[InGlassKey.self] }
+        set { self[InGlassKey.self] = newValue }
+    }
+}
