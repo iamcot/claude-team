@@ -123,6 +123,18 @@ final class ChatLogTests: XCTestCase {
         XCTAssertEqual(segs[3].content, "đang stream")
     }
 
+    func testMarkdownTable() {
+        let text = "Kết quả:\n| Measure | Kết quả | Ghi chú |\n|---|:---:|---|\n| `INC_PAYMENTS` | Failed | a \\| b |\n| Z_DISCRIM | OK |\n\nSau bảng"
+        let segs = MarkdownSegment.split(text)
+        XCTAssertEqual(segs.map(\.kind), [.text, .table, .text])
+        XCTAssertEqual(segs[1].rows.first, ["Measure", "Kết quả", "Ghi chú"])
+        XCTAssertEqual(segs[1].rows[1], ["`INC_PAYMENTS`", "Failed", "a | b"])
+        XCTAssertEqual(segs[1].rows[2], ["Z_DISCRIM", "OK", ""])
+        XCTAssertEqual(segs[2].content, "Sau bảng")
+        // Một dòng có | nhưng không có dòng phân cách: vẫn là chữ.
+        XCTAssertEqual(MarkdownSegment.split("a | b\nc").map(\.kind), [.text])
+    }
+
     func testToolSummary() {
         XCTAssertEqual(ToolSummary.displayName("mcp__claudeteam__spawn_thread"), "spawn_thread")
         XCTAssertEqual(ToolSummary.displayName("Read"), "Read")

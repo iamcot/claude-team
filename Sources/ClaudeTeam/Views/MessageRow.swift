@@ -40,7 +40,7 @@ struct MessageRow: View {
                         .scaledFont(size: 12, weight: .semibold)
                         .foregroundStyle(.secondary)
                     if !item.text.isEmpty {
-                        SelectableText(text: item.text, markdown: true)
+                        MarkdownBody(text: item.text)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let id = item.attributes["id"], let open = onOpenThread {
@@ -74,18 +74,7 @@ struct AssistantMessage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(MarkdownSegment.split(item.text)) { seg in
-                switch seg.kind {
-                case .text:
-                    SelectableText(text: seg.content, markdown: true, fillWidth: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                case .code:
-                    SelectableText(text: seg.content, font: .monospacedSystemFont(ofSize: 12, weight: .regular), fillWidth: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
-                }
-            }
+            MarkdownBody(text: item.text)
             if !item.toolCalls.isEmpty {
                 ToolCallsView(calls: item.toolCalls, active: isLast)
                     .padding(.top, item.text.isEmpty ? 0 : 4)
@@ -238,5 +227,75 @@ struct CopyButton: View {
         }
         .buttonStyle(.plain)
         .help("Copy message")
+    }
+}
+
+/// Markdown of a message: paragraphs, code blocks and tables.
+struct MarkdownBody: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(MarkdownSegment.split(text)) { seg in
+                switch seg.kind {
+                case .text:
+                    SelectableText(text: seg.content, markdown: true, fillWidth: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .code:
+                    SelectableText(text: seg.content, font: .monospacedSystemFont(ofSize: 12, weight: .regular), fillWidth: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
+                case .table:
+                    MarkdownTable(rows: seg.rows, source: seg.content)
+                }
+            }
+        }
+    }
+}
+
+/// A Markdown table: bold header, lines between rows, inline Markdown in cells (`code`, **bold**, links).
+/// Wide tables scroll sideways; the menu copies the table as Markdown.
+struct MarkdownTable: View {
+    let rows: [[String]]
+    let source: String
+
+    private static func cell(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                if let header = rows.first {
+                    GridRow {
+                        ForEach(Array(header.enumerated()), id: \.offset) { _, h in
+                            Text(Self.cell(h)).scaledFont(size: 12, weight: .semibold)
+                        }
+                    }
+                    Divider()
+                }
+                ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { n, row in
+                    if n > 0 { Divider().opacity(0.5) }
+                    GridRow(alignment: .top) {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, c in
+                            Text(Self.cell(c))
+                                .scaledFont(size: 12)
+                                .frame(maxWidth: 360, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .textSelection(.enabled)
+            .padding(8)
+        }
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.07)))
+        .contextMenu {
+            Button("Copy Table") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(source, forType: .string)
+            }
+        }
     }
 }
