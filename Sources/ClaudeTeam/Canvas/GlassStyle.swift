@@ -6,7 +6,8 @@ import AppKit
 enum Glass {
     static let backgroundTop = Color(red: 0.07, green: 0.08, blue: 0.11)
     static let backgroundBottom = Color(red: 0.03, green: 0.03, blue: 0.05)
-    static let scrim = Color.black.opacity(0.28)
+    static let scrim = Color.black.opacity(0.10)
+    static let sheen = LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 private struct GlassPanel<S: InsettableShape>: ViewModifier {
@@ -14,7 +15,7 @@ private struct GlassPanel<S: InsettableShape>: ViewModifier {
     var tint: Color?
 
     func body(content: Content) -> some View {
-        let base = content.background(shape.fill(Glass.scrim))
+        let base = content.background(shape.fill(Glass.scrim)).background(shape.fill(Glass.sheen))
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             base.glassEffect(tint.map { .regular.tint($0.opacity(0.25)) } ?? .regular, in: shape)
@@ -27,8 +28,8 @@ private struct GlassPanel<S: InsettableShape>: ViewModifier {
     }
 
     private func fallback<V: View>(_ v: V) -> some View {
-        v.background(.ultraThinMaterial, in: shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+        v.background(.ultraThinMaterial.opacity(0.85), in: shape)
+            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.9))
             .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
 }
@@ -53,6 +54,10 @@ struct CanvasBackdrop: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundBottom], startPoint: .top, endPoint: .bottom)
+            // Soft colour glows so the glass has something to blur (dark, no picture).
+            RadialGradient(colors: [Color(red: 0.25, green: 0.35, blue: 0.75).opacity(0.45), .clear], center: .init(x: 0.2, y: 0.25), startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.55, green: 0.25, blue: 0.65).opacity(0.38), .clear], center: .init(x: 0.8, y: 0.7), startRadius: 0, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.15, green: 0.55, blue: 0.55).opacity(0.28), .clear], center: .init(x: 0.55, y: 0.1), startRadius: 0, endRadius: 360)
             Canvas { ctx, size in
                 let step = max(14, 36 * scale)
                 let ox = offset.width.truncatingRemainder(dividingBy: step)
