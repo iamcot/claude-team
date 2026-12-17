@@ -4,8 +4,8 @@ import AppKit
 /// Liquid Glass look for the canvas view. Uses `glassEffect` on macOS 26 (when built with a new enough SDK),
 /// and a blurred material on older systems. A faint dark layer sits behind the content so text stays easy to read.
 enum Glass {
-    static let backgroundTop = Color(red: 0.11, green: 0.08, blue: 0.055)
-    static let backgroundBottom = Color(red: 0.04, green: 0.03, blue: 0.02)
+    static let backgroundTop = Color(red: 0.085, green: 0.065, blue: 0.05)
+    static let backgroundBottom = Color(red: 0.05, green: 0.04, blue: 0.032)
     static let gold = Color(red: 0.92, green: 0.68, blue: 0.32)
     static let scrim = Color.black.opacity(0.10)
     static let sheen = LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -55,10 +55,6 @@ struct CanvasBackdrop: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [Glass.backgroundTop, Glass.backgroundBottom], startPoint: .top, endPoint: .bottom)
-            // Soft colour glows so the glass has something to blur (dark, no picture).
-            RadialGradient(colors: [Color(red: 0.85, green: 0.55, blue: 0.2).opacity(0.38), .clear], center: .init(x: 0.2, y: 0.25), startRadius: 0, endRadius: 420)
-            RadialGradient(colors: [Color(red: 0.6, green: 0.3, blue: 0.14).opacity(0.45), .clear], center: .init(x: 0.8, y: 0.7), startRadius: 0, endRadius: 460)
-            RadialGradient(colors: [Color(red: 0.45, green: 0.48, blue: 0.22).opacity(0.28), .clear], center: .init(x: 0.55, y: 0.1), startRadius: 0, endRadius: 360)
             Canvas { ctx, size in
                 let step = max(14, 36 * scale)
                 let ox = offset.width.truncatingRemainder(dividingBy: step)
@@ -67,7 +63,7 @@ struct CanvasBackdrop: View {
                 while y < size.height + step {
                     var x = ox - step
                     while x < size.width + step {
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)), with: .color(.white.opacity(0.07)))
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)), with: .color(.white.opacity(0.04)))
                         x += step
                     }
                     y += step

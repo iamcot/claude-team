@@ -18,33 +18,23 @@ enum CanvasKind: Hashable {
 
 struct CanvasWindow: Identifiable, Equatable {
     var kind: CanvasKind
-    var frame: CGRect          // relative to the windows area
-    var z: Int
     var id: String { kind.key }
 }
 
-/// Open windows: where they are, their stacking order, and which one fills the screen.
+/// Open windows, in the order they sit side by side, and which one fills the screen.
 @MainActor
 final class CanvasModel: ObservableObject {
     @Published var windows: [CanvasWindow] = []
     @Published var maximized: String?
-    private var nextZ = 1
-    private var dragStart: [String: CGPoint] = [:]
-    private var sizeStart: [String: CGSize] = [:]
+    /// Last window opened: the row scrolls to it.
+    @Published var reveal: String?
 
     func has(_ kind: CanvasKind) -> Bool { windows.contains { $0.id == kind.key } }
 
-    /// Opens a window (or brings it to the front when it is already open).
-    func open(_ kind: CanvasKind, area: CGSize) {
-        if has(kind) { front(kind.key); return }
-        let n = windows.count
-        let w = min(640, max(380, area.width * 0.5))
-        let h = max(320, area.height - 24 - CGFloat(min(n, 5)) * 0)
-        let off = CGFloat(n % 5) * 32
-        let x = min(max(0, area.width - w), off)
-        let y = min(max(0, area.height - 320), off * 0.6)
-        windows.append(CanvasWindow(kind: kind, frame: CGRect(x: x, y: y, width: w, height: min(h, area.height - y)), z: nextZ))
-        nextZ += 1
+    /// Opens a window at the right end (or scrolls to it when it is already open).
+    func open(_ kind: CanvasKind) {
+        if !has(kind) { windows.append(CanvasWindow(kind: kind)) }
+        reveal = kind.key
     }
 
     func close(_ id: String) {
@@ -52,36 +42,22 @@ final class CanvasModel: ObservableObject {
         if maximized == id { maximized = nil }
     }
 
-    func front(_ id: String) {
-        guard let i = windows.firstIndex(where: { $0.id == id }), windows[i].z != nextZ - 1 else { return }
-        windows[i].z = nextZ
-        nextZ += 1
-    }
+    func closeAll() { windows = []; maximized = nil; reveal = nil }
 
-    func move(_ id: String, by t: CGSize, area: CGSize) {
+    /// Moves a window one place left (-1) or right (+1).
+    func shift(_ id: String, _ by: Int) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        let start = dragStart[id] ?? windows[i].frame.origin
-        dragStart[id] = start
-        let f = windows[i].frame
-        windows[i].frame.origin = CGPoint(x: min(max(-f.width + 120, start.x + t.width), area.width - 120),
-                                          y: min(max(0, start.y + t.height), area.height - 40))
+        let j = i + by
+        guard windows.indices.contains(j) else { return }
+        windows.swapAt(i, j)
+        reveal = id
     }
-    func endMove(_ id: String) { dragStart[id] = nil }
 
-    func resize(_ id: String, by t: CGSize) {
-        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        let start = sizeStart[id] ?? windows[i].frame.size
-        sizeStart[id] = start
-        windows[i].frame.size = CGSize(width: max(320, start.width + t.width), height: max(240, start.height + t.height))
-    }
-    func endResize(_ id: String) { sizeStart[id] = nil }
-
-    func toggleMaximize(_ id: String) { maximized = maximized == id ? nil : id; front(id) }
+    func toggleMaximize(_ id: String) { maximized = maximized == id ? nil : id }
 }
 
-/// Spatial view: the orchestrator is always docked on the left, thread / Jira / incident windows float in the middle
-/// (several at once, drag by the title bar, resize from the corner), and thread cards wait in a tray on the right,
-/// never under a window. Turned on in Settings → Theme.
+/// Spatial view: the orchestrator is always docked on the left, thread / Jira / incident windows sit side by side in
+/// the middle (two share the screen, more scroll sideways), and thread cards wait in a tray on the right. Turned on in Settings → Theme.
 struct CanvasView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var manager: ThreadManager
@@ -90,7 +66,7 @@ struct CanvasView: View {
     @StateObject private var model = CanvasModel()
 
     private let railWidth: CGFloat = 56
-    private let trayWidth: CGFloat = 270
+    private let trayWidth: CGFloat = 340
     private let gap: CGFloat = 14
     private let top: CGFloat = 66
     private let margin: CGFloat = 16
@@ -133,18 +109,10 @@ struct CanvasView: View {
                         .offset(x: geo.size.width - margin - trayWidth, y: top)
                 }
 
-                // Windows.
-                ZStack(alignment: .topLeading) {
-                    ForEach(model.windows.sorted { $0.z < $1.z }) { w in
-                        let isMax = model.maximized == w.id
-                        windowView(w, area: area, isMax: isMax)
-                            .frame(width: isMax ? area.width : w.frame.width, height: isMax ? area.height : w.frame.height)
-                            .offset(x: isMax ? 0 : w.frame.minX, y: isMax ? 0 : w.frame.minY)
-                            .zIndex(isMax ? 10_000 : Double(w.z))
-                    }
-                }
-                .frame(width: area.width, height: area.height, alignment: .topLeading)
-                .offset(x: areaX, y: top)
+                // Windows: side by side. One fills the area, two share it, more scroll sideways.
+                windowRow(area: area)
+                    .frame(width: area.width, height: area.height)
+                    .offset(x: areaX, y: top)
 
                 if model.windows.isEmpty && !full && trayThreads.isEmpty {
                     Text("No threads yet. Ask the orchestrator for a task and a card appears here.")
@@ -159,13 +127,14 @@ struct CanvasView: View {
                     .offset(x: margin, y: 14)
             }
             .onChange(of: app.selectedThreadId) { _, id in
-                if let id { model.open(.thread(id), area: area); app.selectedThreadId = nil }
+                if let id { model.open(.thread(id)); app.selectedThreadId = nil }
             }
+            .onChange(of: project.id) { _, _ in model.closeAll(); app.selectedThreadId = nil }
             .onChange(of: app.jiraOpen, initial: true) { _, open in
-                if open { model.open(.jira, area: area) } else { model.close(CanvasKind.jira.key) }
+                if open { model.open(.jira) } else { model.close(CanvasKind.jira.key) }
             }
             .onChange(of: app.openIncidents, initial: true) { _, ids in
-                for id in ids { model.open(.incident(id), area: area) }
+                for id in ids { model.open(.incident(id)) }
                 for w in model.windows { if case .incident(let id) = w.kind, !ids.contains(id) { model.close(w.id) } }
             }
         }
@@ -192,13 +161,45 @@ struct CanvasView: View {
         model.close(w.id)
     }
 
-    private func windowView(_ w: CanvasWindow, area: CGSize, isMax: Bool) -> some View {
+    private func windowRow(area: CGSize) -> some View {
+        let gap = self.gap
+        let n = model.windows.count
+        let shown = model.maximized.map { id in model.windows.filter { $0.id == id } } ?? model.windows
+        let width: CGFloat = (model.maximized != nil || n <= 1) ? area.width : (area.width - gap) / 2
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: gap) {
+                    ForEach(shown) { w in
+                        windowView(w, isMax: model.maximized == w.id)
+                            .frame(width: width, height: area.height)
+                            .id(w.id)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.automatic)
+            .onChange(of: model.reveal) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .trailing) }
+            }
+        }
+    }
+
+    private func windowView(_ w: CanvasWindow, isMax: Bool) -> some View {
         let (name, icon) = title(w.kind)
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.secondary)
                 Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer()
+                if !isMax && model.windows.count > 1 {
+                    Button { model.shift(w.id, -1) } label: { Image(systemName: "chevron.left") }
+                        .disabled(model.windows.first?.id == w.id)
+                        .help("Move left")
+                    Button { model.shift(w.id, 1) } label: { Image(systemName: "chevron.right") }
+                        .disabled(model.windows.last?.id == w.id)
+                        .help("Move right")
+                }
                 Button { model.toggleMaximize(w.id) } label: {
                     Image(systemName: isMax ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }
@@ -211,9 +212,6 @@ struct CanvasView: View {
             .padding(.horizontal, 14)
             .frame(height: 32)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 2)
-                .onChanged { if !isMax { model.front(w.id); model.move(w.id, by: $0.translation, area: area) } }
-                .onEnded { _ in model.endMove(w.id) })
             .onTapGesture(count: 2) { model.toggleMaximize(w.id) }
 
             Group {
@@ -229,17 +227,6 @@ struct CanvasView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .glassPanel()
-        .overlay(alignment: .bottomTrailing) {
-            if !isMax {
-                Image(systemName: "chevron.down.right").font(.system(size: 9)).foregroundStyle(.tertiary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 1)
-                        .onChanged { model.resize(w.id, by: $0.translation) }
-                        .onEnded { _ in model.endResize(w.id) })
-            }
-        }
-        .simultaneousGesture(TapGesture().onEnded { model.front(w.id) })
     }
 
     // MARK: Chrome
