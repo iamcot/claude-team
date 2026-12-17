@@ -155,6 +155,40 @@ final class IncidentTests: XCTestCase {
         XCTAssertTrue(m.incident(i.id)!.data.clues.isEmpty)
     }
 
+    func testClueOnPathInsertsAndRemovesSteps() throws {
+        let (m, _, _) = try makeManager()
+        let i = m.open(jiraKey: "SDFENG-6269", title: "Edit recipients fails").incident
+        for n in 1...3 {
+            _ = m.handle(method: "incident_step", params: ["incident_id": .string(i.id), "order": .number(Double(n)), "title": .string("Step \(n)")], caller: "orch:x")
+        }
+        _ = m.handle(method: "incident_update", params: ["incident_id": .string(i.id), "chain": [["kind": "log", "text": "a", "step": 3]]], caller: "orch:x")
+        let c = try XCTUnwrap(m.addClue(i.id, kind: .reply, title: "Task cancelled", source: "SBPA team", text: "cleanup job cancelled it"))
+        XCTAssertEqual(m.addClueToPath(i.id, clueId: c.id, after: 2), 3)
+        var d = m.incident(i.id)!.data
+        XCTAssertEqual(d.steps.map(\.title), ["Step 1", "Step 2", "Task cancelled", "Step 3"])
+        XCTAssertEqual(d.steps.map(\.order), [1, 2, 3, 4])
+        XCTAssertEqual(d.steps[2].team, "SBPA team")
+        XCTAssertTrue(d.steps[2].isExternal)
+        XCTAssertEqual(d.chain.first?.step, 4)
+        // Adding again keeps one step.
+        XCTAssertEqual(m.addClueToPath(i.id, clueId: c.id, after: 0), 3)
+        m.removeStep(i.id, order: 3)
+        d = m.incident(i.id)!.data
+        XCTAssertEqual(d.steps.map(\.title), ["Step 1", "Step 2", "Step 3"])
+        XCTAssertEqual(d.chain.first?.step, 3)
+        XCTAssertEqual(d.clues.count, 1)
+
+        // Claude inserts it with the tool; removing the clue removes its step.
+        _ = m.handle(method: "incident_step", params: ["incident_id": .string(i.id), "order": 1, "insert": true,
+                                                       "clue_id": .string(c.id), "label": "Cancelled", "status": "failed"], caller: "orch:x")
+        d = m.incident(i.id)!.data
+        XCTAssertEqual(d.steps.first?.title, "Task cancelled")
+        XCTAssertEqual(d.steps.first?.team, "SBPA team")
+        XCTAssertEqual(d.steps.count, 4)
+        m.removeClue(i.id, clueId: c.id)
+        XCTAssertEqual(m.incident(i.id)!.data.steps.map(\.title), ["Step 1", "Step 2", "Step 3"])
+    }
+
     func testSchemeLabelsAndCSV() throws {
         let scheme = IncidentScheme(text: IncidentScheme.defaultText + "\n# comment: x\nbroken line")
         XCTAssertEqual(scheme.fields.map(\.name), ["zeros-src", "zeros-silent", "zeros-det", "zeros-cause", "zeros-left"])

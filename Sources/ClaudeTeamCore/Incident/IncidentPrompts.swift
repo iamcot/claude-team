@@ -113,7 +113,10 @@ public enum IncidentPrompts {
         [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
         I found a new clue for this incident (\(head)). Check the guesses against it: send it to the threads it \
         concerns with message_thread (or start one if none fits), and update the incident (steps, guesses, root cause, \
-        missing logs: drop a missing source this clue now covers). Tell me briefly what it changes.
+        missing logs: drop a missing source this clue now covers). If it is a key fact of the failure (for example the \
+        other team confirms what happened on their side), put it on the path: incident_step with insert=true at the \
+        right order, clue_id \(c.id), team (who gave it), a short label and the status it shows; otherwise leave it off \
+        the path. Tell me briefly what it changes.
 
         Clue:
         \(c.text)

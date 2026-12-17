@@ -171,11 +171,38 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     public var result: String?
     public var detail: String?
     public var attachments: [IncidentAttachment] = []
+    /// The step comes from a clue the user added (usually another team's reply): the step shows its text word for word.
+    public var clueId: String?
+    /// Who gave this step (e.g. "SBPA team"); set for steps that come from outside. Drawn as a dashed node with a badge.
+    public var team: String?
 
     public init(order: Int, title: String, time: String? = nil, status: IncidentStepStatus = .unknown,
-                result: String? = nil, detail: String? = nil, attachments: [IncidentAttachment] = []) {
+                result: String? = nil, detail: String? = nil, attachments: [IncidentAttachment] = [],
+                clueId: String? = nil, team: String? = nil) {
         self.order = order; self.title = title; self.time = time; self.status = status
         self.result = result; self.detail = detail; self.attachments = attachments
+        self.clueId = clueId; self.team = team
+    }
+
+    /// From outside our own logs and code (another team's reply).
+    public var isExternal: Bool { clueId != nil || team != nil }
+
+    enum CodingKeys: String, CodingKey {
+        case order, title, label, time, status, result, detail, attachments, clueId = "clue_id", team
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        order = try c.decode(Int.self, forKey: .order)
+        title = try c.decode(String.self, forKey: .title)
+        label = try c.decodeIfPresent(String.self, forKey: .label)
+        time = try c.decodeIfPresent(String.self, forKey: .time)
+        status = try c.decodeIfPresent(IncidentStepStatus.self, forKey: .status) ?? .unknown
+        result = try c.decodeIfPresent(String.self, forKey: .result)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        attachments = try c.decodeIfPresent([IncidentAttachment].self, forKey: .attachments) ?? []
+        clueId = try c.decodeIfPresent(String.self, forKey: .clueId)
+        team = try c.decodeIfPresent(String.self, forKey: .team)
     }
 }
 

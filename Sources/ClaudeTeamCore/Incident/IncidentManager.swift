@@ -133,8 +133,53 @@ public final class IncidentManager: ObservableObject {
         return clue
     }
 
+    /// Removes the clue and the path steps made from it.
     public func removeClue(_ id: String, clueId: String) {
-        change(id) { $0.data.clues.removeAll { $0.id == clueId } }
+        change(id) { i in
+            i.data.clues.removeAll { $0.id == clueId }
+            for s in i.data.steps.filter({ $0.clueId == clueId }).sorted(by: { $0.order > $1.order }) {
+                Self.removeStep(&i.data, order: s.order)
+            }
+        }
+    }
+
+    /// "Add to path": the clue becomes a step right after step `after` (0 = first); later steps move down one.
+    @discardableResult
+    public func addClueToPath(_ id: String, clueId: String, after: Int) -> Int? {
+        guard let i = incident(id), let c = i.data.clues.first(where: { $0.id == clueId }) else { return nil }
+        if let s = i.data.steps.first(where: { $0.clueId == clueId }) { return s.order }
+        let order = max(1, min(after + 1, (i.data.steps.map(\.order).max() ?? 0) + 1))
+        let title = c.title ?? c.source.map { "Reply from \($0)" } ?? c.kind.label
+        var step = IncidentStep(order: order, title: Self.cut(title, 300), clueId: c.id, team: c.source)
+        step.label = Self.cut(c.title ?? c.source ?? c.kind.label, 24)
+        change(id) { inc in
+            Self.insertStep(&inc.data, step)
+        }
+        return order
+    }
+
+    /// "Remove from path": the step goes, later steps move up one, the clue stays.
+    public func removeStep(_ id: String, order: Int) {
+        change(id) { Self.removeStep(&$0.data, order: order) }
+    }
+
+    /// Puts the step at its order, moving that step and the ones after it down one (chain links follow).
+    static func insertStep(_ d: inout IncidentData, _ step: IncidentStep) {
+        for k in d.steps.indices where d.steps[k].order >= step.order { d.steps[k].order += 1 }
+        for k in d.chain.indices { if let s = d.chain[k].step, s >= step.order { d.chain[k].step = s + 1 } }
+        d.steps.append(step)
+        d.steps.sort { $0.order < $1.order }
+        if d.steps.count > maxSteps { d.steps = Array(d.steps.prefix(maxSteps)) }
+    }
+
+    static func removeStep(_ d: inout IncidentData, order: Int) {
+        guard d.steps.contains(where: { $0.order == order }) else { return }
+        d.steps.removeAll { $0.order == order }
+        for k in d.steps.indices where d.steps[k].order > order { d.steps[k].order -= 1 }
+        for k in d.chain.indices {
+            guard let s = d.chain[k].step else { continue }
+            d.chain[k].step = s == order ? nil : (s > order ? s - 1 : s)
+        }
     }
 
     public func link(threadId: String, incidentId: String) {
@@ -260,10 +305,21 @@ public final class IncidentManager: ObservableObject {
     }
 
     private func step(_ id: String, order: Int, _ p: JSONValue) -> Bool {
+        if p["remove"]?.boolValue == true {
+            removeStep(id, order: order)
+            return true
+        }
         guard let i = incident(id) else { return false }
-        let existing = i.data.steps.first { $0.order == order }
-        guard let title = Self.clean(p["title"]?.stringValue) ?? existing?.title else { return false }
+        let insert = p["insert"]?.boolValue == true
+        let clue = Self.clean(p["clue_id"]?.stringValue).flatMap { cid in i.data.clues.first { $0.id == cid } }
+        let existing = insert ? nil : i.data.steps.first { $0.order == order }
+        guard let title = Self.clean(p["title"]?.stringValue) ?? existing?.title ?? clue?.title else { return false }
         var s = existing ?? IncidentStep(order: order, title: title)
+        if let clue {
+            s.clueId = clue.id
+            if s.team == nil { s.team = clue.source.map { Self.cut($0, 40) } }
+        }
+        if let v = p["team"]?.stringValue { s.team = Self.clean(v).map { Self.cut($0, 40) } }
         s.title = Self.cut(title, 300)
         if let v = p["time"]?.stringValue { s.time = Self.clean(v).map { Self.cut($0, 40) } }
         if let v = p["label"]?.stringValue { s.label = Self.clean(v).map { Self.cut($0, 40) } }
@@ -273,6 +329,10 @@ public final class IncidentManager: ObservableObject {
         if let arr = p["attachments"]?.arrayValue {
             let new = arr.compactMap(Self.attachment)
             s.attachments = Array(((p["append"]?.boolValue == true ? s.attachments : []) + new).prefix(Self.maxAttachments))
+        }
+        if insert {
+            change(id) { Self.insertStep(&$0.data, s) }
+            return true
         }
         change(id) { inc in
             inc.data.steps.removeAll { $0.order == order }

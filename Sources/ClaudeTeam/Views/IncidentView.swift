@@ -24,11 +24,11 @@ struct IncidentView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         header(i)
                         rootCause(i, proxy: proxy)
-                        if !i.data.steps.isEmpty { steps(i).id("path") }
+                        if !i.data.steps.isEmpty { steps(i, width: geo.size.width - 36).id("path") }
                         if !i.data.hypotheses.isEmpty { guesses(i) }
                         if let d = i.data.payloadDiff, !d.fields.isEmpty { payloadDiff(d) }
                         ForEach(Array(i.data.missing.enumerated()), id: \.offset) { _, m in missing(i, m) }
-                        clues(i)
+                        clues(i, proxy: proxy)
                         if i.data.rootCause != nil || i.status == .solved { wrapUp(i) }
                     }
                     .padding(16)
@@ -126,7 +126,7 @@ struct IncidentView: View {
 
     // MARK: Clues from the user
 
-    private func clues(_ i: Incident) -> some View {
+    private func clues(_ i: Incident, proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionTitle("Clues you found")
@@ -142,7 +142,11 @@ struct IncidentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(i.data.clues) { c in
-                ClueBox(clue: c) { manager.removeClue(i.id, clueId: c.id) }
+                ClueBox(clue: c, steps: i.data.steps, onPath: i.data.steps.first { $0.clueId == c.id }?.order,
+                        addToPath: { after in selectedStep = manager.addClueToPath(i.id, clueId: c.id, after: after) },
+                        show: { selectedStep = $0; proxy.scrollTo("path", anchor: .top) }) {
+                    manager.removeClue(i.id, clueId: c.id)
+                }
             }
         }
         .sheet(item: $clueDraft) { d in
@@ -295,14 +299,25 @@ struct IncidentView: View {
         return steps.first
     }
 
-    private func steps(_ i: Incident) -> some View {
+    /// "Remove from Path" only for steps from outside (a clue on the path).
+    private func removeAction(_ i: Incident, _ s: IncidentStep) -> (() -> Void)? {
+        guard s.isExternal else { return nil }
+        let id = i.id, order = s.order
+        return {
+            manager.removeStep(id, order: order)
+            selectedStep = nil
+        }
+    }
+
+    private func steps(_ i: Incident, width: CGFloat) -> some View {
         let all = i.data.steps
         let shown = shownStep(all)
         return VStack(alignment: .leading, spacing: 8) {
             SectionTitle("Path of the failed request")
-            PathMap(steps: all, selected: shown?.order) { selectedStep = $0 }
+            PathMap(steps: all, selected: shown?.order, width: width) { selectedStep = $0 }
             if let s = shown {
-                StepDetail(app: app, step: s,
+                StepDetail(app: app, step: s, clue: s.clueId.flatMap { cid in i.data.clues.first { $0.id == cid } },
+                           removeFromPath: removeAction(i, s),
                            previous: all.last(where: { $0.order < s.order })?.order,
                            next: all.first(where: { $0.order > s.order })?.order) { selectedStep = $0 }
                     .id(s.order)
@@ -442,6 +457,12 @@ private struct ClueSheet: View {
 
 private struct ClueBox: View {
     let clue: IncidentClue
+    let steps: [IncidentStep]
+    /// Order of the path step made from this clue.
+    let onPath: Int?
+    /// Puts the clue on the path after the given step (0 = first).
+    let addToPath: (Int) -> Void
+    let show: (Int) -> Void
     let remove: () -> Void
     @State private var expanded = false
 
@@ -455,6 +476,20 @@ private struct ClueBox: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Text(clue.addedAt.formatted(date: .omitted, time: .shortened)).scaledFont(size: 10).foregroundStyle(.secondary)
+                if let n = onPath {
+                    Button { show(n) } label: { Label("Step \(n)", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+                        .buttonStyle(.borderless)
+                        .scaledFont(size: 11)
+                        .help("This clue is on the path. Click to see it there.")
+                } else {
+                    Menu {
+                        Button("At the start") { addToPath(0) }
+                        ForEach(steps) { s in Button("After \(s.order). \(s.label ?? s.title)") { addToPath(s.order) } }
+                    } label: { Text("Add to Path").scaledFont(size: 11) }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Show this clue as a step of the path (for a key fact, e.g. the other team confirms what happened).")
+                }
                 Menu {
                     Button(expanded ? "Show Less" : "Show All") { expanded.toggle() }
                     Button("Copy") {
@@ -587,11 +622,17 @@ private struct ChainView: View {
     }
 }
 
-/// Path of the failed request as a row of nodes (status colour, number, 1-3 words); a node shows its step below.
+/// Path of the failed request as nodes joined by arrows (status colour, number, 1-3 words); a node shows its step
+/// below. When the steps don't fit one line the path wraps like a snake: → on one row, ↓, ← on the next. No scrolling.
+/// Steps from another team (a clue on the path) have a dashed ring and the team's name.
 private struct PathMap: View {
     let steps: [IncidentStep]
     let selected: Int?
+    let width: CGFloat
     let select: (Int) -> Void
+
+    private static let nodeWidth: CGFloat = 78
+    private static let arrowWidth: CGFloat = 22
 
     private static func label(_ s: IncidentStep) -> String {
         if let l = s.label { return l }
@@ -599,32 +640,58 @@ private struct PathMap: View {
         return words.count <= 4 ? s.title : words.prefix(4).joined(separator: " ") + "…"
     }
 
+    private var perRow: Int {
+        max(2, Int((width + Self.arrowWidth) / (Self.nodeWidth + Self.arrowWidth)))
+    }
+
+    private var rows: [[IncidentStep]] {
+        stride(from: 0, to: steps.count, by: perRow).map { Array(steps[$0..<min($0 + perRow, steps.count)]) }
+    }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Array(steps.enumerated()), id: \.element.order) { n, s in
-                    if n > 0 {
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.35))
-                            .frame(width: 14, height: 2)
-                            .padding(.top, 16)
-                    }
-                    node(s)
+        let n = min(perRow, steps.count)
+        let total = CGFloat(n) * Self.nodeWidth + CGFloat(max(0, n - 1)) * Self.arrowWidth
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                if r > 0 {
+                    // Down arrow under the last node of the row above: right end after a → row, left end after a ← row.
+                    Image(systemName: "arrow.down")
+                        .scaledFont(size: 11, weight: .semibold)
+                        .foregroundStyle(.tertiary)
+                        .frame(width: Self.nodeWidth, height: 18)
+                        .frame(width: total, alignment: r % 2 == 1 ? .trailing : .leading)
                 }
+                let back = r % 2 == 1
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array((back ? row.reversed() : row).enumerated()), id: \.element.order) { k, s in
+                        if k > 0 {
+                            Image(systemName: back ? "arrow.left" : "arrow.right")
+                                .scaledFont(size: 11, weight: .semibold)
+                                .foregroundStyle(.tertiary)
+                                .frame(width: Self.arrowWidth, height: 34)
+                        }
+                        node(s)
+                    }
+                }
+                .frame(width: total, alignment: back ? .trailing : .leading)
             }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 2)
         }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func node(_ s: IncidentStep) -> some View {
         let on = s.order == selected
         let color = s.status.color
-        return VStack(spacing: 5) {
+        return VStack(spacing: 4) {
             ZStack {
                 Circle().fill(color.opacity(on ? 0.3 : 0.14))
-                Circle().stroke(color, lineWidth: on ? 2.5 : 1.2)
+                if s.isExternal {
+                    Circle().stroke(color, style: StrokeStyle(lineWidth: on ? 2.5 : 1.5, dash: [4, 3]))
+                } else {
+                    Circle().stroke(color, lineWidth: on ? 2.5 : 1.2)
+                }
                 if s.status == .ok || s.status == .unknown || s.status == .skipped {
                     Text("\(s.order)").scaledFont(size: 12, weight: .semibold).foregroundStyle(color)
                 } else {
@@ -637,12 +704,21 @@ private struct PathMap: View {
                 .foregroundStyle(on ? .primary : .secondary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .frame(width: 78)
+                .frame(width: Self.nodeWidth)
+            if let team = s.team {
+                Text(team)
+                    .scaledFont(size: 9, weight: .bold)
+                    .foregroundStyle(Color.purple)
+                    .lineLimit(1)
+                    .padding(.horizontal, 4)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.purple.opacity(0.16)))
+                    .frame(maxWidth: Self.nodeWidth)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture { select(s.order) }
         .accessibilityAddTraits(.isButton)
-        .help("\(s.order). \(s.title) (\(s.status.label))")
+        .help("\(s.order). \(s.title) (\(s.status.label))\(s.team.map { " · from \($0)" } ?? "")")
     }
 }
 
@@ -650,10 +726,15 @@ private struct PathMap: View {
 private struct StepDetail: View {
     @ObservedObject var app: AppModel
     let step: IncidentStep
+    /// The clue this step was made from (another team's reply): shown word for word.
+    var clue: IncidentClue?
+    /// "Remove from path" for a step from outside (the clue stays).
+    var removeFromPath: (() -> Void)?
     let previous: Int?
     let next: Int?
     let go: (Int) -> Void
     @State private var moreDetail = false
+    @State private var moreClue = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -690,14 +771,64 @@ private struct StepDetail: View {
                     }
                 }
             }
+            if let c = clue { quote(c) } else if step.clueId != nil, let r = removeFromPath {
+                HStack {
+                    Text("The clue of this step was removed.").scaledFont(size: 11).foregroundStyle(.secondary)
+                    Button("Remove from Path", action: r).buttonStyle(.link).scaledFont(size: 11)
+                }
+            }
             ForEach(Array(step.attachments.enumerated()), id: \.offset) { _, a in
                 AttachmentBox(app: app, attachment: a)
+            }
+            if clue == nil, step.clueId == nil, let r = removeFromPath {
+                Button("Remove from Path", action: r).buttonStyle(.link).scaledFont(size: 11)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(step.status.color.opacity(0.05)))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
+    }
+}
+
+extension StepDetail {
+    /// Another team's reply, word for word, with who sent it and when.
+    fileprivate func quote(_ c: IncidentClue) -> some View {
+        let lines = c.text.split(separator: "\n", omittingEmptySubsequences: false)
+        return HStack(spacing: 0) {
+            Rectangle().fill(Color.purple).frame(width: 3)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left").foregroundStyle(.secondary)
+                    Text(([c.source ?? c.kind.label, c.addedAt.formatted(date: .abbreviated, time: .shortened)]).joined(separator: " · "))
+                        .scaledFont(size: 10, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(c.text, forType: .string)
+                    }
+                    .buttonStyle(.link)
+                    if let r = removeFromPath {
+                        Button("Remove from Path", action: r).buttonStyle(.link).help("Take it off the path. The clue stays in Clues.")
+                    }
+                }
+                .scaledFont(size: 11)
+                Text(moreClue ? c.text : lines.prefix(8).joined(separator: "\n"))
+                    .scaledFont(size: 12)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if lines.count > 8 {
+                    Button(moreClue ? "Less" : "Show all (\(lines.count) lines)") { moreClue.toggle() }
+                        .buttonStyle(.link).scaledFont(size: 11)
+                }
+            }
+            .padding(8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.purple.opacity(0.07)))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 
