@@ -40,6 +40,8 @@ public struct IncidentData: Codable, Equatable, Sendable {
     /// Request id used to follow the failed request through the logs.
     public var correlationId: String?
     public var rootCause: String?
+    /// The root cause in one short sentence, shown big at the top (rootCause has the full explanation).
+    public var headline: String?
     /// 0–100.
     public var confidence: Int?
     /// A thread reproduced the failure with a test.
@@ -70,7 +72,7 @@ public struct IncidentData: Codable, Equatable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case source, jiraURL = "jira_url", correlationId = "correlation_id", rootCause = "root_cause", confidence,
+        case source, jiraURL = "jira_url", correlationId = "correlation_id", rootCause = "root_cause", headline, confidence,
              reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids", clues,
              classification, classificationNote = "classification_note", notePath = "note_path", solvedAt = "solved_at"
     }
@@ -81,6 +83,7 @@ public struct IncidentData: Codable, Equatable, Sendable {
         jiraURL = try c.decodeIfPresent(String.self, forKey: .jiraURL)
         correlationId = try c.decodeIfPresent(String.self, forKey: .correlationId)
         rootCause = try c.decodeIfPresent(String.self, forKey: .rootCause)
+        headline = try c.decodeIfPresent(String.self, forKey: .headline)
         confidence = try c.decodeIfPresent(Int.self, forKey: .confidence)
         reproduced = try c.decodeIfPresent(Bool.self, forKey: .reproduced)
         impact = try c.decodeIfPresent(String.self, forKey: .impact)
@@ -160,6 +163,8 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     /// Position in the path (1, 2, 3…); the same order replaces the step.
     public var order: Int
     public var title: String
+    /// 1-3 words for the node of the path diagram, e.g. "SCT validate".
+    public var label: String?
     public var time: String?
     public var status: IncidentStepStatus
     /// Short result shown next to the status, e.g. "400", "201 · 84 ms".
@@ -184,6 +189,8 @@ public struct IncidentAttachment: Codable, Equatable, Sendable {
     /// Code: path of the file (relative to the project folder, or absolute) and the line to open it at.
     public var file: String?
     public var line: Int?
+    /// Code: line number of the first entry of `lines` (for line numbers and to mark `line`).
+    public var startLine: Int?
     /// Link to the log search (Kibana) or another page.
     public var url: String?
     public var note: String?
@@ -193,6 +200,8 @@ public struct IncidentAttachment: Codable, Equatable, Sendable {
         self.kind = kind; self.source = source; self.lines = lines; self.file = file; self.line = line
         self.url = url; self.note = note
     }
+
+    enum CodingKeys: String, CodingKey { case kind, source, lines, file, line, startLine = "start_line", url, note }
 }
 
 /// The failed payload next to the last good one of the same kind, field by field.

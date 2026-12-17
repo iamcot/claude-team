@@ -219,6 +219,7 @@ public final class IncidentManager: ObservableObject {
             if let v = p["classification_note"]?.stringValue { i.data.classificationNote = Self.clean(v).map { Self.cut($0, 1000) } }
             if let v = p["note_path"]?.stringValue { i.data.notePath = Self.clean(v).map { Self.cut($0, 500) } }
             if let v = p["root_cause"]?.stringValue { i.data.rootCause = Self.clean(v).map { Self.cut($0, Self.maxText) } }
+            if let v = p["headline"]?.stringValue { i.data.headline = Self.clean(v).map { Self.cut($0, 200) } }
             if let v = p["confidence"]?.intValue { i.data.confidence = min(100, max(0, v)) }
             if let v = p["reproduced"]?.boolValue { i.data.reproduced = v }
             if let v = p["impact"]?.stringValue { i.data.impact = Self.clean(v).map { Self.cut($0, 200) } }
@@ -265,6 +266,7 @@ public final class IncidentManager: ObservableObject {
         var s = existing ?? IncidentStep(order: order, title: title)
         s.title = Self.cut(title, 300)
         if let v = p["time"]?.stringValue { s.time = Self.clean(v).map { Self.cut($0, 40) } }
+        if let v = p["label"]?.stringValue { s.label = Self.clean(v).map { Self.cut($0, 40) } }
         if let v = p["status"]?.stringValue { s.status = IncidentStepStatus.parse(v) }
         if let v = p["result"]?.stringValue { s.result = Self.clean(v).map { Self.cut($0, 60) } }
         if let v = p["detail"]?.stringValue { s.detail = Self.clean(v).map { Self.cut($0, Self.maxText) } }
@@ -294,9 +296,11 @@ public final class IncidentManager: ObservableObject {
         guard !lines.isEmpty || file != nil || clean(a["note"]?.stringValue) != nil else { return nil }
         var url = clean(a["url"]?.stringValue)
         if let u = url, !(u.lowercased().hasPrefix("https://") || u.lowercased().hasPrefix("http://")) { url = nil }
-        return IncidentAttachment(kind: cut(kind, 20), source: clean(a["source"]?.stringValue).map { cut($0, 200) },
-                                  lines: lines, file: file, line: a["line"]?.intValue,
-                                  url: url, note: clean(a["note"]?.stringValue).map { cut($0, maxText) })
+        var att = IncidentAttachment(kind: cut(kind, 20), source: clean(a["source"]?.stringValue).map { cut($0, 200) },
+                                     lines: lines, file: file, line: a["line"]?.intValue,
+                                     url: url, note: clean(a["note"]?.stringValue).map { cut($0, maxText) })
+        att.startLine = a["start_line"]?.intValue
+        return att
     }
 
     private func hypothesis(_ id: String, label: String, _ p: JSONValue, caller: String) -> Bool {

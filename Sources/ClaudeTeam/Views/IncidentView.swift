@@ -9,8 +9,10 @@ struct IncidentView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var manager: IncidentManager
     let incidentId: String
-    @State private var openSteps: Set<Int> = []
-    @State private var highlighted: Int?
+    /// Step shown under the path diagram; nil = the first failed one.
+    @State private var selectedStep: Int?
+    @State private var showDetails = false
+    @State private var editLabels = false
     /// Add Clue sheet; prefilled kind/source when opened from a "Missing" box.
     @State private var clueDraft: ClueDraft?
 
@@ -22,12 +24,12 @@ struct IncidentView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         header(i)
                         rootCause(i, proxy: proxy)
-                        if i.data.rootCause != nil || i.status == .solved { wrapUp(i) }
-                        if !i.data.steps.isEmpty { steps(i) }
-                        if let d = i.data.payloadDiff, !d.fields.isEmpty { payloadDiff(d) }
+                        if !i.data.steps.isEmpty { steps(i).id("path") }
                         if !i.data.hypotheses.isEmpty { guesses(i) }
+                        if let d = i.data.payloadDiff, !d.fields.isEmpty { payloadDiff(d) }
                         ForEach(Array(i.data.missing.enumerated()), id: \.offset) { _, m in missing(i, m) }
                         clues(i)
+                        if i.data.rootCause != nil || i.status == .solved { wrapUp(i) }
                     }
                     .padding(16)
                     // Exactly the panel's width, so long lines wrap. Not containerRelativeFrame: its container here was
@@ -59,11 +61,19 @@ struct IncidentView: View {
         let labels = scheme.labels(i.data.classification)
         return VStack(alignment: .leading, spacing: 8) {
             SectionTitle("Wrap-up")
+                .help("Labels for the team's incident KPI and a note for next time. Close Out fills them in.")
             if !scheme.isEmpty {
-                Text("Labels for the team's incident KPI. Close Out fills them in and writes a note for next time; click a label to change it.")
-                    .scaledFont(size: 11)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                let picked = scheme.fields.compactMap { f in i.data.classification[f.name].map { f.meaning($0) ?? $0 } }
+                if !editLabels && !picked.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "tag").foregroundStyle(.secondary)
+                        Text(picked.joined(separator: " · "))
+                            .scaledFont(size: 12)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(labels.joined(separator: ", "))
+                        Button("Edit") { editLabels = true }.buttonStyle(.link).scaledFont(size: 11)
+                    }
+                } else {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(scheme.fields, id: \.name) { f in
                         let value = i.data.classification[f.name]
@@ -87,6 +97,8 @@ struct IncidentView: View {
                             .help(value.map { "Jira label: \(f.name)-\($0)" } ?? "Pick a value")
                         }
                     }
+                    if !picked.isEmpty { Button("Done") { editLabels = false }.buttonStyle(.link).scaledFont(size: 11) }
+                }
                 }
                 if let n = i.data.classificationNote {
                     Text(n).scaledFont(size: 11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -178,35 +190,61 @@ struct IncidentView: View {
 
     // MARK: Root cause
 
+    /// One short sentence: the headline the threads wrote, else the first sentence of the root cause.
+    static func headline(_ d: IncidentData) -> String? {
+        if let h = d.headline { return h }
+        guard let r = d.rootCause else { return nil }
+        for sep in [". ", "; ", ": "] {
+            if let range = r.range(of: sep), r.distance(from: r.startIndex, to: range.lowerBound) >= 20 {
+                return String(r[..<range.lowerBound]) + (sep == ". " ? "." : "")
+            }
+        }
+        return r.count > 160 ? String(r.prefix(157)) + "…" : r
+    }
+
     @ViewBuilder
     private func rootCause(_ i: Incident, proxy: ScrollViewProxy) -> some View {
         if let cause = i.data.rootCause {
+            let headline = Self.headline(i.data) ?? cause
+            let hasMore = cause != headline || !i.data.chain.isEmpty || (i.data.impact?.count ?? 0) > 90
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("ROOT CAUSE" + (i.data.confidence.map { " · \($0)% SURE" } ?? ""))
-                        .scaledFont(size: 10, weight: .bold)
-                        .foregroundStyle(.secondary)
-                    if i.data.reproduced == true {
-                        Label("Reproduced by a test", systemImage: "checkmark.seal.fill")
-                            .scaledFont(size: 10, weight: .semibold)
-                            .foregroundStyle(.green)
+                HStack(spacing: 6) {
+                    Text("ROOT CAUSE").scaledFont(size: 10, weight: .bold).foregroundStyle(.secondary)
+                    if let c = i.data.confidence {
+                        StatusPill(text: "\(c)% sure", color: c >= 80 ? .green : c >= 50 ? .orange : .secondary)
                     }
+                    if i.data.reproduced == true { StatusPill(text: "reproduced by a test", color: .green) }
                     Spacer(minLength: 0)
                 }
+                Text(headline)
+                    .scaledFont(size: 16, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                 if let impact = i.data.impact {
                     Label(impact, systemImage: "person.2.fill")
-                        .scaledFont(size: 12, weight: .semibold)
+                        .scaledFont(size: 12, weight: .medium)
                         .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .lineLimit(showDetails ? nil : 1)
+                        .help(impact)
                 }
-                Text(cause).scaledFont(size: 14, weight: .medium).textSelection(.enabled)
-                if !i.data.chain.isEmpty {
-                    ChainView(chain: i.data.chain) { step in
-                        openSteps.insert(step)
-                        highlighted = step
-                        withAnimation { proxy.scrollTo(step, anchor: .top) }
+                if hasMore {
+                    if showDetails {
+                        if cause != headline {
+                            Text(cause).scaledFont(size: 13).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                        if !i.data.chain.isEmpty {
+                            ChainView(chain: i.data.chain) { step in
+                                selectedStep = step
+                                withAnimation { proxy.scrollTo("path", anchor: .top) }
+                            }
+                        }
                     }
+                    Button { withAnimation(.easeInOut(duration: 0.15)) { showDetails.toggle() } } label: {
+                        Label(showDetails ? "Less" : "Why we think so", systemImage: showDetails ? "chevron.up" : "chevron.down")
+                            .scaledFont(size: 11)
+                    }
+                    .buttonStyle(.borderless)
                 }
                 HStack(spacing: 8) {
                     Button {
@@ -220,10 +258,9 @@ struct IncidentView: View {
                             app.askOrchestrator(IncidentPrompts.postRCA(i), display: "Post the root cause analysis to \(key)")
                         } label: { Label("Post RCA to \(key)", systemImage: "text.bubble") }
                         .disabled(app.session == nil)
-                        .help("The orchestrator writes the analysis and adds it as a Jira comment")
+                        .help("The orchestrator writes the analysis in English and adds it as a Jira comment")
                     }
                 }
-                .padding(.top, 2)
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.08)))
@@ -235,8 +272,8 @@ struct IncidentView: View {
                     Text(i.status == .investigating ? "Looking for the root cause…" : "No root cause recorded")
                         .scaledFont(size: 13, weight: .semibold)
                     Text(i.data.hypotheses.isEmpty
-                         ? "The orchestrator reads the ticket and starts threads to test the likely causes. What they find shows here."
-                         : "Threads are testing the guesses below. Steps, logs and code show here as they find them.")
+                         ? "Threads are starting to test the likely causes."
+                         : "Threads are testing the guesses below.")
                         .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
@@ -249,20 +286,27 @@ struct IncidentView: View {
 
     // MARK: Steps
 
+    /// The step shown: the one picked, else the first that failed (then not found, warning), else the first.
+    private func shownStep(_ steps: [IncidentStep]) -> IncidentStep? {
+        if let n = selectedStep, let s = steps.first(where: { $0.order == n }) { return s }
+        for st in [IncidentStepStatus.failed, .notFound, .warning] {
+            if let s = steps.first(where: { $0.status == st }) { return s }
+        }
+        return steps.first
+    }
+
     private func steps(_ i: Incident) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let all = i.data.steps
+        let shown = shownStep(all)
+        return VStack(alignment: .leading, spacing: 8) {
             SectionTitle("Path of the failed request")
-            VStack(spacing: 0) {
-                ForEach(i.data.steps) { s in
-                    StepRow(app: app, step: s, expanded: openSteps.contains(s.order), highlighted: highlighted == s.order) {
-                        if openSteps.contains(s.order) { openSteps.remove(s.order) } else { openSteps.insert(s.order) }
-                        highlighted = nil
-                    }
+            PathMap(steps: all, selected: shown?.order) { selectedStep = $0 }
+            if let s = shown {
+                StepDetail(app: app, step: s,
+                           previous: all.last(where: { $0.order < s.order })?.order,
+                           next: all.first(where: { $0.order > s.order })?.order) { selectedStep = $0 }
                     .id(s.order)
-                    if s.id != i.data.steps.last?.id { Divider() }
-                }
             }
-            .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
         }
     }
 
@@ -543,68 +587,152 @@ private struct ChainView: View {
     }
 }
 
-private struct StepRow: View {
-    @ObservedObject var app: AppModel
-    let step: IncidentStep
-    let expanded: Bool
-    let highlighted: Bool
-    let toggle: () -> Void
+/// Path of the failed request as a row of nodes (status colour, number, 1-3 words); a node shows its step below.
+private struct PathMap: View {
+    let steps: [IncidentStep]
+    let selected: Int?
+    let select: (Int) -> Void
+
+    private static func label(_ s: IncidentStep) -> String {
+        if let l = s.label { return l }
+        let words = s.title.split(separator: " ")
+        return words.count <= 4 ? s.title : words.prefix(4).joined(separator: " ") + "…"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Tap gesture, not Button: a macOS button's label does not wrap (long titles widened the panel).
-            HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: step.status.icon).foregroundStyle(step.status.color).scaledFont(size: 13)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("\(step.order). \(step.title)").scaledFont(size: 13, weight: .medium)
-                            Spacer(minLength: 4)
-                            if let t = step.time { Text(t).scaledFont(size: 11, design: .monospaced).foregroundStyle(.secondary) }
-                        }
-                        HStack(spacing: 6) {
-                            Text(step.status.label).scaledFont(size: 11, weight: .semibold).foregroundStyle(step.status.color)
-                            if let r = step.result { Text(r).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(expanded ? nil : 1) }
-                        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(steps.enumerated()), id: \.element.order) { n, s in
+                    if n > 0 {
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.35))
+                            .frame(width: 14, height: 2)
+                            .padding(.top, 16)
                     }
-                    if !step.attachments.isEmpty || step.detail != nil {
-                        Image(systemName: "chevron.right")
-                            .scaledFont(size: 10, weight: .semibold)
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture(perform: toggle)
-                .accessibilityAddTraits(.isButton)
-            if expanded {
-                if let d = step.detail { Text(d).scaledFont(size: 12).textSelection(.enabled).padding(.leading, 22) }
-                ForEach(Array(step.attachments.enumerated()), id: \.offset) { _, a in
-                    AttachmentBox(app: app, attachment: a).padding(.leading, 22)
+                    node(s)
                 }
             }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 2)
         }
-        .padding(10)
-        .background(highlighted ? Color.accentColor.opacity(0.1) : Color.clear)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func node(_ s: IncidentStep) -> some View {
+        let on = s.order == selected
+        let color = s.status.color
+        return VStack(spacing: 5) {
+            ZStack {
+                Circle().fill(color.opacity(on ? 0.3 : 0.14))
+                Circle().stroke(color, lineWidth: on ? 2.5 : 1.2)
+                if s.status == .ok || s.status == .unknown || s.status == .skipped {
+                    Text("\(s.order)").scaledFont(size: 12, weight: .semibold).foregroundStyle(color)
+                } else {
+                    Image(systemName: s.status.icon).scaledFont(size: 14).foregroundStyle(color)
+                }
+            }
+            .frame(width: 34, height: 34)
+            Text(Self.label(s))
+                .scaledFont(size: 10, weight: on ? .semibold : .regular)
+                .foregroundStyle(on ? .primary : .secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(width: 78)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { select(s.order) }
+        .accessibilityAddTraits(.isButton)
+        .help("\(s.order). \(s.title) (\(s.status.label))")
     }
 }
 
-/// Log lines, code or a commit that backs a step, with links to open it.
+/// The selected step: title, result, a short detail and its evidence (formatted logs, highlighted code).
+private struct StepDetail: View {
+    @ObservedObject var app: AppModel
+    let step: IncidentStep
+    let previous: Int?
+    let next: Int?
+    let go: (Int) -> Void
+    @State private var moreDetail = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: step.status.icon).foregroundStyle(step.status.color).scaledFont(size: 14)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(step.order). \(step.title)")
+                        .scaledFont(size: 13, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Text(step.status.label).scaledFont(size: 11, weight: .semibold).foregroundStyle(step.status.color)
+                        if let r = step.result { Text(r).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(1) }
+                        if let t = step.time { Text(t).scaledFont(size: 10, design: .monospaced).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 2) {
+                    Button { if let p = previous { go(p) } } label: { Image(systemName: "chevron.left") }
+                        .disabled(previous == nil).help("Previous step")
+                    Button { if let n = next { go(n) } } label: { Image(systemName: "chevron.right") }
+                        .disabled(next == nil).help("Next step")
+                }
+                .buttonStyle(.borderless)
+            }
+            if let d = step.detail {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d)
+                        .scaledFont(size: 12)
+                        .lineLimit(moreDetail ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    if d.count > 220 {
+                        Button(moreDetail ? "Less" : "More") { moreDetail.toggle() }.buttonStyle(.link).scaledFont(size: 11)
+                    }
+                }
+            }
+            ForEach(Array(step.attachments.enumerated()), id: \.offset) { _, a in
+                AttachmentBox(app: app, attachment: a)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(step.status.color.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
+    }
+}
+
+/// Log lines, code or a note that backs a step, with links to open it.
 private struct AttachmentBox: View {
     @ObservedObject var app: AppModel
     let attachment: IncidentAttachment
 
+    private var isCode: Bool { attachment.kind == "code" || (attachment.file != nil && attachment.kind != "log") }
+
+    private var icon: String {
+        isCode ? "chevron.left.forwardslash.chevron.right" : attachment.kind == "log" ? "doc.text.magnifyingglass" : "note.text"
+    }
+
     private var title: String {
-        var parts: [String] = [attachment.kind.uppercased()]
+        var parts: [String] = []
+        if let f = attachment.file { parts.append(((f as NSString).lastPathComponent) + (attachment.line.map { ":\($0)" } ?? "")) }
         if let s = attachment.source { parts.append(s) }
-        if let f = attachment.file { parts.append(attachment.line.map { "\(f):\($0)" } ?? f) }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? attachment.kind.capitalized : parts.joined(separator: " · ")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).scaledFont(size: 10).foregroundStyle(.secondary)
                 Text(title).scaledFont(size: 10, weight: .semibold).foregroundStyle(.secondary).lineLimit(1)
+                    .help(attachment.file ?? attachment.source ?? "")
                 Spacer(minLength: 4)
+                if !attachment.lines.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(attachment.lines.joined(separator: "\n"), forType: .string)
+                    } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.borderless).help("Copy")
+                }
                 if let u = attachment.url.flatMap(URL.init(string:)) {
                     Button("Open Link") { NSWorkspace.shared.open(u) }.buttonStyle(.link).scaledFont(size: 11)
                 }
@@ -615,15 +743,16 @@ private struct AttachmentBox: View {
                 }
             }
             if !attachment.lines.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Text(attachment.lines.joined(separator: "\n"))
-                        .scaledFont(size: 11, design: .monospaced)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: true, vertical: false)
+                if isCode {
+                    CodeLines(lines: attachment.lines, file: attachment.file, startLine: attachment.startLine, mark: attachment.line)
+                } else {
+                    LogLines(lines: attachment.lines)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let n = attachment.note { Text(n).scaledFont(size: 11).foregroundStyle(.secondary).textSelection(.enabled) }
+            if let n = attachment.note {
+                Text(n).scaledFont(size: 11).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -667,7 +796,9 @@ private struct GuessRow: View {
                     Button("Open Thread") { app.openThread(tid) }.buttonStyle(.link).scaledFont(size: 11)
                 }
             }
-            if let n = guess.note { Text(n).scaledFont(size: 12).foregroundStyle(.secondary).textSelection(.enabled) }
+            if let n = guess.note {
+                Text(n).scaledFont(size: 12).foregroundStyle(.secondary).lineLimit(2).help(n).textSelection(.enabled)
+            }
         }
         .padding(10)
     }

@@ -35,7 +35,7 @@ public enum IncidentPrompts {
         - Start one research thread per guess with spawn_thread (model sonnet, incident_id \(incidentId), title starting \
         with \(jiraKey)), each told which guess to prove or rule out and which language to write the incident text in \
         (the user's language). The app adds the incident instructions to their prompts.
-        - As reports come in, keep incident_update current: root_cause, confidence, chain, and mark guesses ruled out. \
+        - As reports come in, keep incident_update current: headline (one short sentence), root_cause, confidence, chain, and mark guesses ruled out. \
         When one guess holds, ask its thread to reproduce it with a test (that thread may need to write the test in its worktree), and set reproduced.
         - Tell me briefly what each thread is checking. \(JiraPrompts.readOnlyNote)
         - \(Self.otherCode(otherCode)) Pass these paths on to the threads.
@@ -67,6 +67,8 @@ public enum IncidentPrompts {
         - The user may add clues (query results, logs another team sent): incident_read shows them under clues.
         - Check recent code changes on every side involved (git log of the relevant files and repos) before concluding.
         - \(Self.otherCode(otherCode))
+        - Keep text short: a headline and short step titles; put the evidence in attachments (raw log lines, code with \
+        start_line), not in long sentences.
         Do not change anything in Jira.
         """
     }

@@ -195,3 +195,9 @@
 - (2026-12-17, người dùng: "mấy cái tài liệu thì cứ dùng tiếng anh nhé, tại vì còn share team") Tài liệu chia sẻ với team viết **tiếng Anh**: firefighter note, comment RCA trên Jira, `classification_note` (vào CSV KPI), yêu cầu gửi đội khác. Nội dung chỉ người dùng đọc trong app (root cause, bước, giả thuyết trong tab Incident, trả lời chat) vẫn theo ngôn ngữ người dùng.
 
 - (2026-12-17, người dùng) Bỏ workflow CI test `.github/workflows/ci.yml` (hay fail, không cần thiết). Giữ `release.yml`. Build và test trên máy người dùng.
+- (2026-12-17, người dùng: tab Incident "wall of text hơi mệt", bấm root cause phải cuộn xuống, log cần đầy đủ nhưng dễ đọc, code nên highlight) Tab Incident gọn lại:
+  - Thẻ root cause chỉ hiện **headline** (một câu ngắn, trường mới `headline`; chưa có thì lấy câu đầu của root_cause), pill "% sure", dòng impact một dòng; root cause đầy đủ và chuỗi nguyên nhân nằm sau nút "Why we think so".
+  - **Sơ đồ đường đi**: các bước thành hàng node (màu theo trạng thái, nhãn 1-3 chữ, trường mới `label` của incident_step) ngay dưới thẻ root cause; bấm node (hoặc một mắt xích) hiện **một** bước bên dưới, có nút ‹ › sang bước trước/sau. Mặc định mở bước failed đầu tiên. Không còn danh sách mọi bước mở cùng lúc.
+  - **Log**: mỗi dòng tách thời gian/level/message (`LogLine`: JSON kể cả có tiền tố text, level số kiểu pino, dòng text "time LEVEL msg"), badge màu theo level, nền đỏ nhạt cho error, message xuống dòng (2 dòng, bấm để mở và xem các field còn lại), hiện 6 dòng đầu + "Show all", nút Copy.
+  - **Code**: tô màu cú pháp đơn giản (`CodeTokens`: keyword, chuỗi, comment kể cả /* */ nhiều dòng, số, type; SQL chỉ khi viết hoa), số dòng khi có `start_line`, tô nền dòng `line`.
+  - Wrap-up thu về một dòng nhãn + "Edit"; ghi chú giả thuyết tối đa 2 dòng. Tool dặn thread viết ngắn, bằng chứng để trong attachment.
