@@ -37,6 +37,8 @@ public enum IncidentPrompts {
         (the user's language). The app adds the incident instructions to their prompts.
         - As reports come in, keep incident_update current: headline (one short sentence), root_cause, confidence, chain, and mark guesses ruled out. \
         When one guess holds, ask its thread to reproduce it with a test (that thread may need to write the test in its worktree), and set reproduced.
+        - When the leading guess reaches about 80% and no one has challenged it yet (incident_read shows no checks), start \
+        one more research thread (incident_id \(incidentId)) to challenge it: \(Self.challengeTask)
         - Tell me briefly what each thread is checking. \(JiraPrompts.readOnlyNote)
         - \(Self.otherCode(otherCode)) Pass these paths on to the threads.
 
@@ -64,6 +66,12 @@ public enum IncidentPrompts {
         - incident_update missing: log sources you could not read (e.g. the partner system's logs), what they would \
         settle, and a ready request for their owners with the exact ids, times and endpoint. Write the request in \
         English (it goes to another team); "why" stays in the user's language.
+        - Compare with a good request: for a step that failed (or a call or hook that went wrong), find a recent request \
+        of the same kind that worked (same endpoint or job, same tenant if you can, close in time) and record compare on \
+        that step: the log lines of both requests from the same services, each in time order (lines are the log lines \
+        themselves), with a label for each and a one-line note. The app lines them up and marks the first line where \
+        they part: read the code right at that point to see which value sent the failed request the other way.
+        - started_at / ended_at on each step: time of its first and last log line (ISO 8601), for the timeline.
         - The user may add clues (query results, logs another team sent): incident_read shows them under clues.
         - Check recent code changes on every side involved (git log of the relevant files and repos) before concluding.
         - \(Self.otherCode(otherCode))
@@ -87,11 +95,45 @@ public enum IncidentPrompts {
         """
     }
 
+    /// What a challenging thread does (Challenge It, or the orchestrator once the leading guess is about 80% sure).
+    static let challengeTask = "its only job is to try to break the current root cause, not to confirm it. "
+        + "Look for: a good request that has the same supposed cause but worked (use compare on the failed step to find "
+        + "the deciding difference); affected records or tenants the cause does not explain; times that do not fit (the "
+        + "failure before the change, or long after it with no new trigger); another change in the same window that "
+        + "explains it just as well. Record each check with incident_update checks (the whole list each time: claim, "
+        + "verdict holds / broken / open, evidence; at most 5, in the user's language). If a check breaks it, lower "
+        + "confidence and say why in root_cause; do not change the root cause on your own."
+
+    /// "Challenge It": a thread tries to disprove the root cause before it is posted.
+    public static func challenge(_ i: Incident) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        Challenge the root cause of this incident before I post it: start a research thread (incident_id \(i.id)); \
+        \(challengeTask) Tell me in one line what it found.
+
+        \(summary(i))
+        """
+    }
+
+    /// "Compare with a Good Request" on a step: line its logs up with those of a request that worked.
+    public static func compareLogs(_ i: Incident, step: IncidentStep) -> String {
+        """
+        [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
+        For step \(step.order) ("\(step.title)"), find a recent request of the same kind that worked (same endpoint or \
+        job, same tenant if you can, close in time) and record compare on that step with incident_step order \
+        \(step.order): good_label, good (its log lines in time order), bad_label, bad (the failed request's log lines \
+        from the same services, in time order), note (where they part and what decided it, one line, in the user's \
+        language). Lines are the log lines themselves; mask personal data. Then read the code where they part and \
+        update the step's detail if it changes the story. Do it yourself or ask the thread that worked on this step; \
+        tell me in one line what you found.
+        """
+    }
+
     public static func postRCA(_ i: Incident) -> String {
         """
         [incident id=\(i.id)\(i.jiraKey.map { " jira=\($0)" } ?? "")]
         Write a short root cause analysis of this incident in English (the team reads it) (what happened, impact, root cause with the \
-        key evidence, fix or next steps, what is still unknown) and add it as a comment on Jira \(i.jiraKey ?? "the ticket") \
+        key evidence, fix or next steps, what is still unknown, including any check below that is still open or does not fit) and add it as a comment on Jira \(i.jiraKey ?? "the ticket") \
         with jira_write (jira_add_comment). I am asking for this Jira change. Show me the comment you posted.
 
         \(summary(i))
@@ -192,6 +234,12 @@ public enum IncidentPrompts {
         }
         if let d = i.data.payloadDiff, !d.fields.isEmpty {
             lines.append("Payload diff: " + d.fields.map { "\($0.field) \($0.good ?? "-") → \($0.bad ?? "-")" }.joined(separator: "; "))
+        }
+        for s in i.data.steps where s.compare?.note != nil {
+            lines.append("Step \(s.order) vs a good request: \(s.compare?.note ?? "")")
+        }
+        for c in i.data.checks {
+            lines.append("Check [\(c.verdict.rawValue)] \(c.claim)" + (c.evidence.map { ": \($0)" } ?? ""))
         }
         for m in i.data.missing { lines.append("Missing logs: \(m.source)" + (m.why.map { " (\($0))" } ?? "")) }
         if !i.data.classification.isEmpty {

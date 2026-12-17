@@ -29,6 +29,7 @@ public final class IncidentManager: ObservableObject {
     static let maxChain = 10
     static let maxDiffFields = 40
     static let maxMissing = 6
+    static let maxChecks = 10
 
     public init(projectId: String, store: IncidentStore) {
         self.projectId = projectId
@@ -301,6 +302,14 @@ public final class IncidentManager: ObservableObject {
                                                              fields: fields)
                 }
             }
+            if let arr = p["checks"]?.arrayValue {
+                i.data.checks = arr.prefix(Self.maxChecks).compactMap { c in
+                    guard let claim = Self.clean(c["claim"]?.stringValue) else { return nil }
+                    return IncidentCheck(claim: Self.cut(claim, 300),
+                                         verdict: IncidentCheckVerdict.parse(c["verdict"]?.stringValue),
+                                         evidence: Self.clean(c["evidence"]?.stringValue).map { Self.cut($0, 400) })
+                }
+            }
             if let arr = p["missing"]?.arrayValue {
                 i.data.missing = arr.prefix(Self.maxMissing).compactMap { m in
                     guard let s = Self.clean(m["source"]?.stringValue) else { return nil }
@@ -334,6 +343,9 @@ public final class IncidentManager: ObservableObject {
         if let v = p["status"]?.stringValue { s.status = IncidentStepStatus.parse(v) }
         if let v = p["result"]?.stringValue { s.result = Self.clean(v).map { Self.cut($0, 60) } }
         if let v = p["detail"]?.stringValue { s.detail = Self.clean(v).map { Self.cut($0, Self.maxText) } }
+        if let v = p["started_at"]?.stringValue { s.startedAt = Self.clean(v).map { Self.cut($0, 40) } }
+        if let v = p["ended_at"]?.stringValue { s.endedAt = Self.clean(v).map { Self.cut($0, 40) } }
+        if let c = p["compare"] { s.compare = c.isNull ? nil : Self.compare(c) }
         if let arr = p["attachments"]?.arrayValue {
             let new = arr.compactMap(Self.attachment)
             s.attachments = Array(((p["append"]?.boolValue == true ? s.attachments : []) + new).prefix(Self.maxAttachments))
@@ -349,6 +361,26 @@ public final class IncidentManager: ObservableObject {
             if inc.data.steps.count > Self.maxSteps { inc.data.steps = Array(inc.data.steps.prefix(Self.maxSteps)) }
         }
         return true
+    }
+
+    /// Lines of one side of a log comparison: a list, or one text with a line per entry.
+    static func logLines(_ v: JSONValue?) -> [String] {
+        var lines: [String] = []
+        if let arr = v?.arrayValue {
+            lines = arr.compactMap { $0.stringValue ?? ($0.isNull ? nil : $0.compactString()) }
+        } else if let s = v?.stringValue {
+            lines = s.components(separatedBy: "\n")
+        }
+        return lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.prefix(maxLines).map { cut($0, maxLineLength) }
+    }
+
+    static func compare(_ c: JSONValue) -> IncidentLogCompare? {
+        let good = logLines(c["good"]), bad = logLines(c["bad"])
+        guard !good.isEmpty || !bad.isEmpty else { return nil }
+        return IncidentLogCompare(goodLabel: clean(c["good_label"]?.stringValue).map { cut($0, 120) },
+                                  badLabel: clean(c["bad_label"]?.stringValue).map { cut($0, 120) },
+                                  good: good, bad: bad,
+                                  note: clean(c["note"]?.stringValue).map { cut($0, maxText) })
     }
 
     static func attachment(_ a: JSONValue) -> IncidentAttachment? {

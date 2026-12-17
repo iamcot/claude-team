@@ -246,6 +246,43 @@ final class IncidentTests: XCTestCase {
         XCTAssertEqual(IncidentScheme(text: "x: a, b").fields[0].displayTitle, "x")
     }
 
+    func testCompareTimesAndChecksAreKept() throws {
+        let (m, _, _) = try makeManager()
+        let i = m.open(jiraKey: "SDF-12", title: "Compare").incident
+        m.link(threadId: "t1", incidentId: i.id)
+        _ = m.handle(method: "incident_step", params: [
+            "order": 2, "title": "Call SCT", "status": "failed", "started_at": "2026-12-15T08:00:00Z",
+            "compare": ["good_label": "10:12 tenant B", "good": ["a", "b"], "bad": "a\nc", "note": "parts at c"],
+        ], caller: "t1")
+        var s = try XCTUnwrap(m.incident(i.id)?.data.steps.first)
+        XCTAssertEqual(s.startedAt, "2026-12-15T08:00:00Z")
+        XCTAssertEqual(s.compare?.good, ["a", "b"])
+        XCTAssertEqual(s.compare?.bad, ["a", "c"])
+        XCTAssertEqual(s.compare?.goodLabel, "10:12 tenant B")
+        // Changing another field keeps the comparison; null removes it.
+        _ = m.handle(method: "incident_step", params: ["order": 2, "result": "400"], caller: "t1")
+        XCTAssertNotNil(m.incident(i.id)?.data.steps.first?.compare)
+        _ = m.handle(method: "incident_step", params: ["order": 2, "compare": nil], caller: "t1")
+        s = try XCTUnwrap(m.incident(i.id)?.data.steps.first)
+        XCTAssertNil(s.compare)
+
+        _ = m.handle(method: "incident_update", params: [
+            "checks": [["claim": "Good request with the same empty field", "verdict": "holds", "evidence": "none found"],
+                       ["claim": "All 37 tenants explained", "verdict": "failed"],
+                       ["claim": "SCT change in the same week"],
+                       ["verdict": "holds"]],
+        ], caller: "t1")
+        let checks = try XCTUnwrap(m.incident(i.id)?.data.checks)
+        XCTAssertEqual(checks.map(\.verdict), [.holds, .broken, .open])
+        // Kept across a reload from the database.
+        m.reload()
+        XCTAssertEqual(m.incident(i.id)?.data.checks.count, 3)
+        let inc = try XCTUnwrap(m.incident(i.id))
+        XCTAssertTrue(IncidentPrompts.summary(inc).contains("Check [broken] All 37 tenants explained"))
+        XCTAssertTrue(IncidentPrompts.challenge(inc).contains("incident_update checks"))
+        XCTAssertTrue(IncidentPrompts.compareLogs(inc, step: inc.data.steps[0]).contains("incident_step order 2"))
+    }
+
     func testPromptsMentionIncident() {
         var i = Incident(projectId: "p", jiraKey: "SDF-9", title: "T")
         i.data.steps = [IncidentStep(order: 1, title: "Call", status: .failed, result: "400")]

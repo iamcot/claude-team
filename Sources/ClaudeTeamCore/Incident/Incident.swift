@@ -68,13 +68,15 @@ public struct IncidentData: Codable, Equatable, Sendable {
     public var notePath: String?
     /// When it was marked solved.
     public var solvedAt: Date?
+    /// What a thread did to try to break the root cause before it is posted (Challenge It).
+    public var checks: [IncidentCheck] = []
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case source, jiraURL = "jira_url", correlationId = "correlation_id", rootCause = "root_cause", headline, confidence,
              reproduced, impact, chain, steps, payloadDiff = "payload_diff", missing, hypotheses, threadIds = "thread_ids", clues,
-             classification, classificationNote = "classification_note", notePath = "note_path", solvedAt = "solved_at"
+             classification, classificationNote = "classification_note", notePath = "note_path", solvedAt = "solved_at", checks
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +100,46 @@ public struct IncidentData: Codable, Equatable, Sendable {
         classificationNote = try c.decodeIfPresent(String.self, forKey: .classificationNote)
         notePath = try c.decodeIfPresent(String.self, forKey: .notePath)
         solvedAt = try c.decodeIfPresent(Date.self, forKey: .solvedAt)
+        checks = try c.decodeIfPresent([IncidentCheck].self, forKey: .checks) ?? []
+    }
+}
+
+public enum IncidentCheckVerdict: String, Codable, CaseIterable, Sendable {
+    /// The root cause survived this check.
+    case holds
+    /// This check goes against the root cause.
+    case broken
+    /// Not settled yet (data missing, still checking).
+    case open
+
+    public static func parse(_ s: String?) -> IncidentCheckVerdict {
+        switch s?.lowercased().trimmingCharacters(in: .whitespaces) {
+        case "holds", "hold", "held", "ok", "pass", "passed", "confirmed": return .holds
+        case "broken", "broke", "fail", "failed", "disproved", "contradicts": return .broken
+        default: return .open
+        }
+    }
+
+    /// Label in the app (simple English).
+    public var label: String {
+        switch self {
+        case .holds: return "holds"
+        case .broken: return "does not fit"
+        case .open: return "still open"
+        }
+    }
+}
+
+/// One attempt to disprove the root cause: what was checked and whether the explanation survived it.
+public struct IncidentCheck: Codable, Equatable, Sendable {
+    /// What was checked, e.g. "A good request with the same empty field".
+    public var claim: String
+    public var verdict: IncidentCheckVerdict
+    /// The deciding evidence, one line.
+    public var evidence: String?
+
+    public init(claim: String, verdict: IncidentCheckVerdict = .open, evidence: String? = nil) {
+        self.claim = claim; self.verdict = verdict; self.evidence = evidence
     }
 }
 
@@ -175,6 +217,12 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     public var clueId: String?
     /// Who gave this step (e.g. "SBPA team"); set for steps that come from outside. Drawn as a dashed node with a badge.
     public var team: String?
+    /// Time of the step's first and last log line (ISO 8601), for the timeline. Without them the app reads the times
+    /// of the step's log lines.
+    public var startedAt: String?
+    public var endedAt: String?
+    /// The logs of this request next to those of a good request of the same kind, to see where they part.
+    public var compare: IncidentLogCompare?
 
     public init(order: Int, title: String, time: String? = nil, status: IncidentStepStatus = .unknown,
                 result: String? = nil, detail: String? = nil, attachments: [IncidentAttachment] = [],
@@ -188,7 +236,8 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     public var isExternal: Bool { clueId != nil || team != nil }
 
     enum CodingKeys: String, CodingKey {
-        case order, title, label, time, status, result, detail, attachments, clueId = "clue_id", team
+        case order, title, label, time, status, result, detail, attachments, clueId = "clue_id", team,
+             startedAt = "started_at", endedAt = "ended_at", compare
     }
 
     public init(from decoder: Decoder) throws {
@@ -203,6 +252,36 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
         attachments = try c.decodeIfPresent([IncidentAttachment].self, forKey: .attachments) ?? []
         clueId = try c.decodeIfPresent(String.self, forKey: .clueId)
         team = try c.decodeIfPresent(String.self, forKey: .team)
+        startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
+        compare = try c.decodeIfPresent(IncidentLogCompare.self, forKey: .compare)
+    }
+}
+
+/// Log lines of the failed request and of a good request of the same kind, each in time order. The app lines them up
+/// (`LogDiff`) and marks the first place they part, usually the branch the failed request took.
+public struct IncidentLogCompare: Codable, Equatable, Sendable {
+    /// Which request each side is, e.g. "Good: 10:12, tenant B".
+    public var goodLabel: String?
+    public var badLabel: String?
+    public var good: [String] = []
+    public var bad: [String] = []
+    /// The thread's reading: where they part and what decided it, one line.
+    public var note: String?
+
+    enum CodingKeys: String, CodingKey { case goodLabel = "good_label", badLabel = "bad_label", good, bad, note }
+
+    public init(goodLabel: String? = nil, badLabel: String? = nil, good: [String] = [], bad: [String] = [], note: String? = nil) {
+        self.goodLabel = goodLabel; self.badLabel = badLabel; self.good = good; self.bad = bad; self.note = note
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        goodLabel = try c.decodeIfPresent(String.self, forKey: .goodLabel)
+        badLabel = try c.decodeIfPresent(String.self, forKey: .badLabel)
+        good = try c.decodeIfPresent([String].self, forKey: .good) ?? []
+        bad = try c.decodeIfPresent([String].self, forKey: .bad) ?? []
+        note = try c.decodeIfPresent(String.self, forKey: .note)
     }
 }
 

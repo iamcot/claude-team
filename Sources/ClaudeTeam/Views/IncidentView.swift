@@ -13,6 +13,8 @@ struct IncidentView: View {
     @State private var selectedStep: Int?
     @State private var showDetails = false
     @State private var editLabels = false
+    /// Steps on a time axis instead of the path diagram.
+    @State private var showTimeline = false
     /// Add Clue sheet; prefilled kind/source when opened from a "Missing" box.
     @State private var clueDraft: ClueDraft?
 
@@ -254,7 +256,8 @@ struct IncidentView: View {
                     }
                     .buttonStyle(.borderless)
                 }
-                HStack(spacing: 8) {
+                if !i.data.checks.isEmpty { ChecksList(checks: i.data.checks) }
+                FlowLayout(spacing: 8) {
                     Button {
                         app.askOrchestrator(IncidentPrompts.fixIt(i), display: "Fix \(i.shortName) and add a test")
                     } label: { Label("Fix It + Add Test", systemImage: "hammer") }
@@ -268,6 +271,19 @@ struct IncidentView: View {
                         .disabled(app.session == nil)
                         .help("The orchestrator writes the analysis in English and adds it as a Jira comment")
                     }
+                    Button {
+                        app.askOrchestrator(IncidentPrompts.challenge(i), display: "Challenge the root cause of \(i.shortName)")
+                    } label: { Label(i.data.checks.isEmpty ? "Challenge It" : "Challenge Again", systemImage: "questionmark.diamond") }
+                    .disabled(app.session == nil)
+                    .help("A thread tries to prove this root cause wrong before you post it")
+                }
+                let unsettled = i.data.checks.filter { $0.verdict != .holds }.count
+                if unsettled > 0 {
+                    Text(unsettled == 1 ? "1 check does not fit or is still open. The RCA will say so."
+                                        : "\(unsettled) checks do not fit or are still open. The RCA will say so.")
+                        .scaledFont(size: 11)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(14)
@@ -321,16 +337,45 @@ struct IncidentView: View {
         return { app.askOrchestrator(prompt, display: display) }
     }
 
+    /// "Compare with a Good Request": Claude lines this step's logs up with those of a request that worked.
+    private func compareAction(_ i: Incident, _ s: IncidentStep) -> (() -> Void)? {
+        guard app.session != nil, s.compare == nil, s.status == .failed || s.status == .warning else { return nil }
+        let prompt = IncidentPrompts.compareLogs(i, step: s)
+        let display = "Compare step \(s.order) of \(i.shortName) with a good request"
+        return { app.askOrchestrator(prompt, display: display) }
+    }
+
     private func steps(_ i: Incident, width: CGFloat) -> some View {
         let all = i.data.steps
         let shown = shownStep(all)
+        let bars = IncidentTimeline.bars(all)
+        let timeline = showTimeline && bars.count >= 2
         return VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("Path of the failed request")
-            PathMap(steps: all, selected: shown?.order, width: width) { selectedStep = $0 }
+            HStack(spacing: 8) {
+                SectionTitle("Path of the failed request")
+                Spacer(minLength: 4)
+                if bars.count >= 2 {
+                    Picker("", selection: $showTimeline) {
+                        Text("Path").tag(false)
+                        Text("Timeline").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .fixedSize()
+                    .help("Timeline: each step on one time axis, from its first to its last log line")
+                }
+            }
+            if timeline {
+                TimelineMap(steps: all, bars: bars, selected: shown?.order, width: width) { selectedStep = $0 }
+            } else {
+                PathMap(steps: all, selected: shown?.order, width: width) { selectedStep = $0 }
+            }
             if let s = shown {
                 StepDetail(app: app, step: s, clue: s.clueId.flatMap { cid in i.data.clues.first { $0.id == cid } },
                            removeFromPath: removeAction(i, s),
                            askRaw: rawAction(i, s),
+                           askCompare: compareAction(i, s),
                            previous: all.last(where: { $0.order < s.order })?.order,
                            next: all.first(where: { $0.order > s.order })?.order) { selectedStep = $0 }
                     .id(s.order)
@@ -745,6 +790,8 @@ private struct StepDetail: View {
     var removeFromPath: (() -> Void)?
     /// "Get Raw Log" on log evidence saved without the original documents.
     var askRaw: (() -> Void)? = nil
+    /// "Compare with a Good Request" on a failed step not compared yet.
+    var askCompare: (() -> Void)? = nil
     let previous: Int?
     let next: Int?
     let go: (Int) -> Void
@@ -790,6 +837,17 @@ private struct StepDetail: View {
                 HStack {
                     Text("The clue of this step was removed.").scaledFont(size: 11).foregroundStyle(.secondary)
                     Button("Remove from Path", action: r).buttonStyle(.link).scaledFont(size: 11)
+                }
+            }
+            if let c = step.compare {
+                LogCompareBox(compare: c)
+            } else if let ask = askCompare {
+                HStack(spacing: 6) {
+                    Text("Not compared with a good request yet.").scaledFont(size: 10).foregroundStyle(.secondary)
+                    Button("Compare with a Good Request", action: ask)
+                        .buttonStyle(.link)
+                        .scaledFont(size: 10)
+                        .help("Claude finds a request of the same kind that worked and shows where the two part")
                 }
             }
             ForEach(Array(step.attachments.enumerated()), id: \.offset) { _, a in
