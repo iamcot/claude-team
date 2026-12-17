@@ -73,6 +73,8 @@ struct CanvasView: View {
     @State private var showOrchestrator = false
     @State private var command = ""
     @State private var handTool = false
+    /// Session of the open thread, made outside `body` (creating one runs git and must not happen during a view update).
+    @State private var panelSession: (id: String, session: ChatSession)?
 
     private var threads: [ChatThread] { manager.threads.filter { $0.status != .done } }
 
@@ -136,7 +138,8 @@ struct CanvasView: View {
                         .glassPanel()
                     }
                     Spacer(minLength: 0)
-                    if let id = app.selectedThreadId, let t = manager.thread(id), let s = manager.session(for: id) {
+                    if let id = app.selectedThreadId, let t = manager.thread(id), let ps = panelSession, ps.id == id {
+                        let s = ps.session
                         VStack(spacing: 0) {
                             HStack {
                                 Spacer()
@@ -155,6 +158,10 @@ struct CanvasView: View {
             }
         }
         .clipped()
+        .task(id: app.selectedThreadId) {
+            await Task.yield()
+            if let id = app.selectedThreadId, let s = manager.session(for: id) { panelSession = (id, s) } else { panelSession = nil }
+        }
         .onAppear { model.load(projectId: project.id) }
         .onChange(of: project.id) { _, id in model.load(projectId: id) }
     }
