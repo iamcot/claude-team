@@ -281,3 +281,6 @@
 
 ## 2026-12-18 — Timeline với toggle không có giờ
 - Nút Path/Timeline trước chỉ hiện khi có ≥2 step có giờ nên biến mất khi toggle không có giờ. Giờ hiện khi có toggle (và ≥2 step); step không giờ nằm ở hàng "No time", trục giờ ẩn khi chưa có bar nào.
+
+## 2026-12-18 — ⌘P mở file nhanh
+- ⌘P (menu File ▸ Go to File…) mở hộp tìm file ở giữa phía trên, khi có project mở. Danh sách lấy từ `git ls-files -co --exclude-standard` (không có git thì duyệt thư mục, bỏ node_modules/build…). Khớp mờ theo thứ tự chữ, ưu tiên tên file. ↑↓ chọn, Return mở bằng `openFile` (Monaco nếu có), Esc đóng. Chỉ tìm trong thư mục project.

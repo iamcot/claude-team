@@ -43,6 +43,11 @@ struct RootView: View {
         .preferredColorScheme(glassCanvas ? (Glass.isLight(glassTone) ? .light : .dark) : nil)
         .sheet(item: $app.settingsProject) { p in ProjectSettingsView(app: app, project: p) }
         .overlay {
+            if app.showQuickOpen, let p = app.project {
+                QuickOpen(app: app, root: p.folder).id(p.id)
+            }
+        }
+        .overlay {
             if let v = app.imageViewer {
                 ImageViewer(app: app, state: v).ignoresSafeArea()
             }

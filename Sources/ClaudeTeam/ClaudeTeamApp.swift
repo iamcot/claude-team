@@ -37,6 +37,8 @@ struct ClaudeTeamApp: App {
             CommandGroup(after: .newItem) {
                 Button("Open Project Folder…") { app.chooseFolder() }
                     .keyboardShortcut("o", modifiers: [.command])
+                Button("Go to File…") { if app.project != nil { app.showQuickOpen.toggle() } }
+                    .keyboardShortcut("p", modifiers: [.command])
             }
             CommandGroup(after: .toolbar) {
                 Button("Bigger Text") { TextScale.bigger() }

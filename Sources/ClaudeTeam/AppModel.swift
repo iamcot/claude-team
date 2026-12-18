@@ -86,6 +86,8 @@ final class AppModel: ObservableObject {
     @Published var imageViewer: ImageViewerState?
     /// Bottom terminal panel (⌃`).
     @Published var showTerminal = false
+    /// ⌘P: the file search box (needs an open project).
+    @Published var showQuickOpen = false
     let terminals = TerminalStore()
     @Published var inspectorTab: InspectorTab = .threads
     /// Jira page (global, not per project): its tab stays in the right panel until closed.
