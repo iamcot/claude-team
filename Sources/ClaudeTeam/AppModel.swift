@@ -221,6 +221,7 @@ final class AppModel: ObservableObject {
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
             if method == "jira_read" { return await AppModel.jiraRead(params) }
             if method == "jira_write" { return await AppModel.jiraWrite(params) }
+            if method == "terminal" { return await AppModel.terminalTool(params, threadId: threadId, broker: brokerForTools) }
             if method == "browser" { return await AppModel.browserTool(params, threadId: threadId, broker: brokerForTools) }
             return await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
         })
@@ -1391,6 +1392,78 @@ final class AppModel: ObservableObject {
         }
         guard let store else { return .failure(AppSocketError("The ClaudeTeam app is not ready.")) }
         return await store.run(params)
+    }
+
+    /// `terminal`: runs commands in the app's terminal panel, so the user sees and can stop them. `run` asks first.
+    nonisolated static func terminalTool(_ params: JSONValue, threadId: String, broker: PermissionBroker) async -> Result<JSONValue, AppSocketError> {
+        let action = params["action"]?.stringValue ?? ""
+        if action == "run" {
+            let verdict = await broker.ask(threadId: threadId, toolName: "terminal_run", input: params)
+            guard verdict["behavior"]?.stringValue == "allow" else {
+                return .failure(AppSocketError(verdict["message"]?.stringValue ?? "The user did not allow this command."))
+            }
+        }
+        let wait = min(max(params["wait_ms"]?.intValue ?? 1500, 0), 15_000)
+        let started: Result<JSONValue, AppSocketError>? = await MainActor.run {
+            AppModel.current?.terminalStart(params, threadId: threadId)
+        }
+        guard let started else { return .failure(AppSocketError("The ClaudeTeam app is not ready.")) }
+        guard case .success(let v) = started, action == "run", let idx = v["tab"]?.intValue else { return started }
+        try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+        return await MainActor.run {
+            guard let app = AppModel.current else { return started }
+            return app.terminalRead(project: app.projectIdFor(thread: threadId), tab: idx, lines: params["lines"]?.intValue ?? 40, extra: ["tab": .number(Double(idx))])
+        }
+    }
+
+    fileprivate func projectIdFor(thread: String) -> String? { directory.projectId(of: thread) }
+
+    fileprivate func terminalRead(project pid: String?, tab: Int, lines: Int, extra: [String: JSONValue] = [:]) -> Result<JSONValue, AppSocketError> {
+        guard let pid else { return .failure(AppSocketError("This project is not open in the app.")) }
+        let list = terminals.tabs(projectId: pid)
+        guard list.indices.contains(tab) else { return .failure(AppSocketError("No terminal tab \(tab); use action list.")) }
+        let data = list[tab].view.getTerminal().getBufferAsData()
+        let text = String(decoding: data, as: UTF8.self)
+        var rows = text.components(separatedBy: "\n").map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+        while rows.last?.isEmpty == true { rows.removeLast() }
+        var out = extra
+        out["output"] = .string(rows.suffix(min(max(lines, 1), 300)).joined(separator: "\n"))
+        return .success(.object(out))
+    }
+
+    fileprivate func terminalStart(_ params: JSONValue, threadId: String) -> Result<JSONValue, AppSocketError> {
+        guard let pid = directory.projectId(of: threadId), let proj = projectList.first(where: { $0.id == pid }) else {
+            return .failure(AppSocketError("This project is not open in the app."))
+        }
+        let list = terminals.tabs(projectId: pid)
+        switch params["action"]?.stringValue ?? "" {
+        case "list":
+            return .success(.array(list.enumerated().map { i, t in ["tab": .number(Double(i)), "title": .string(t.title), "cwd": .string(t.cwd)] }))
+        case "read":
+            return terminalRead(project: pid, tab: params["tab"]?.intValue ?? max(list.count - 1, 0), lines: params["lines"]?.intValue ?? 60)
+        case "close":
+            guard let i = params["tab"]?.intValue, list.indices.contains(i) else { return .failure(AppSocketError("close needs a tab index.")) }
+            terminals.close(list[i].id)
+            return .success("closed")
+        case "run":
+            guard let cmd = params["command"]?.stringValue, !cmd.isEmpty else { return .failure(AppSocketError("run needs a command.")) }
+            var index = params["tab"]?.intValue
+            if let i = index, !list.indices.contains(i) { return .failure(AppSocketError("No terminal tab \(i); use action list.")) }
+            if index == nil {
+                let rt = runtime(for: threadId)
+                let cwd = params["cwd"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+                    ?? rt?.threads.threads.first(where: { $0.id == threadId })?.worktreePath ?? proj.folder
+                terminals.open(projectId: pid, cwd: cwd, title: params["title"]?.stringValue ?? (cwd as NSString).lastPathComponent)
+                if project?.id == pid { showTerminal = true }
+                index = terminals.tabs(projectId: pid).count - 1
+            }
+            let all = terminals.tabs(projectId: pid)
+            guard let i = index, all.indices.contains(i) else { return .failure(AppSocketError("Could not open a terminal.")) }
+            all[i].view.send(txt: cmd + "\n")
+            return .success(["tab": .number(Double(i))])
+        default:
+            return .failure(AppSocketError("unknown action."))
+        }
     }
 
     /// `jira_read` from any session: one read tool of the Jira MCP server, called with the Jira tab's sign-in.

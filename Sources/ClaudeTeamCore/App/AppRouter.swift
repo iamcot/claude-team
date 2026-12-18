@@ -27,7 +27,7 @@ public final class AppRouter: @unchecked Sendable {
         "incident_open", "request_review",
     ]
     /// Tool chỉ thread con được gọi.
-    public static let childOnly: Set<String> = ["report", "review_checks", "browser"]
+    public static let childOnly: Set<String> = ["report", "review_checks", "browser", "terminal"]
 
     public func handle(method: String, params: JSONValue, threadId: String) async -> Result<JSONValue, AppSocketError> {
         let isOrch = ThreadIdentity.isOrchestrator(threadId)
