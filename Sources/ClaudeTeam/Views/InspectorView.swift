@@ -278,6 +278,11 @@ struct ThreadChat: View {
     /// The checks menu (shield) is offered for work threads.
     private var canCheck: Bool { thread.mode == .code && !manager.isReviewer(thread.id) }
 
+    /// When this thread is the one that ran a check, the work thread that was checked.
+    private var reviewTargetId: String? {
+        manager.reviews.values.first { $0.reviewerId == thread.id }?.targetId
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -328,6 +333,23 @@ struct ThreadChat: View {
                         .menuStyle(.borderlessButton)
                         .fixedSize()
                         .help("Check this thread's changes with another model: review against the criteria, mutation test, or tests written from the ticket. Each one runs only when you choose it.")
+                }
+                if let targetId = reviewTargetId, let target = manager.thread(targetId) {
+                    Menu {
+                        ForEach(ReviewKind.allCases, id: \.self) { kind in
+                            Button(kind.actionLabel) {
+                                reviewNote = manager.requestCheck(kind, targetId)
+                                if reviewNote == nil { app.selectedThreadId = targetId }
+                            }
+                            .disabled(!manager.canCheck(kind, targetId))
+                        }
+                    } label: { Label("More checks", systemImage: "checkmark.shield") }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("Run another check on the same changes: review again, mutation test, or tests written from the ticket.")
+                    Button("Open Checks") { app.selectedThreadId = targetId }
+                        .controlSize(.small)
+                        .help("Open \(target.title) with the Checks board (findings, proof, steps)")
                 }
                 if thread.status == .done {
                     Button("Reopen") { manager.reopen(thread.id) }
