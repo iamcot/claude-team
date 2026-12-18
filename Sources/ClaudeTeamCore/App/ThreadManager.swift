@@ -542,7 +542,7 @@ public final class ThreadManager: ObservableObject {
             return .failure(AppSocketError("The project folder is on \(base) itself: check out the branch to review, or pass base."))
         }
         let t = ChatThread(projectId: project.id, title: "Branch \(current) vs \(base)", mode: .code, status: .done,
-                           lastSummary: "Code review of the branch", model: project.model, branch: current, baseBranch: base)
+                           branch: current, lastSummary: "Code review of the branch", model: project.model, baseBranch: base)
         do { try store.insert(t) } catch { return .failure(AppSocketError("Could not save the review target: \(error)")) }
         directory.register(threadId: t.id, projectId: project.id, mode: .code)
         threads.append(t)
@@ -552,7 +552,7 @@ public final class ThreadManager: ObservableObject {
             return .failure(AppSocketError(why))
         }
         return .success(["started": true, "thread_id": .string(t.id), "kind": "review", "branch": .string(current), "base": .string(base),
-                         "note": "The review thread runs in the background; its findings arrive as a [thread-report] of thread \(t.id)."])
+                         "note": .string("The review thread runs in the background; its findings arrive as a [thread-report] of thread \(t.id).")])
     }
 
     /// Starts (or restarts) the review of a work thread whose turn changed code. false = no review (setting off,
