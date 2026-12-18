@@ -79,6 +79,24 @@ public struct ProjectMemory: Sendable {
         }
     }
 
+    // MARK: - Review criteria
+
+    /// Criteria of one review lens, note `review/<lens>.md`. Written with the default list the first time, so the user
+    /// (and the orchestrator, with memory_write) can edit or grow it; an empty note falls back to the default.
+    public func reviewCriteria(_ lens: ReviewLens) -> String {
+        if let text = try? read(lens.notePath) {
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? lens.defaultCriteria : t
+        }
+        try? write(lens.notePath, content: "# Review criteria: \(lens.title)\n\n" + lens.defaultCriteria + "\n")
+        return lens.defaultCriteria
+    }
+
+    /// Writes the default note of every lens that has none yet.
+    public func seedReviewCriteria() {
+        for lens in ReviewLens.allCases { _ = reviewCriteria(lens) }
+    }
+
     // MARK: - Instructions and daily summaries
 
     public var instructions: String {

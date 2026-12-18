@@ -475,6 +475,11 @@ final class AppModel: ObservableObject {
         }
         m.defaultEngine = { ProjectPrefs.threadEngine(pid) }
         m.codexAvailable = { AppModel.codexPath() != nil }
+        // Cross-engine review of each work thread's code changes (Review.swift); criteria are notes the user can edit.
+        m.autoReview = { ProjectPrefs.autoReview(pid) }
+        m.reviewCriteria = { memory.reviewCriteria($0) }
+        m.userTextSample = { [weak s] in s?.items.last(where: { $0.kind == .user })?.text }
+        m.reviewStore = ReviewStore(projectId: pid)
         m.onReport = { [weak s] raw, attributes, body in
             s?.deliverReport(raw: raw, attributes: attributes, body: body)
         }
@@ -490,7 +495,9 @@ final class AppModel: ObservableObject {
         }
         let notifier = self.notifier
         m.onStatusChange = { [weak self, weak m] t in
-            notifier.threadChanged(t, projectName: p.name)
+            // Review threads are hidden helpers: their result reaches the user with the reviewed thread's report
+            // (they still notify when they wait for an approval).
+            if m?.isReviewer(t.id) != true || t.status == .needsYou { notifier.threadChanged(t, projectName: p.name) }
             if let m { self?.needsYouByProject[pid] = m.needsYouCount }
         }
         needsYouByProject[pid] = m.needsYouCount
@@ -1324,7 +1331,7 @@ final class AppModel: ObservableObject {
         guard let rt = runtime(for: threadId) else {
             return [
                 "spawn_thread", "list_threads", "read_thread", "message_thread", "close_thread", "report",
-                "memory_read", "memory_write",
+                "review_checks", "memory_read", "memory_write",
             ].contains(method) || IncidentManager.toolNames.contains(method)
                 ? .failure(AppSocketError("This project is not open in the app.")) : nil
         }

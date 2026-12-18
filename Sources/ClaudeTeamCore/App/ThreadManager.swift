@@ -30,6 +30,32 @@ public final class ThreadManager: ObservableObject {
     /// Codex CLI found on this Mac (spawn_thread(engine: codex) fails otherwise).
     public var codexAvailable: () -> Bool = { false }
 
+    // MARK: Review of work threads' code (another engine or model, hidden research thread)
+
+    /// Reviews by target thread id. Set `reviewStore` to load them; nil store = no automatic review.
+    @Published public private(set) var reviews: [String: ThreadReview] = [:]
+    public var reviewStore: ReviewStore? {
+        didSet {
+            var loaded = reviewStore?.loadAll() ?? [:]
+            // A review that was running when the app quit did not finish (its thread was interrupted too).
+            for k in Array(loaded.keys) where loaded[k]?.status == .running {
+                loaded[k]?.status = .failed
+                if let store = reviewStore, let changed = loaded[k] { try? store.save(changed) }
+            }
+            reviews = loaded
+        }
+    }
+    /// Project setting: review work threads' code changes automatically.
+    public var autoReview: () -> Bool = { true }
+    /// Criteria text of a lens (the project's note, seeded with the defaults).
+    public var reviewCriteria: (ReviewLens) -> String = { $0.defaultCriteria }
+    /// A sample of what the user wrote (to tell the review which language to write in).
+    public var userTextSample: () -> String? = { nil }
+    /// Review threads whose review turn is running → their target thread.
+    private var reviewInFlight: [String: String] = [:]
+    /// The target's report, held until its review finishes (sent together).
+    private var heldReports: [String: String] = [:]
+
     private let store: ThreadStore
     private let directory: ThreadDirectory
     private let makeConfig: (_ thread: ChatThread, _ model: String?) -> SessionConfig
@@ -116,6 +142,7 @@ public final class ThreadManager: ObservableObject {
         case "message_thread": return message(params)
         case "close_thread": return close(params)
         case "report": return report(from: caller, params)
+        case "review_checks": return reviewChecks(from: caller, params)
         default: return nil
         }
     }
@@ -388,13 +415,22 @@ public final class ThreadManager: ObservableObject {
         if t.status == .done { return }
         let ok = r.isSuccess
         let firstTurn = awaitingFirstTurn.remove(id) != nil
+        if let target = reviewInFlight.removeValue(forKey: id) {
+            finishReview(reviewerId: id, targetId: target, ok: ok, text: ok ? text : r.text)
+            return
+        }
         if ok, let reported = reportedThisTurn.removeValue(forKey: id) {
+            let byOrchestrator = orchestratorTurn.contains(id)
             orchestratorTurn.remove(id)
             // Already reported during this turn: do not send the closing message as a second report, but show it
             // as the summary (the notification and thread list show the last message, not the earlier report).
             let closing = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !closing.isEmpty { setSummary(id, Self.truncate(closing.replacingOccurrences(of: "\n", with: " "), 200)) }
-            if !["blocked", "needs_decision"].contains(reported) { setStatus(id, .reviewReady) }
+            if !["blocked", "needs_decision"].contains(reported) {
+                setStatus(id, .reviewReady)
+                // Already reported: the review result goes to the orchestrator on its own when it is done.
+                if byOrchestrator { _ = startReview(of: thread(id) ?? t, writerReport: nil) }
+            }
             armIdleStop(id)
             schedule()
             return
@@ -417,6 +453,12 @@ public final class ThreadManager: ObservableObject {
         let body = ok ? text : (r.text.isEmpty ? "Turn ended with an error: \(r.subtype)" : r.text)
         setSummary(id, Self.truncate(body.replacingOccurrences(of: "\n", with: " "), 200))
         setStatus(id, ok ? .reviewReady : .failed)
+        // Code changed: the report waits for the review and goes with it.
+        if ok, startReview(of: thread(id) ?? t, writerReport: body) {
+            armIdleStop(id)
+            schedule()
+            return
+        }
         sendReport(thread(id) ?? t, status: ok ? "review_ready" : "failed", body: body)
         armIdleStop(id)
         schedule()
@@ -435,6 +477,137 @@ public final class ThreadManager: ObservableObject {
         let trimmed = Self.truncate(body.trimmingCharacters(in: .whitespacesAndNewlines), Self.reportLimit)
         _ = try? store.appendEvent(threadId: t.id, kind: .report, payloadJSON: (["status": .string(status)] as JSONValue).compactString())
         onReport?(header + "\n" + trimmed, ["id": t.id, "title": t.title, "status": status], trimmed)
+    }
+
+    // MARK: - Review
+
+    /// The thread is the hidden review thread of another one.
+    public func isReviewer(_ id: String) -> Bool { reviews.values.contains { $0.reviewerId == id } }
+
+    /// Code files a work thread changed: the files it wrote with its edit tools; for a worktree thread without that
+    /// record (Codex history, app restarted), the worktree's uncommitted files.
+    func changedCodeFiles(_ t: ChatThread) -> [String] {
+        var files = sessions[t.id].map { ReviewPlan.touchedPaths($0.items) } ?? []
+        if files.isEmpty, let wt = t.worktreePath {
+            files = WorktreeOps.uncommitted(wt).compactMap { line -> String? in
+                // "XY path" or "XY old -> new".
+                guard line.count > 3 else { return nil }
+                let rest = String(line.dropFirst(3))
+                let path = rest.components(separatedBy: " -> ").last ?? rest
+                return (wt as NSString).appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")))
+            }
+        }
+        return files.filter { ReviewLens.isCode($0) && FileManager.default.fileExists(atPath: $0) }
+    }
+
+    /// Starts (or restarts) the review of a work thread whose turn changed code. false = no review (setting off,
+    /// not a work thread, no code changed): the caller reports as usual.
+    @discardableResult
+    func startReview(of target: ChatThread, writerReport: String?) -> Bool {
+        guard let store = reviewStore, autoReview(), target.mode == .code, !isReviewer(target.id) else { return false }
+        let files = changedCodeFiles(target)
+        let lenses = ReviewLens.pick(paths: files)
+        guard !lenses.isEmpty else { return false }
+        let cwd = target.worktreePath ?? project.folder
+        let base = target.worktreePath != nil ? target.baseBranch : nil
+        let language = ReviewPlan.languageHint(userTextSample())
+        let criteria = reviewCriteria
+
+        if var existing = reviews[target.id], let reviewer = thread(existing.reviewerId),
+           reviewer.status != .needsYou, reviewer.status != .running, reviewer.status != .queued,
+           reviewInFlight[existing.reviewerId] == nil, let s = session(for: existing.reviewerId) {
+            existing.round += 1
+            existing.status = .running
+            existing.lenses = lenses
+            existing.files = files
+            existing.updatedAt = Date()
+            saveReview(existing, store)
+            reviewInFlight[existing.reviewerId] = target.id
+            heldReports[target.id] = writerReport
+            setSummary(existing.reviewerId, "Reviewing round \(existing.round)…")
+            if reviewer.status == .done { setStatus(existing.reviewerId, .reviewReady) }
+            s.send(ReviewPrompts.again(targetTitle: target.title, writerReport: writerReport, cwd: cwd, base: base,
+                                       files: files, lenses: lenses, language: language, criteria: criteria))
+            return true
+        }
+        if let existing = reviews[target.id], reviewInFlight[existing.reviewerId] != nil {
+            // A review is still running: it reads the current files; keep the newest report for it.
+            if let writerReport { heldReports[target.id] = writerReport }
+            return writerReport != nil
+        }
+
+        let plan = ReviewPlan.reviewer(writerEngine: target.engine, writerModel: target.model,
+                                       codexAvailable: codexAvailable())
+        let id = UUID().uuidString.lowercased()
+        let reviewer = ChatThread(id: id, projectId: project.id, title: "Review: \(target.title)", mode: .research,
+                                  status: .queued, lastSummary: "Reviewing…", model: plan.model, engine: plan.engine)
+        do { try self.store.insert(reviewer) } catch { return false }
+        _ = try? self.store.appendEvent(threadId: id, kind: .spawn,
+                                        payloadJSON: (["mode": "research", "review_of": .string(target.id),
+                                                       "engine": .string(plan.engine.rawValue)] as JSONValue).compactString())
+        directory.register(threadId: id, projectId: project.id, mode: .research)
+        let review = ThreadReview(targetId: target.id, reviewerId: id, reviewerEngine: plan.engine,
+                                  reviewerModel: plan.model, lenses: lenses, files: files)
+        saveReview(review, store)
+        threads.append(reviewer)
+        reviewInFlight[id] = target.id
+        heldReports[target.id] = writerReport
+        pendingPrompts[id] = ReviewPrompts.task(targetTitle: target.title, writerEngine: target.engine,
+                                                writerReport: writerReport, cwd: cwd, base: base, files: files,
+                                                lenses: lenses, language: language, criteria: criteria)
+        schedule()
+        return true
+    }
+
+    private func saveReview(_ r: ThreadReview, _ store: ReviewStore) {
+        reviews[r.targetId] = r
+        try? store.save(r)
+    }
+
+    /// The review turn ended: store the result and send the target's report with the review.
+    private func finishReview(reviewerId: String, targetId: String, ok: Bool, text: String) {
+        orchestratorTurn.remove(reviewerId)
+        reportedThisTurn[reviewerId] = nil
+        if var r = reviews[targetId], let store = reviewStore {
+            r.status = ok ? .done : .failed
+            r.updatedAt = Date()
+            saveReview(r, store)
+        }
+        let review = reviews[targetId]
+        setSummary(reviewerId, review.map { $0.status == .done ? $0.badge : "Review did not finish." } ?? "")
+        setStatus(reviewerId, ok ? .reviewReady : .failed)
+        let held = heldReports.removeValue(forKey: targetId)
+        if let target = thread(targetId), let review {
+            let section = review.reportSection(reviewerText: ok ? nil : text)
+            sendReport(target, status: target.status == .failed ? "failed" : "review_ready",
+                       body: ThreadReview.combinedReport(writer: held, review: section, limit: Self.reportLimit))
+        }
+        armIdleStop(reviewerId)
+        schedule()
+    }
+
+    /// `review_checks` from the review thread: the whole list of findings.
+    public func reviewChecks(from caller: String, _ params: JSONValue) -> Result<JSONValue, AppSocketError> {
+        guard let store = reviewStore, var r = reviews.values.first(where: { $0.reviewerId == caller }) else {
+            return .failure(AppSocketError("Only the review thread the app started for a work thread can record review checks."))
+        }
+        let checks = ReviewCheck.parse(params["checks"])
+        guard !checks.isEmpty || params["checks"]?.arrayValue?.isEmpty == true else {
+            return .failure(AppSocketError("checks is required: an array of {lens, claim, verdict, evidence, file, line, proof}."))
+        }
+        r.checks = checks
+        r.updatedAt = Date()
+        saveReview(r, store)
+        setSummary(caller, r.badge)
+        return .success(["recorded": .number(Double(checks.count)), "badge": .string(r.badge)])
+    }
+
+    /// Button "Send Problems to Thread": the broken findings go to the target thread, which adds the proofs as
+    /// tests and fixes the code; its next turn is reviewed again.
+    @discardableResult
+    public func sendReviewToWriter(_ targetId: String) -> Bool {
+        guard let text = reviews[targetId]?.fixRequest() else { return false }
+        return sendFromApp(targetId, text)
     }
 
     private func setStatus(_ id: String, _ s: ThreadStatus) {

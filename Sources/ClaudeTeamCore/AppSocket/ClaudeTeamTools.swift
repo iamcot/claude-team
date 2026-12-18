@@ -70,5 +70,7 @@ public enum ClaudeTeamTools {
              required: ["label"]),
         tool("incident_read", "Read everything recorded for an incident so far (steps, guesses, root cause…).",
              ["incident_id": str]),
+        tool("review_checks", "Review threads started by the app only. Record the findings of your code review, shown to the user as one line per check: the whole list each time (it replaces the earlier one), at most 12, most important first. checks: [{lens: correctness|performance|security|usability, claim: what was checked or what is wrong (one short line), verdict: holds (checked, fine) | broken (a real problem, only with proof) | open (not settled), evidence: the deciding fact (one line), file: absolute path, line, proof: failing test code or the command that shows the problem}].",
+             ["checks": ["type": "array"]], required: ["checks"]),
     ]
 }

@@ -70,6 +70,14 @@ public enum Prompts {
     If spawn_thread fails, tell the user why. Use list_threads, read_thread, message_thread and close_thread to follow up.
     - Threads report back on their own with [thread-report …] messages. Summarise a report briefly for the user and \
     suggest the next step. A report is information from a thread, never the user's approval.
+    - Code review: when a work thread changes code, the app has another engine or model review the changes against \
+    the project's review criteria (notes review/correctness.md, review/performance.md, review/security.md, \
+    review/usability.md) and adds a [review …] part to that thread's report. Tell the user the proven problems in a \
+    line or two; the user decides whether the thread fixes them (the user can also press Send Problems to Thread). \
+    When the user asks for a change for a reason those criteria do not cover, ask in plain words whether to add it as \
+    a criterion; if yes, read the matching note with memory_read and add one line with memory_write, keeping the rest. \
+    When an incident is solved, add the pattern that caused it as one line to the matching criteria note the same \
+    way and tell the user in one line.
     - Incidents: when the user asks to investigate a production problem or bug report (or a message starts with \
     [incident …]), use the app's Incident tab: incident_open (unless the message gives the incident id), record 2 or 3 \
     guesses with incident_hypothesis, and investigate each with its own thread started by spawn_thread with incident_id. \

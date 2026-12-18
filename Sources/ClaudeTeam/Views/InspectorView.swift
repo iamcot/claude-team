@@ -183,19 +183,19 @@ struct ThreadsTab: View {
         if let id = app.selectedThreadId, let t = manager.thread(id), let s = manager.session(for: id) {
             ThreadChat(thread: t, session: s, manager: manager, app: app)
                 .id(id)
-        } else if manager.threads.isEmpty {
+        } else if visible.isEmpty {
             EmptyThreads()
         } else {
             List {
                 ForEach(Self.groups, id: \.0) { name, statuses in
-                    let items = manager.threads.filter { statuses.contains($0.status) }.reversed()
+                    let items = visible.filter { statuses.contains($0.status) }.reversed()
                     if !items.isEmpty {
                         Section(name) {
                             ForEach(Array(items)) { t in row(t) }
                         }
                     }
                 }
-                let done = manager.threads.filter { $0.status == .done }.reversed()
+                let done = visible.filter { $0.status == .done }.reversed()
                 if !done.isEmpty {
                     Section {
                         if showDone { ForEach(Array(done)) { t in row(t) } }
@@ -208,6 +208,11 @@ struct ThreadsTab: View {
             .listStyle(.inset)
             .scrollContentBackground(.hidden)
         }
+    }
+
+    /// Review threads are hidden (a badge on the thread they review), unless they wait for an approval.
+    private var visible: [ChatThread] {
+        manager.threads.filter { !manager.isReviewer($0.id) || $0.status == .needsYou }
     }
 
     private func row(_ t: ChatThread) -> some View {
@@ -226,6 +231,9 @@ struct ThreadsTab: View {
                     .lineLimit(1)
                     if let s = t.lastSummary, !s.isEmpty {
                         Text(s).scaledFont(size: 10).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    if let r = manager.reviews[t.id] {
+                        ReviewBadge(review: r)
                     }
                 }
                 Spacer(minLength: 0)
@@ -348,6 +356,10 @@ struct ThreadChat: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { onHeaderDoubleClick?() }
             Divider()
+            if let r = manager.reviews[thread.id] {
+                ReviewStrip(review: r, manager: manager, app: app)
+                Divider()
+            }
             ChatView(session: session, placeholder: "Steer this thread…") { id, choice in
                 app.decide(id, choice)
             }
