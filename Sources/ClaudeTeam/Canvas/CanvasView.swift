@@ -6,6 +6,7 @@ import ClaudeTeamCore
 enum CanvasKind: Hashable {
     case thread(String)
     case jira
+    case web
     case incident(String)
     /// A code editor (a file a thread pointed to from the Incident tab, or Open in Editor).
     case code(CodeTarget)
@@ -14,6 +15,7 @@ enum CanvasKind: Hashable {
         switch self {
         case .thread(let id): return "thread:\(id)"
         case .jira: return "jira"
+        case .web: return "web"
         case .incident(let id): return "incident:\(id)"
         case .code(let t): return "code:\(t.root)"
         }
@@ -178,6 +180,7 @@ struct CanvasView: View {
                 // Incidents are app-wide: their windows stay.
                 for id in app.openIncidents { model.open(.incident(id)) }
                 if app.jiraOpen { model.open(.jira) }
+                if app.webOpen { model.open(.web) }
             }
             .onChange(of: app.codeOpenRequest?.token) { _, _ in
                 if let t = app.codeOpenRequest?.target { model.open(.code(t)) }
@@ -187,6 +190,9 @@ struct CanvasView: View {
             }
             .onChange(of: app.jiraOpen, initial: true) { _, open in
                 if open { model.open(.jira) } else { model.close(CanvasKind.jira.key) }
+            }
+            .onChange(of: app.webOpen, initial: true) { _, open in
+                if open { model.open(.web) } else { model.close(CanvasKind.web.key) }
             }
             .onChange(of: app.openIncidents, initial: true) { _, ids in
                 for id in ids { model.open(.incident(id)) }
@@ -204,6 +210,7 @@ struct CanvasView: View {
         switch kind {
         case .thread(let id): return (manager.thread(id)?.title ?? "Thread", "bubble.left.and.bubble.right")
         case .jira: return ("Jira", "checklist")
+        case .web: return ("Web", "globe")
         case .incident(let id): return (app.incidentManager?.incident(id)?.shortName ?? "Incident", "stethoscope")
         case .code(let t): return (t.title == "Code" ? "Code" : "Code · \(t.title)", "chevron.left.forwardslash.chevron.right")
         }
@@ -213,6 +220,7 @@ struct CanvasView: View {
         switch w.kind {
         case .thread: model.close(w.id)
         case .jira: app.closeJira()
+        case .web: app.closeWeb()
         case .incident(let id): app.closeIncident(id)
         case .code(let t): app.closeCode(t)
         }
@@ -273,6 +281,7 @@ struct CanvasView: View {
                 switch w.kind {
                 case .thread(let id): ThreadWindowBody(app: app, manager: manager, id: id) { model.toggleMaximize(w.id) }.id(id)
                 case .jira: JiraPanel(store: app.jira)
+                case .web: WebPanel(store: app.web)
                 case .incident(let id):
                     if let m = app.incidentManager { IncidentView(app: app, manager: m, incidentId: id).id(id) }
                     else { Color.clear }
@@ -358,6 +367,7 @@ struct CanvasView: View {
                 app.columnVisibility = app.columnVisibility == .detailOnly ? .all : .detailOnly
             }
             railButton("checklist", "Open Jira") { app.openJira(.mine) }
+            railButton("globe", "Open the web browser (test your web app)") { app.openWeb() }
             railButton("circle.lefthalf.filled", "Change the glass color (graphite, slate, light)") {
                 tone = Glass.next(tone)
             }

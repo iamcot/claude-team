@@ -93,6 +93,11 @@ final class AppModel: ObservableObject {
     /// Jira page (global, not per project): its tab stays in the right panel until closed.
     let jira = JiraStore()
     @Published private(set) var jiraOpen = false
+    /// Built-in browser for testing web apps (glass canvas window). Tabs stay alive when the window is closed.
+    let web = WebBrowserStore()
+    @Published private(set) var webOpen = false
+    func openWeb() { webOpen = true }
+    func closeWeb() { webOpen = false }
     private var jiraThreadsSub: AnyCancellable?
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var openCode: [CodeTarget] = []

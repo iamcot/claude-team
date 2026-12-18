@@ -285,3 +285,5 @@
 ## 2026-12-18 — ⌘P mở file nhanh
 - ⌘P (menu File ▸ Go to File…) mở hộp tìm file ở giữa phía trên, khi có project mở. Danh sách lấy từ `git ls-files -co --exclude-standard` (không có git thì duyệt thư mục, bỏ node_modules/build…). Khớp mờ theo thứ tự chữ, ưu tiên tên file. ↑↓ chọn, Return mở bằng `openFile` (Monaco nếu có), Esc đóng. Chỉ tìm trong thư mục project.
 - ⌘P cũng liệt kê file bị git ignore (vd default-env.json), trừ node_modules/build/dist/target/vendor… và thư mục ẩn.
+
+- 2026-12-18: Trình duyệt tích hợp (Glass canvas, icon globe trên thanh top). Dùng WKWebView, `isInspectable = true` (chuột phải → Inspect Element) + nút mở Web Inspector; nhiều tab, nhớ URL các tab giữa các lần mở app, dùng chung cookie mặc định. Không làm tài khoản/sync/bookmark. Nút Inspector gọi selector private `_inspector` nên có thể hỏng ở bản macOS khác; khi đó dùng chuột phải.
