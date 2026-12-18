@@ -58,8 +58,10 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
         web.load(URLRequest(url: u))
     }
 
-    func reload() { web.reload() }
-    func stopOrReload() { loading ? web.stopLoading() : web.reload() }
+    func reload() { _ = web.reload() }
+    func stopOrReload() {
+        if loading { web.stopLoading() } else { _ = web.reload() }
+    }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
