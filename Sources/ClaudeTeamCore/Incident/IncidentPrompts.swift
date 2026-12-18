@@ -136,6 +136,14 @@ public enum IncidentPrompts {
         key evidence, fix or next steps, what is still unknown, including any check below that is still open or does not fit) and add it as a comment on Jira \(i.jiraKey ?? "the ticket") \
         with jira_write (jira_add_comment). I am asking for this Jira change. Show me the comment you posted.
 
+        Format for Jira (its Markdown conversion turns some lines into huge headings): plain Markdown only. Put each \
+        section label on its own line in bold (**Impact**, **Root cause (about 80% sure)**, **Key evidence**, **Fix / next \
+        steps**, **Still unknown**), then short paragraphs separated by a blank line, and bullets with "- ". No # \
+        headings, no lines of --- or ===, no tables, no code fences (use `inline code` for names and paths), no HTML, \
+        no line that starts with a number and a dot unless it is a real numbered list. Keep every paragraph under \
+        four lines. After posting, read the comment back with jira_read; if any paragraph shows as a heading or the \
+        layout is broken, fix it by editing that comment (the Jira write tool that updates a comment) and read it again.
+
         \(summary(i))
         """
     }
