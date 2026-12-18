@@ -36,6 +36,7 @@ Tag: **[Opus]** lõi khó (process, đồng thời, giao thức), **[Sonnet]** r
 | F4 | Mới | Sonnet | S | Chia đôi màn hình, prompt tiếng Anh giữa các phiên, thread `work` ngoài git: ghi lại lỗi người dùng gặp khi dùng thật vào backlog này (mục trống, thêm khi có). |
 | F5 | Mới | Opus | L | **Incident (tìm root cause từ ticket Jira)**: code đã push 2026-12-16, chờ người dùng build và test (Investigate từ Jira, tab Incident, nhóm Incidents ở sidebar, Continue/Start Fresh). Thiết kế ở `docs/DECISIONS.md`. |
 | F6 | Mới | Opus | L | **Phản biện chéo code của thread work**: code đã push 2026-12-18, chờ người dùng build và test (bấm nút khiên ở header thread work → thread phản biện ẩn trên engine khác, badge ở danh sách và header, nút Send Problems to Thread, tiêu chí ở note `review/*.md`). Thiết kế ở `docs/DECISIONS.md`. |
+| F7 | Mới | Opus | M | **Mutation test và test mù từ ticket**: code đã push 2026-12-18, chờ người dùng build và test (menu nút khiên ở header thread work → Mutation Test the Changes, Write Tests from the Ticket; chạy trên bản sao ở `.claude-team/checks/`). Thiết kế ở `docs/DECISIONS.md`. |
 
 Thứ tự đề xuất: B1 → B2 → F1 → F2 → (lỗi mới phát sinh) → F3.
 

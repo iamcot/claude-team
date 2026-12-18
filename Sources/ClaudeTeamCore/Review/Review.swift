@@ -189,9 +189,52 @@ public enum ReviewStatus: String, Codable, Sendable {
     case running, done, failed
 }
 
+/// What a check run does. `review`: another model reads the changes against the criteria (read-only).
+/// `mutation`: in a copy of the project, small bugs are put into the changed lines to see whether the tests notice.
+/// `ticket`: in a copy from before the change, another model writes tests from the requirement without seeing the
+/// code, then the changes are added and the tests run against them.
+public enum ReviewKind: String, Codable, CaseIterable, Sendable {
+    case review, mutation, ticket
+
+    public var title: String {
+        switch self {
+        case .review: return "Review"
+        case .mutation: return "Mutation test"
+        case .ticket: return "Ticket tests"
+        }
+    }
+
+    /// Menu item that starts it.
+    public var actionLabel: String {
+        switch self {
+        case .review: return "Review with Another Model"
+        case .mutation: return "Mutation Test the Changes"
+        case .ticket: return "Write Tests from the Ticket"
+        }
+    }
+
+    public var runningLabel: String {
+        switch self {
+        case .review: return "Reviewing…"
+        case .mutation: return "Mutation testing…"
+        case .ticket: return "Writing tests from the ticket…"
+        }
+    }
+
+    /// Words for holds and broken checks in the badge (review uses the per-lens marks instead).
+    var counts: (holds: String, broken: String) {
+        switch self {
+        case .review: return ("ok", "problem")
+        case .mutation: return ("killed", "survived")
+        case .ticket: return ("pass", "fail")
+        }
+    }
+}
+
 /// The review of one work thread (the target), done by a hidden research thread (the reviewer) on another engine
 /// or model. Kept as a JSON file per target (`ReviewStore`), not in the database.
 public struct ThreadReview: Codable, Equatable, Sendable {
+    public var kind: ReviewKind
     public var targetId: String
     public var reviewerId: String
     public var reviewerEngine: ThreadEngine
@@ -204,13 +247,39 @@ public struct ThreadReview: Codable, Equatable, Sendable {
     public var files: [String]
     public var updatedAt: Date
 
-    public init(targetId: String, reviewerId: String, reviewerEngine: ThreadEngine, reviewerModel: String? = nil,
-                lenses: [ReviewLens], status: ReviewStatus = .running, checks: [ReviewCheck] = [], round: Int = 1,
-                files: [String] = [], updatedAt: Date = Date()) {
+    public init(kind: ReviewKind = .review, targetId: String, reviewerId: String, reviewerEngine: ThreadEngine,
+                reviewerModel: String? = nil, lenses: [ReviewLens], status: ReviewStatus = .running,
+                checks: [ReviewCheck] = [], round: Int = 1, files: [String] = [], updatedAt: Date = Date()) {
+        self.kind = kind
         self.targetId = targetId; self.reviewerId = reviewerId; self.reviewerEngine = reviewerEngine
         self.reviewerModel = reviewerModel; self.lenses = lenses; self.status = status; self.checks = checks
         self.round = round; self.files = files; self.updatedAt = updatedAt
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, targetId, reviewerId, reviewerEngine, reviewerModel, lenses, status, checks, round, files, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(ReviewKind.self, forKey: .kind) ?? .review
+        targetId = try c.decode(String.self, forKey: .targetId)
+        reviewerId = try c.decode(String.self, forKey: .reviewerId)
+        reviewerEngine = try c.decode(ThreadEngine.self, forKey: .reviewerEngine)
+        reviewerModel = try c.decodeIfPresent(String.self, forKey: .reviewerModel)
+        lenses = try c.decode([ReviewLens].self, forKey: .lenses)
+        status = try c.decode(ReviewStatus.self, forKey: .status)
+        checks = try c.decodeIfPresent([ReviewCheck].self, forKey: .checks) ?? []
+        round = try c.decodeIfPresent(Int.self, forKey: .round) ?? 1
+        files = try c.decodeIfPresent([String].self, forKey: .files) ?? []
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+    }
+
+    /// One run of each kind per thread: the store key (the bare thread id for the review, for older files).
+    public static func key(_ kind: ReviewKind, _ targetId: String) -> String {
+        kind == .review ? targetId : targetId + "." + kind.rawValue
+    }
+    public var key: String { Self.key(kind, targetId) }
 
     public func checks(_ lens: ReviewLens) -> [ReviewCheck] { checks.filter { $0.lens == lens } }
 
@@ -231,15 +300,30 @@ public struct ThreadReview: Codable, Equatable, Sendable {
         return o > 0 ? "\(o)?" : "✓"
     }
 
-    /// One line for the thread list and header, e.g. "Correct ✓ · Perf 1✗ · Sec ✓ · UX 2?".
+    /// One line for the thread list and header, e.g. "Correct ✓ · Perf 1✗ · Sec ✓ · UX 2?" for a review,
+    /// "Mutation test: 9 killed · 3 survived" or "Ticket tests: 5 pass · 2 fail · 1 ?" for the others.
     public var badge: String {
-        lenses.map { "\($0.label) \(mark($0))" }.joined(separator: " · ")
+        guard kind != .review else { return lenses.map { "\($0.label) \(mark($0))" }.joined(separator: " · ") }
+        let h = checks.filter { $0.verdict == .holds }.count
+        let b = broken.count
+        let o = checks.filter { $0.verdict == .open }.count
+        var parts = ["\(h) \(kind.counts.holds)", "\(b) \(kind.counts.broken)"]
+        if o > 0 { parts.append("\(o) ?") }
+        return kind.title + ": " + (checks.isEmpty ? "nothing recorded" : parts.joined(separator: " · "))
+    }
+
+    private var reportName: String {
+        switch kind {
+        case .review: return "review"
+        case .mutation: return "mutation test"
+        case .ticket: return "ticket tests"
+        }
     }
 
     /// Review part of the report sent to the orchestrator.
     public func reportSection(reviewerText: String? = nil) -> String {
         var lines: [String] = []
-        let head = "[review by \(reviewerLabel), round \(round)] "
+        let head = "[\(reportName) by \(reviewerLabel)" + (kind == .review ? ", round \(round)" : "") + "] "
         switch status {
         case .running:
             lines.append(head + "still running.")
@@ -252,7 +336,11 @@ public struct ThreadReview: Codable, Equatable, Sendable {
                 let open = checks.filter { $0.verdict == .open }
                 lines.append(open.isEmpty ? "No problems found." : "No proven problems; \(open.count) open point(s).")
             } else {
-                lines.append("Problems (each with proof; the user decides whether the thread fixes them):")
+                switch kind {
+                case .review: lines.append("Problems (each with proof; the user decides whether the thread fixes them):")
+                case .mutation: lines.append("Mutants no test caught (the tests do not protect these lines; the user decides whether the thread adds tests):")
+                case .ticket: lines.append("Behaviour from the requirement that the code does not do (tests written without seeing the code; the user decides):")
+                }
                 for c in b.prefix(6) {
                     var l = "- [\(c.lens.label)] \(c.claim)"
                     if let f = c.file { l += " (\((f as NSString).lastPathComponent)\(c.line.map { ":\($0)" } ?? ""))" }
@@ -285,9 +373,23 @@ public struct ThreadReview: Codable, Equatable, Sendable {
     public func fixRequest() -> String? {
         let b = broken
         guard !b.isEmpty else { return nil }
-        var lines = ["A review by another model (\(reviewerLabel)) found these problems in your changes. For each one: "
-            + "first add the test or reproduction from its proof (it must fail before the fix), then fix the code so it "
-            + "passes. If you are sure a finding is wrong, do not change the code for it; say why in your report."]
+        var lines: [String]
+        switch kind {
+        case .review:
+            lines = ["A review by another model (\(reviewerLabel)) found these problems in your changes. For each one: "
+                + "first add the test or reproduction from its proof (it must fail before the fix), then fix the code so it "
+                + "passes. If you are sure a finding is wrong, do not change the code for it; say why in your report."]
+        case .mutation:
+            lines = ["A mutation test (\(reviewerLabel)) put these small bugs into your changed lines and no test failed, so "
+                + "the tests do not protect this behaviour. For each one: add a test (its proof suggests one) that fails "
+                + "with the mutant and passes on your code; check both. Do not change the code itself unless a test shows "
+                + "a real bug."]
+        case .ticket:
+            lines = ["Another model (\(reviewerLabel)) wrote tests from the requirement without seeing your code, and "
+                + "these fail on your code. For each one: if the requirement really asks for this, add the test from its "
+                + "proof to the project and fix the code so it passes. If you think the requirement says otherwise, do "
+                + "not change the code for it; say why in your report."]
+        }
         for (i, c) in b.enumerated() {
             var l = "\(i + 1). [\(c.lens.title)] \(c.claim)"
             if let f = c.file { l += "\n   Where: \(f)\(c.line.map { ":\($0)" } ?? "")" }
@@ -331,6 +433,22 @@ public enum ReviewPlan {
         return out
     }
 
+    /// Jira keys like SDF-1234 in a text, in order, without duplicates (at most 3).
+    public static func jiraKeys(_ text: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: "\\b[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}\\b") else { return [] }
+        let ns = text as NSString
+        var out: [String] = []
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let k = ns.substring(with: m.range)
+            let prefix = String(k.prefix(while: { $0 != "-" }))
+            // Standards and versions that look like keys (UTF-8, ISO-8601, SHA-256…).
+            guard !["UTF", "ISO", "SHA", "AES", "RFC", "HTTP", "TLS", "SSL", "MD", "CVE", "ES", "IPV", "X"].contains(prefix) else { continue }
+            if !out.contains(k) { out.append(k) }
+            if out.count == 3 { break }
+        }
+        return out
+    }
+
     /// Language the user writes in, from a sample of their text (only what the app can tell for sure).
     public static func languageHint(_ sample: String?) -> String? {
         guard let s = sample?.lowercased(), !s.isEmpty else { return nil }
@@ -360,16 +478,16 @@ public struct ReviewStore: Sendable {
         return d
     }()
 
-    private func url(_ targetId: String) -> URL {
-        // Thread ids are UUIDs; keep only safe characters anyway.
-        let safe = targetId.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+    private func url(_ key: String) -> URL {
+        // Thread ids are UUIDs (plus ".kind"); keep only safe characters anyway.
+        let safe = key.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." }
         return dir.appendingPathComponent(safe + ".json")
     }
 
     public func save(_ r: ThreadReview) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        try Self.encoder.encode(r).write(to: url(r.targetId), options: .atomic)
+        try Self.encoder.encode(r).write(to: url(r.key), options: .atomic)
     }
 
     public func loadAll() -> [String: ThreadReview] {
@@ -377,12 +495,12 @@ public struct ReviewStore: Sendable {
         var out: [String: ThreadReview] = [:]
         for f in files where f.pathExtension == "json" {
             guard let data = try? Data(contentsOf: f), let r = try? Self.decoder.decode(ThreadReview.self, from: data) else { continue }
-            out[r.targetId] = r
+            out[r.key] = r
         }
         return out
     }
 
-    public func delete(targetId: String) {
-        try? FileManager.default.removeItem(at: url(targetId))
+    public func delete(key: String) {
+        try? FileManager.default.removeItem(at: url(key))
     }
 }

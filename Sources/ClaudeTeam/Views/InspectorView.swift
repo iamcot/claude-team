@@ -232,7 +232,7 @@ struct ThreadsTab: View {
                     if let s = t.lastSummary, !s.isEmpty {
                         Text(s).scaledFont(size: 10).foregroundStyle(.secondary).lineLimit(2)
                     }
-                    if let r = manager.reviews[t.id] {
+                    ForEach(manager.checks(for: t.id), id: \.kind) { r in
                         ReviewBadge(review: r)
                     }
                 }
@@ -270,14 +270,11 @@ struct ThreadChat: View {
     var showBack = true
     /// Double-click on the header (the canvas uses it to fill the screen and back).
     var onHeaderDoubleClick: (() -> Void)?
-    /// Why Review Changes did not start (shown in an alert).
+    /// Why a check did not start (shown in an alert).
     @State private var reviewNote: String?
 
-    /// Review Changes is offered for an idle work thread with no review running.
-    private var canReview: Bool {
-        thread.mode == .code && !manager.isReviewer(thread.id) && thread.status != .running && thread.status != .queued
-            && manager.reviews[thread.id]?.status != .running
-    }
+    /// The checks menu (shield) is offered for work threads.
+    private var canCheck: Bool { thread.mode == .code && !manager.isReviewer(thread.id) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -316,12 +313,16 @@ struct ThreadChat: View {
                         .controlSize(.small)
                         .help("Resume the thread and ask it to finish the task")
                 }
-                if canReview {
-                    Button { reviewNote = manager.requestReview(thread.id) } label: { Image(systemName: "checkmark.shield") }
-                        .buttonStyle(.plain)
-                        .help(manager.reviews[thread.id] == nil
-                              ? "Review with another model: it checks this thread’s code against the review criteria"
-                              : "Review again with another model: it checks the current code")
+                if canCheck {
+                    Menu {
+                        ForEach(ReviewKind.allCases, id: \.self) { kind in
+                            Button(kind.actionLabel) { reviewNote = manager.requestCheck(kind, thread.id) }
+                                .disabled(!manager.canCheck(kind, thread.id))
+                        }
+                    } label: { Image(systemName: "checkmark.shield") }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("Check this thread's changes with another model: review against the criteria, mutation test, or tests written from the ticket. Each one runs only when you choose it.")
                 }
                 if thread.status == .done {
                     Button("Reopen") { manager.reopen(thread.id) }
@@ -332,11 +333,6 @@ struct ThreadChat: View {
                         .help("Mark done")
                 }
                 Menu {
-                    if canReview {
-                        Button(manager.reviews[thread.id] == nil ? "Review with Another Model" : "Review Again with Another Model") {
-                            reviewNote = manager.requestReview(thread.id)
-                        }
-                    }
                     Button(thread.worktreePath != nil ? "Review Changes in Editor" : "Open Code Editor") {
                         app.openThreadCode(thread)
                     }
@@ -376,7 +372,7 @@ struct ThreadChat: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { onHeaderDoubleClick?() }
             Divider()
-            if let r = manager.reviews[thread.id] {
+            ForEach(manager.checks(for: thread.id), id: \.kind) { r in
                 ReviewStrip(review: r, manager: manager, app: app)
                 Divider()
             }
@@ -384,7 +380,7 @@ struct ThreadChat: View {
                 app.decide(id, choice)
             }
         }
-        .alert("Review not started", isPresented: Binding(get: { reviewNote != nil }, set: { if !$0 { reviewNote = nil } })) {
+        .alert("Check not started", isPresented: Binding(get: { reviewNote != nil }, set: { if !$0 { reviewNote = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(reviewNote ?? "")

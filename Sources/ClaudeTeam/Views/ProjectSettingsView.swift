@@ -114,7 +114,7 @@ struct ProjectSettingsView: View {
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                     Toggle("Review code changes automatically", isOn: $autoReview)
-                    Text("Off: press the shield button (Review with Another Model) in a work thread’s header to have another engine (Codex for Claude, Claude for Codex) check its changes against the criteria notes review/*.md. On: every work thread that changed code is reviewed when its turn ends, which uses a whole extra turn each time.")
+                    Text("Off: use the shield menu in a work thread’s header: Review with Another Model (another engine checks the changes against the criteria notes review/*.md), Mutation Test the Changes, or Write Tests from the Ticket. On: every work thread that changed code is reviewed when its turn ends, which uses a whole extra turn each time.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }

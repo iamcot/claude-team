@@ -52,8 +52,10 @@ public final class ThreadManager: ObservableObject {
     public var reviewCriteria: (ReviewLens) -> String = { $0.defaultCriteria }
     /// A sample of what the user wrote (to tell the review which language to write in).
     public var userTextSample: () -> String? = { nil }
-    /// Review threads whose review turn is running → their target thread.
+    /// Check threads whose turn is running → the key of their run (`ThreadReview.key`).
     private var reviewInFlight: [String: String] = [:]
+    /// Tests from the ticket: the target's changes, added to the copy when the tests are written (phase 2).
+    private var ticketChanges: [String: (changes: ChangeSet, projectRoot: String, language: String?)] = [:]
     /// The target's report, held until its review finishes (sent together).
     private var heldReports: [String: String] = [:]
 
@@ -416,8 +418,14 @@ public final class ThreadManager: ObservableObject {
         if t.status == .done { return }
         let ok = r.isSuccess
         let firstTurn = awaitingFirstTurn.remove(id) != nil
-        if let target = reviewInFlight.removeValue(forKey: id) {
-            finishReview(reviewerId: id, targetId: target, ok: ok, text: ok ? text : r.text)
+        if let key = reviewInFlight[id] {
+            if ok, let pending = ticketChanges.removeValue(forKey: id) {
+                runTicketTests(checkerId: id, pending)
+                return
+            }
+            reviewInFlight.removeValue(forKey: id)
+            ticketChanges.removeValue(forKey: id)
+            finishReview(reviewerId: id, key: key, ok: ok, text: ok ? text : r.text)
             return
         }
         if ok, let reported = reportedThisTurn.removeValue(forKey: id) {
@@ -514,7 +522,8 @@ public final class ThreadManager: ObservableObject {
         let language = ReviewPlan.languageHint(userTextSample())
         let criteria = reviewCriteria
 
-        if var existing = reviews[target.id], let reviewer = thread(existing.reviewerId),
+        let key = ThreadReview.key(.review, target.id)
+        if var existing = reviews[key], let reviewer = thread(existing.reviewerId),
            reviewer.status != .needsYou, reviewer.status != .running, reviewer.status != .queued,
            reviewInFlight[existing.reviewerId] == nil, let s = session(for: existing.reviewerId) {
             existing.round += 1
@@ -523,7 +532,7 @@ public final class ThreadManager: ObservableObject {
             existing.files = files
             existing.updatedAt = Date()
             saveReview(existing, store)
-            reviewInFlight[existing.reviewerId] = target.id
+            reviewInFlight[existing.reviewerId] = key
             heldReports[target.id] = writerReport
             setSummary(existing.reviewerId, "Reviewing round \(existing.round)…")
             if reviewer.status == .done { setStatus(existing.reviewerId, .reviewReady) }
@@ -531,7 +540,7 @@ public final class ThreadManager: ObservableObject {
                                        files: files, lenses: lenses, language: language, criteria: criteria))
             return true
         }
-        if let existing = reviews[target.id], reviewInFlight[existing.reviewerId] != nil {
+        if let existing = reviews[key], reviewInFlight[existing.reviewerId] != nil {
             // A review is still running: it reads the current files; keep the newest report for it.
             if let writerReport { heldReports[target.id] = writerReport }
             return writerReport != nil
@@ -551,7 +560,7 @@ public final class ThreadManager: ObservableObject {
                                   reviewerModel: plan.model, lenses: lenses, files: files)
         saveReview(review, store)
         threads.append(reviewer)
-        reviewInFlight[id] = target.id
+        reviewInFlight[id] = key
         heldReports[target.id] = writerReport
         pendingPrompts[id] = ReviewPrompts.task(targetTitle: target.title, writerEngine: target.engine,
                                                 writerReport: writerReport, cwd: cwd, base: base, files: files,
@@ -561,24 +570,24 @@ public final class ThreadManager: ObservableObject {
     }
 
     private func saveReview(_ r: ThreadReview, _ store: ReviewStore) {
-        reviews[r.targetId] = r
+        reviews[r.key] = r
         try? store.save(r)
     }
 
-    /// The review turn ended: store the result and send the target's report with the review.
-    private func finishReview(reviewerId: String, targetId: String, ok: Bool, text: String) {
+    /// The check turn ended: store the result and send the target's report with it.
+    private func finishReview(reviewerId: String, key: String, ok: Bool, text: String) {
         orchestratorTurn.remove(reviewerId)
         reportedThisTurn[reviewerId] = nil
-        if var r = reviews[targetId], let store = reviewStore {
+        if var r = reviews[key], let store = reviewStore {
             r.status = ok ? .done : .failed
             r.updatedAt = Date()
             saveReview(r, store)
         }
-        let review = reviews[targetId]
-        setSummary(reviewerId, review.map { $0.status == .done ? $0.badge : "Review did not finish." } ?? "")
+        let review = reviews[key]
+        setSummary(reviewerId, review.map { $0.status == .done ? $0.badge : "\($0.kind.title) did not finish." } ?? "")
         setStatus(reviewerId, ok ? .reviewReady : .failed)
-        let held = heldReports.removeValue(forKey: targetId)
-        if let target = thread(targetId), let review {
+        let held = review?.kind == .review ? review.flatMap { heldReports.removeValue(forKey: $0.targetId) } : nil
+        if let review, let target = thread(review.targetId) {
             let section = review.reportSection(reviewerText: ok ? nil : text)
             sendReport(target, status: target.status == .failed ? "failed" : "review_ready",
                        body: ThreadReview.combinedReport(writer: held, review: section, limit: Self.reportLimit))
@@ -587,14 +596,119 @@ public final class ThreadManager: ObservableObject {
         schedule()
     }
 
-    /// Button Review with Another Model: review the code this work thread changed. nil = started; else why not (shown to the user).
-    public func requestReview(_ id: String) -> String? {
-        guard reviewStore != nil, let t = thread(id) else { return "This thread cannot be reviewed." }
-        guard t.mode == .code, !isReviewer(id) else { return "Only work threads that change code can be reviewed." }
-        guard t.status != .running, t.status != .queued else { return "The thread is still working. Review it when its turn ends." }
-        if let r = reviews[id], reviewInFlight[r.reviewerId] != nil { return "A review of this thread is already running." }
-        if changedCodeFiles(t).isEmpty { return "No changed code files found for this thread." }
-        return startReview(of: t, writerReport: nil, manual: true) ? nil : "The review could not start. Try again when the thread is idle."
+    /// Every check run of a thread (review, mutation test, tests from the ticket), in that order.
+    public func checks(for targetId: String) -> [ThreadReview] {
+        ReviewKind.allCases.compactMap { reviews[ThreadReview.key($0, targetId)] }
+    }
+
+    /// The thread can start a check of this kind now (work thread, idle, no run of that kind going).
+    public func canCheck(_ kind: ReviewKind, _ id: String) -> Bool {
+        guard reviewStore != nil, let t = thread(id), t.mode == .code, !isReviewer(id),
+              t.status != .running, t.status != .queued else { return false }
+        return reviews[ThreadReview.key(kind, id)]?.status != .running
+    }
+
+    /// Header buttons: start a check of a work thread's changes. nil = started; else why not (shown to the user).
+    public func requestCheck(_ kind: ReviewKind, _ id: String) -> String? {
+        guard reviewStore != nil, let t = thread(id) else { return "This thread cannot be checked." }
+        guard t.mode == .code, !isReviewer(id) else { return "Only work threads that change code can be checked." }
+        guard t.status != .running, t.status != .queued else { return "The thread is still working. Try again when its turn ends." }
+        if let r = reviews[ThreadReview.key(kind, id)], reviewInFlight[r.reviewerId] != nil {
+            return "A \(kind.title.lowercased()) of this thread is already running."
+        }
+        switch kind {
+        case .review:
+            if changedCodeFiles(t).isEmpty { return "No changed code files found for this thread." }
+            return startReview(of: t, writerReport: nil, manual: true) ? nil : "The review could not start. Try again when the thread is idle."
+        case .mutation, .ticket:
+            return startCopyCheck(kind, of: t)
+        }
+    }
+
+    /// Mutation test or tests from the ticket: a hidden work thread in a copy of the project.
+    private func startCopyCheck(_ kind: ReviewKind, of target: ChatThread) -> String? {
+        guard let store = reviewStore else { return "This thread cannot be checked." }
+        let folder = target.worktreePath ?? project.folder
+        // Copies go under the main checkout (a worktree thread's commits are in the same repository).
+        guard let repo = Git.topLevel(project.folder) ?? Git.topLevel(folder) else {
+            return "The project folder is not a git repository, so the app cannot make a copy to test in."
+        }
+        guard let changes = Snapshot.changes(in: folder, baseBranch: target.worktreePath != nil ? target.baseBranch : nil) else {
+            return "git could not read this thread's changes."
+        }
+        guard !changes.isEmpty else { return "This thread has no changes to test." }
+        let files = changedCodeFiles(target)
+        if kind == .mutation && files.isEmpty { return "No changed code files found for this thread." }
+
+        // One run of each kind per thread: the earlier one's copy and thread go.
+        let key = ThreadReview.key(kind, target.id)
+        if let old = reviews[key], let oldThread = thread(old.reviewerId) {
+            if let p = oldThread.worktreePath { Snapshot.remove(repo: repo, path: p); worktreeRemoved(oldThread.id) }
+            if oldThread.status != .done { markDone(oldThread.id) }
+        }
+
+        let id = UUID().uuidString.lowercased()
+        let name = kind.rawValue + "-" + Git.slug(target.title, maxLength: 24) + "-" + String(id.prefix(6))
+        let copy: String
+        switch Snapshot.make(repo: repo, name: name, base: changes.base) {
+        case .success(let p): copy = p
+        case .failure(let e): return e.description
+        }
+        let language = ReviewPlan.languageHint(userTextSample())
+        let projectRoot = Git.topLevel(folder) ?? folder
+        let prompt: String
+        switch kind {
+        case .mutation:
+            let problems = Snapshot.apply(changes, to: copy)
+            if problems.contains(where: { $0.hasPrefix("git apply") }) {
+                Snapshot.remove(repo: repo, path: copy)
+                return "The thread's changes did not apply to a clean copy: " + (problems.first ?? "")
+            }
+            prompt = ReviewPrompts.mutation(targetTitle: target.title, cwd: copy, projectRoot: projectRoot, files: files,
+                                            language: language)
+        default:
+            let requirement = sessions[target.id]?.items.first(where: { $0.kind == .user })?.text
+            let keys = ReviewPlan.jiraKeys(target.title + "\n" + (requirement ?? ""))
+            prompt = ReviewPrompts.ticketTests(targetTitle: target.title, requirement: requirement, jiraKeys: keys,
+                                               cwd: copy, language: language)
+            ticketChanges[id] = (changes, projectRoot, language)
+        }
+
+        let plan = ReviewPlan.reviewer(writerEngine: target.engine, writerModel: target.model,
+                                       codexAvailable: codexAvailable())
+        let checker = ChatThread(id: id, projectId: project.id, title: "\(kind.title): \(target.title)", mode: .code,
+                                 status: .queued, worktreePath: copy, lastSummary: kind.runningLabel,
+                                 model: plan.model, engine: plan.engine)
+        do { try self.store.insert(checker) } catch {
+            ticketChanges.removeValue(forKey: id)
+            Snapshot.remove(repo: repo, path: copy)
+            return "Could not save the check thread: \(error)"
+        }
+        _ = try? self.store.appendEvent(threadId: id, kind: .spawn,
+                                        payloadJSON: (["mode": "work", "\(kind.rawValue)_of": .string(target.id),
+                                                       "engine": .string(plan.engine.rawValue)] as JSONValue).compactString())
+        directory.register(threadId: id, projectId: project.id, mode: .code)
+        saveReview(ThreadReview(kind: kind, targetId: target.id, reviewerId: id, reviewerEngine: plan.engine,
+                                reviewerModel: plan.model, lenses: [.correctness], files: files), store)
+        threads.append(checker)
+        reviewInFlight[id] = key
+        pendingPrompts[id] = prompt
+        schedule()
+        return nil
+    }
+
+    /// Tests from the ticket, phase 2: commit the tests, add the target's changes, ask the checker to run them.
+    private func runTicketTests(checkerId: String, _ pending: (changes: ChangeSet, projectRoot: String, language: String?)) {
+        guard let copy = thread(checkerId)?.worktreePath, let s = session(for: checkerId) else {
+            if let key = reviewInFlight.removeValue(forKey: checkerId) {
+                finishReview(reviewerId: checkerId, key: key, ok: false, text: "The copy of the project is gone.")
+            }
+            return
+        }
+        Snapshot.commitAll(copy, message: "Tests written from the ticket")
+        let problems = Snapshot.apply(pending.changes, to: copy)
+        setSummary(checkerId, "Running the tests on the thread's code…")
+        s.send(ReviewPrompts.ticketRun(projectRoot: pending.projectRoot, problems: problems, language: pending.language))
     }
 
     /// `review_checks` from the review thread: the whole list of findings.
@@ -616,8 +730,8 @@ public final class ThreadManager: ObservableObject {
     /// Button "Send Problems to Thread": the broken findings go to the target thread, which adds the proofs as
     /// tests and fixes the code; its next turn is reviewed again.
     @discardableResult
-    public func sendReviewToWriter(_ targetId: String) -> Bool {
-        guard let text = reviews[targetId]?.fixRequest() else { return false }
+    public func sendReviewToWriter(_ kind: ReviewKind = .review, _ targetId: String) -> Bool {
+        guard let text = reviews[ThreadReview.key(kind, targetId)]?.fixRequest() else { return false }
         return sendFromApp(targetId, text)
     }
 

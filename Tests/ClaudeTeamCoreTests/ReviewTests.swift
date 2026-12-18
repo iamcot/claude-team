@@ -86,7 +86,7 @@ final class ReviewTests: XCTestCase {
         r.updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
         try store.save(r)
         XCTAssertEqual(store.loadAll()["t1"], r)
-        store.delete(targetId: "t1")
+        store.delete(key: "t1")
         XCTAssertTrue(store.loadAll().isEmpty)
     }
 
@@ -137,5 +137,93 @@ final class ReviewTests: XCTestCase {
         XCTAssertTrue(memory.list().contains("review/security.md"))
         try memory.write("review/security.md", content: "- Our rule: never log tokens")
         XCTAssertEqual(memory.reviewCriteria(.security), "- Our rule: never log tokens")
+    }
+
+    func testKindsKeysAndBadges() throws {
+        XCTAssertEqual(ThreadReview.key(.review, "t1"), "t1")
+        XCTAssertEqual(ThreadReview.key(.mutation, "t1"), "t1.mutation")
+        let m = ThreadReview(kind: .mutation, targetId: "t1", reviewerId: "r2", reviewerEngine: .claude,
+                             reviewerModel: "opus", lenses: [.correctness], status: .done, checks: [
+                                ReviewCheck(lens: .correctness, claim: "a", verdict: .holds),
+                                ReviewCheck(lens: .correctness, claim: "b", verdict: .broken),
+                                ReviewCheck(lens: .correctness, claim: "c", verdict: .broken),
+                             ])
+        XCTAssertEqual(m.badge, "Mutation test: 1 killed · 2 survived")
+        XCTAssertTrue(m.reportSection().hasPrefix("[mutation test by claude opus] "))
+        XCTAssertTrue(m.fixRequest()?.contains("no test failed") == true)
+        let t = ThreadReview(kind: .ticket, targetId: "t1", reviewerId: "r3", reviewerEngine: .codex,
+                             lenses: [.correctness], status: .done, checks: [ReviewCheck(lens: .correctness, claim: "x", verdict: .open)])
+        XCTAssertEqual(t.badge, "Ticket tests: 0 pass · 0 fail · 1 ?")
+
+        // Several kinds for one thread live side by side in the store; files from before kinds read as reviews.
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("rk-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = ReviewStore(projectId: "p1", home: home)
+        try store.save(m)
+        try store.save(review([]))
+        XCTAssertEqual(Set(store.loadAll().keys), ["t1", "t1.mutation"])
+        let old = #"{"targetId":"t9","reviewerId":"r9","reviewerEngine":"codex","lenses":["security"],"status":"done","updatedAt":1700000000}"#
+        try Data(old.utf8).write(to: store.dir.appendingPathComponent("t9.json"))
+        XCTAssertEqual(store.loadAll()["t9"]?.kind, .review)
+    }
+
+    func testJiraKeys() {
+        XCTAssertEqual(ReviewPlan.jiraKeys("Fix SDF-1234 and SDF-1234, see SCT-77 (UTF-8, ISO-8601)"), ["SDF-1234", "SCT-77"])
+        XCTAssertEqual(ReviewPlan.jiraKeys("no ticket here"), [])
+    }
+
+    private func git(_ args: [String], _ cwd: String) {
+        let r = Git.run(["-c", "user.name=t", "-c", "user.email=t@t"] + args, cwd: cwd)
+        XCTAssertTrue(r.ok, "git \(args.joined(separator: " ")): \(r.err)")
+    }
+
+    func testSnapshotRebuildsTheChangesInACopy() throws {
+        let fm = FileManager.default
+        let repo = fm.temporaryDirectory.appendingPathComponent("snap-\(UUID().uuidString)").path
+        defer { try? fm.removeItem(atPath: repo) }
+        try fm.createDirectory(atPath: repo + "/src", withIntermediateDirectories: true)
+        try "let a = 1\n".write(toFile: repo + "/src/a.swift", atomically: true, encoding: .utf8)
+        git(["init", "-q"], repo)
+        git(["add", "-A"], repo)
+        git(["commit", "-q", "-m", "base"], repo)
+        // The thread's changes: an edit, a new file, and a dependency folder git ignores.
+        try "let a = 2\n".write(toFile: repo + "/src/a.swift", atomically: true, encoding: .utf8)
+        try "let b = 1\n".write(toFile: repo + "/src/b.swift", atomically: true, encoding: .utf8)
+        try "node_modules/\n".write(toFile: repo + "/.gitignore", atomically: true, encoding: .utf8)
+        try fm.createDirectory(atPath: repo + "/node_modules/lib", withIntermediateDirectories: true)
+
+        let changes = try XCTUnwrap(Snapshot.changes(in: repo, baseBranch: nil))
+        XCTAssertFalse(changes.isEmpty)
+        XCTAssertEqual(Set(changes.untracked.keys), ["src/b.swift", ".gitignore"])
+
+        guard case .success(let copy) = Snapshot.make(repo: repo, name: "t", base: changes.base) else { return XCTFail("no copy") }
+        XCTAssertEqual(try String(contentsOfFile: copy + "/src/a.swift", encoding: .utf8), "let a = 1\n", "the copy starts at the base")
+        XCTAssertTrue(fm.fileExists(atPath: copy + "/node_modules/lib"), "dependency folders are linked")
+
+        // Tests from the ticket: the checker's own file is committed, then the thread's changes go in.
+        try "test\n".write(toFile: copy + "/src/a.ticket.test.swift", atomically: true, encoding: .utf8)
+        Snapshot.commitAll(copy, message: "tests")
+        XCTAssertEqual(Snapshot.apply(changes, to: copy), [])
+        XCTAssertEqual(try String(contentsOfFile: copy + "/src/a.swift", encoding: .utf8), "let a = 2\n")
+        XCTAssertTrue(fm.fileExists(atPath: copy + "/src/b.swift"))
+        XCTAssertEqual(try String(contentsOfFile: repo + "/src/a.swift", encoding: .utf8), "let a = 2\n", "the project is untouched")
+
+        Snapshot.remove(repo: repo, path: copy)
+        XCTAssertFalse(fm.fileExists(atPath: copy))
+    }
+
+    func testCopyPromptsSayWhatTheCopyIs() {
+        let m = ReviewPrompts.mutation(targetTitle: "Sync", cwd: "/r/.claude-team/checks/m", projectRoot: "/r",
+                                       files: ["/r/srv/sync.js"], language: nil)
+        XCTAssertTrue(m.contains("/r/srv/sync.js"))
+        XCTAssertTrue(m.contains("absolute path in the real project: replace your copy's folder with /r"))
+        let t1 = ReviewPrompts.ticketTests(targetTitle: "Sync", requirement: "Skip archived rows", jiraKeys: ["SDF-1"],
+                                           cwd: "/c", language: "Vietnamese")
+        XCTAssertTrue(t1.contains("BEFORE that change"))
+        XCTAssertTrue(t1.contains("SDF-1"))
+        XCTAssertFalse(t1.contains("review_checks,"), "phase 1 does not record yet")
+        let t2 = ReviewPrompts.ticketRun(projectRoot: "/r", problems: ["git apply: conflict"], language: nil)
+        XCTAssertTrue(t2.contains("conflict"))
+        XCTAssertTrue(t2.contains("review_checks"))
     }
 }
