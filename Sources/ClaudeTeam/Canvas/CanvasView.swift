@@ -31,6 +31,22 @@ final class CanvasModel: ObservableObject {
     @Published var maximized: String?
     /// Last window opened: the row scrolls to it.
     @Published var reveal: String?
+    /// Widths the user dragged, by window id (kept between launches). No entry = automatic width.
+    @Published var widths: [String: CGFloat] = (UserDefaults.standard.dictionary(forKey: "canvasWidths") as? [String: Double] ?? [:])
+        .mapValues { CGFloat($0) }
+
+    static let minWidth: CGFloat = 420
+    static let maxWidth: CGFloat = 1400
+
+    func setWidth(_ id: String, _ w: CGFloat) {
+        widths[id] = min(Self.maxWidth, max(Self.minWidth, w))
+    }
+
+    func resetWidth(_ id: String) { widths[id] = nil; saveWidths() }
+
+    func saveWidths() {
+        UserDefaults.standard.set(widths.mapValues { Double($0) }, forKey: "canvasWidths")
+    }
 
     func has(_ kind: CanvasKind) -> Bool { windows.contains { $0.id == kind.key } }
 
@@ -97,7 +113,9 @@ struct CanvasView: View {
             let orchW = min(640, max(480, viewW * 0.36))
             // Orchestrator + two windows fill the screen; the thread list is then one scroll to the right.
             // On smaller screens (14") windows keep a readable width and the row scrolls instead.
-            let winW = full ? viewW : max(580, (viewW - orchW - 2 * gap) / 2)
+            // Automatic width is capped so a very wide screen does not stretch windows; drag an edge to change it.
+            let autoW = min(860, max(580, (viewW - orchW - 2 * gap) / 2))
+            let winW = full ? viewW : autoW
 
             ZStack(alignment: .topLeading) {
                 CanvasBackdrop(offset: .zero, scale: 1)
@@ -108,12 +126,20 @@ struct CanvasView: View {
                         HStack(alignment: .top, spacing: gap) {
                             if !full || model.maximized == CanvasModel.orchestratorId {
                                 orchestratorPanel
-                                    .frame(width: model.maximized == CanvasModel.orchestratorId ? viewW : orchW, height: height)
+                                    .frame(width: model.maximized == CanvasModel.orchestratorId ? viewW : (model.widths[CanvasModel.orchestratorId] ?? orchW), height: height)
+                                    .overlay(alignment: .trailing) {
+                                        if model.maximized == nil {
+                                            ResizeHandle(model: model, id: CanvasModel.orchestratorId, current: model.widths[CanvasModel.orchestratorId] ?? orchW)
+                                        }
+                                    }
                                     .id("orchestrator")
                             }
                             ForEach(model.maximized.map { id in model.windows.filter { $0.id == id } } ?? model.windows) { w in
                                 windowView(w, isMax: model.maximized == w.id)
-                                    .frame(width: winW, height: height)
+                                    .frame(width: full ? viewW : (model.widths[w.id] ?? winW), height: height)
+                                    .overlay(alignment: .trailing) {
+                                        if !full { ResizeHandle(model: model, id: w.id, current: model.widths[w.id] ?? winW) }
+                                    }
                                     .id(w.id)
                             }
                             if !full {
@@ -374,6 +400,31 @@ struct ThreadWindowBody: View {
             await Task.yield()
             session = manager.session(for: id)
         }
+    }
+}
+
+/// Thin strip on a window's right edge: drag to change its width, double-click to go back to automatic.
+struct ResizeHandle: View {
+    @ObservedObject var model: CanvasModel
+    let id: String
+    let current: CGFloat
+    @State private var start: CGFloat?
+
+    var body: some View {
+        Rectangle().fill(Color.clear)
+            .frame(width: 10)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { v in
+                    if start == nil { start = current }
+                    model.setWidth(id, (start ?? current) + v.translation.width)
+                }
+                .onEnded { _ in start = nil; model.saveWidths() })
+            .onTapGesture(count: 2) { model.resetWidth(id) }
+            .help("Drag to change the width. Double-click for automatic width.")
     }
 }
 
