@@ -69,6 +69,38 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
         return nil
     }
 
+    /// Basic / digest sign-in: ask for a user and password. Kept for this app run only; "Clear" below removes it.
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let m = challenge.protectionSpace.authenticationMethod
+        guard m == NSURLAuthenticationMethodHTTPBasic || m == NSURLAuthenticationMethodHTTPDigest else {
+            completionHandler(.performDefaultHandling, nil); return
+        }
+        let a = NSAlert()
+        a.messageText = "Sign in to \(challenge.protectionSpace.host)"
+        a.informativeText = challenge.protectionSpace.realm ?? ""
+        let user = NSTextField(frame: NSRect(x: 0, y: 30, width: 240, height: 24)); user.placeholderString = "User"
+        let pass = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); pass.placeholderString = "Password"
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 56)); box.addSubview(user); box.addSubview(pass)
+        a.accessoryView = box
+        a.addButton(withTitle: "Sign in"); a.addButton(withTitle: "Cancel")
+        a.window.initialFirstResponder = user
+        if a.runModal() == .alertFirstButtonReturn {
+            completionHandler(.useCredential, URLCredential(user: user.stringValue, password: pass.stringValue, persistence: .forSession))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+
+    /// Forget saved sign-ins (basic auth) and, if `all`, also cookies, cache and local storage.
+    static func clearData(all: Bool, then done: @escaping () -> Void) {
+        let storage = URLCredentialStorage.shared
+        for (space, creds) in storage.allCredentials { for (_, c) in creds { storage.remove(c, for: space) } }
+        let types = all ? WKWebsiteDataStore.allWebsiteDataTypes()
+                        : [WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache]
+        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast, completionHandler: done)
+    }
+
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let a = NSAlert(); a.messageText = message; a.addButton(withTitle: "OK"); a.runModal(); completionHandler()
@@ -212,6 +244,12 @@ private struct WebToolbar: View {
                 .onSubmit { tab.go(text) }
             Button { openInspector() } label: { Image(systemName: "wrench.and.screwdriver") }
                 .help("Open Web Inspector (console, network, elements)")
+            Menu {
+                Button("Forget basic-auth sign-ins") { WebTab.clearData(all: false) { tab.reload() } }
+                Button("Clear cookies, cache and sign-ins") { WebTab.clearData(all: true) { tab.reload() } }
+            } label: { Image(systemName: "trash") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Clear sign-ins and site data")
             Button {
                 if let u = tab.web.url { NSWorkspace.shared.open(u) }
             } label: { Image(systemName: "safari") }.help("Open in your default browser")
