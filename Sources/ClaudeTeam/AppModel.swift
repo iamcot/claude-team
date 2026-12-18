@@ -997,6 +997,18 @@ final class AppModel: ObservableObject {
         showInspector = true
     }
 
+    /// "New Conversation" (orchestrator header): hands the orchestrator over to a fresh session now, keeping the
+    /// summary and the open threads.
+    var canStartNewConversation: Bool {
+        guard let s = session, s.sessionId != nil, let id = project?.id, let rt = runtimes[id] else { return false }
+        return !s.isBusy && !rt.handoff.isHandingOff
+    }
+
+    func startNewConversation() {
+        guard canStartNewConversation, let id = project?.id else { return }
+        runtimes[id]?.handoff.startNow()
+    }
+
     func closeIncident(_ id: String) {
         openIncidents.removeAll { $0 == id }
         if inspectorTab == .incident(id) { inspectorTab = fallbackTab }

@@ -142,7 +142,10 @@ struct ProjectHeader: View {
                 .lineLimit(1)
                 .fixedSize()
             Spacer()
-            if let s = app.session { OrchestratorCacheBadge(session: s) }
+            if let s = app.session {
+                OrchestratorCacheBadge(session: s)
+                NewConversationButton(app: app, session: s)
+            }
             Button { UserDefaults.standard.set(true, forKey: AppModel.glassCanvasKey) } label: { Image(systemName: "square.grid.3x3.square") }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -586,5 +589,24 @@ struct JiraSidebarRow: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.secondary.opacity(0.18) : Color.clear))
         .onTapGesture { app.openJira(mode) }
         .help(mode == .mine ? "Jira issues assigned to you" : "Your team's active sprint")
+    }
+}
+
+/// Orchestrator header: start a fresh orchestrator session now. The old one writes a summary first, so the new one
+/// knows the goals, decisions and open threads.
+struct NewConversationButton: View {
+    @ObservedObject var app: AppModel
+    /// Observed so the button enables and disables as the orchestrator starts and finishes a turn.
+    @ObservedObject var session: ChatSession
+
+    var body: some View {
+        Button { app.startNewConversation() } label: { Label("New Conversation", systemImage: "square.and.pencil") }
+            .buttonStyle(.plain)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.secondary)
+            .disabled(!app.canStartNewConversation)
+            .help(app.canStartNewConversation
+                  ? "New conversation: the orchestrator writes a summary, then a fresh session starts with it and the open threads"
+                  : "New conversation (available when the orchestrator is idle and has a conversation)")
     }
 }

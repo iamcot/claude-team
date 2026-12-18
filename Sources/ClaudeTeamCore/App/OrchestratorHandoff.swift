@@ -65,12 +65,22 @@ public final class OrchestratorHandoff {
         return true
     }
 
+    /// "New Conversation": the same handover right now, without waiting for the context to grow. False when there
+    /// is nothing to hand over (no conversation yet), the session is busy or a handover is already running.
+    @discardableResult
+    public func startNow() -> Bool {
+        guard held == nil, !session.isBusy, session.sessionId != nil else { return false }
+        held = ""
+        session.sendQuiet(Self.summaryRequest, notice: "Starting a new conversation: asking for a summary first…")
+        return true
+    }
+
     private func turnFinished(_ r: ResultEvent, _ text: String) {
         guard let message = held else { return }
         held = nil
         guard r.isSuccess else {
             // Could not summarise: keep the old session and send the user's message to it.
-            session.sendAfterTurn(message)
+            if !message.isEmpty { session.sendAfterTurn(message) }
             return
         }
         var summary = text
@@ -84,6 +94,6 @@ public final class OrchestratorHandoff {
         let body = "Summary of the previous orchestrator session (\(ProjectMemory.day(now(), timeZone: timeZone))):\n"
             + summary + "\n\nOpen threads:\n" + (threads.isEmpty ? "none" : threads)
         session.deliverHandoff("[handoff]\n" + body + "\n[/handoff]", display: body)
-        session.sendAfterTurn(message)
+        if !message.isEmpty { session.sendAfterTurn(message) }
     }
 }

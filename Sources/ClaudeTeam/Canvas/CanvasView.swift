@@ -199,6 +199,9 @@ struct CanvasView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.toggleMaximize(CanvasModel.orchestratorId) }
                 .help("Double-click to fill the screen, again to go back")
+                .overlay(alignment: .trailing) {
+                    NewConversationButton(app: app, session: session).padding(.trailing, 14)
+                }
             ChatView(session: session, placeholder: "Ask a question or start a task…",
                      onDecide: { id, choice in app.decide(id, choice) },
                      onOpenThread: { app.openThread($0) })

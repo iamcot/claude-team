@@ -76,6 +76,35 @@ final class ProjectMemoryTests: XCTestCase {
         s.stop()
     }
 
+    /// "New Conversation": the same handover on demand, below the threshold and without a user message to send after.
+    func testStartNowHandsOverWithoutMessage() async throws {
+        let homePath = home.path
+        let project = Project(id: "p1", name: "demo", folder: homePath)
+        let s = ChatSession(threadId: ThreadIdentity.orchestrator(projectId: "p1"), sessionId: nil, model: nil, rolePrompt: "ROLE") { model in
+            var c = SessionConfig(executable: "/usr/bin/env", cwd: project.folder)
+            c.launchPrefix = ["python3", ChatSessionTests.fixture]
+            c.environment = ["HOME": homePath]
+            return c
+        }
+        let memory = ProjectMemory(projectId: "p1", home: home)
+        let handoff = OrchestratorHandoff(session: s, memory: memory, role: { "ROLE 2" }, openThreads: { "- A (running)" })
+        handoff.attach()
+        XCTAssertFalse(handoff.startNow(), "nothing to hand over before the first turn")
+
+        s.send("Reply with exactly: one")
+        let first = await waitUntil { s.sessionId != nil && !s.isBusy && s.lastAssistantText == "one" }
+        XCTAssertTrue(first)
+        let oldSession = s.sessionId
+        XCTAssertFalse(handoff.isDue())
+        XCTAssertTrue(handoff.startNow())
+        XCTAssertFalse(handoff.startNow(), "already handing over")
+        let done = await waitUntil { !handoff.isHandingOff && !s.isBusy && s.items.contains { $0.kind == .handoff } }
+        XCTAssertTrue(done)
+        XCTAssertNotEqual(s.sessionId, oldSession)
+        XCTAssertEqual(s.rolePrompt, "ROLE 2")
+        s.stop()
+    }
+
     /// A turn with many tool calls: `result.usage` adds up every API call (1,755 here), but the context is only the
     /// last call's (~300). The handoff must look at the context, not the sum.
     func testHandoffIgnoresSummedTurnUsage() async throws {
