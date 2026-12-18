@@ -130,6 +130,12 @@ window.MonacoEnvironment = { getWorkerUrl: () => base + 'vs/base/worker/workerMa
 require.config({ paths: { vs: 'vs' } });
 require(['vs/editor/editor.main'], function () {
   monacoRef = monaco;
+  // Monaco only sees the open file, not the project, so TypeScript's semantic checks (unresolved imports such as
+  // "./x/index.js" → x/index.ts, missing types) would mark correct code red. Keep syntax errors, drop the rest.
+  const tsApi = monaco.languages.typescript;
+  for (const d of [tsApi && tsApi.typescriptDefaults, tsApi && tsApi.javascriptDefaults].filter(Boolean)) {
+    d.setDiagnosticsOptions({ noSemanticValidation: true, noSuggestionDiagnostics: true, noSyntaxValidation: false });
+  }
   for (const l of monaco.languages.getLanguages()) {
     for (const e of (l.extensions || [])) extMap[e.toLowerCase()] = l.id;
     for (const f of (l.filenames || [])) extMap[f.toLowerCase()] = l.id;
