@@ -115,10 +115,18 @@ struct QuickOpen: View {
     /// Tracked and untracked (not ignored) files by git; without git, a walk that skips build folders.
     nonisolated static func listFiles(_ root: String) -> [String] {
         let o = Git.runRaw(["ls-files", "-co", "--exclude-standard", "-z"], cwd: root)
-        if !o.out.isEmpty {
-            return o.out.split(separator: "\0").map(String.init).sorted()
-        }
         let skip: Set<String> = ["node_modules", ".git", "build", "dist", ".build", "target", "DerivedData", ".gradle", "vendor"]
+        if !o.out.isEmpty {
+            var list = o.out.split(separator: "\0").map(String.init)
+            // Files git ignores (local config such as default-env.json) are still files you open; build folders stay out.
+            let ig = Git.runRaw(["ls-files", "-o", "-i", "--exclude-standard", "-z"], cwd: root)
+            list += ig.out.split(separator: "\0").map(String.init).filter { path in
+                !path.split(separator: "/").contains { skip.contains(String($0)) || $0.hasPrefix(".") && $0 != ".env" && !$0.hasPrefix(".env") }
+                    || path.hasSuffix(".json") && !path.contains("node_modules/")
+                        && !path.split(separator: "/").contains { skip.contains(String($0)) }
+            }
+            return Array(Set(list)).sorted()
+        }
         var out: [String] = []
         guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.isRegularFileKey],
                                                      options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }

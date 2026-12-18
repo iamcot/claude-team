@@ -284,3 +284,4 @@
 
 ## 2026-12-18 — ⌘P mở file nhanh
 - ⌘P (menu File ▸ Go to File…) mở hộp tìm file ở giữa phía trên, khi có project mở. Danh sách lấy từ `git ls-files -co --exclude-standard` (không có git thì duyệt thư mục, bỏ node_modules/build…). Khớp mờ theo thứ tự chữ, ưu tiên tên file. ↑↓ chọn, Return mở bằng `openFile` (Monaco nếu có), Esc đóng. Chỉ tìm trong thư mục project.
+- ⌘P cũng liệt kê file bị git ignore (vd default-env.json), trừ node_modules/build/dist/target/vendor… và thư mục ẩn.
