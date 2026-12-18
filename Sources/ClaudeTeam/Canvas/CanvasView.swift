@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ClaudeTeamCore
 
 /// What a floating window shows.
