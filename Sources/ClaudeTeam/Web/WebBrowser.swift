@@ -74,6 +74,20 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
     }
 
     func reload() { _ = web.reload() }
+
+    /// Tells the page its window size changed (see `WebHostView`), now and again once it has settled.
+    func fireResize() {
+        let js = "window.dispatchEvent(new Event('resize'))"
+        for delay in [0.05, 0.4] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.web.evaluateJavaScript(js, completionHandler: nil)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView.bounds.height > 50 { fireResize() }
+    }
     func stopOrReload() {
         if loading { web.stopLoading() } else { _ = web.reload() }
     }
@@ -173,15 +187,29 @@ final class WebBrowserStore: ObservableObject {
     }
 }
 
+/// Holds the WKWebView and tells the page when its size changed. A page that was loaded while the view was still
+/// 0 pt high (tabs restored at launch, or a window that was resized) otherwise keeps its first layout: tables that
+/// size themselves to the window (SAP UI5) then show only 3 rows. A `resize` event makes them measure again.
+private final class WebHostView: NSView {
+    weak var tab: WebTab?
+    private var last: NSSize = .zero
+    override func layout() {
+        super.layout()
+        guard bounds.size != last, bounds.width > 50, bounds.height > 50 else { return }
+        last = bounds.size
+        tab?.fireResize()
+    }
+}
+
 private struct WebViewHost: NSViewRepresentable {
-    let web: WKWebView
+    let tab: WebTab
     func makeNSView(context: Context) -> NSView {
-        let v = NSView(); embed(web, in: v); return v
+        let v = WebHostView(); v.tab = tab; embed(tab.web, in: v); return v
     }
     func updateNSView(_ v: NSView, context: Context) {
-        if web.superview !== v {
+        if tab.web.superview !== v {
             v.subviews.forEach { $0.removeFromSuperview() }
-            embed(web, in: v)
+            embed(tab.web, in: v)
         }
     }
     private func embed(_ w: WKWebView, in v: NSView) {
@@ -203,7 +231,7 @@ struct WebPanel: View {
             if let tab = store.current { WebToolbar(tab: tab, store: store).id(tab.id) }
             Divider()
             if let tab = store.current {
-                WebViewHost(web: tab.web).id(tab.id)
+                WebViewHost(tab: tab).id(tab.id)
             }
         }
     }
