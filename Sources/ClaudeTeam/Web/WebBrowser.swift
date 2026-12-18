@@ -18,6 +18,7 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
 
     init(url: String) {
         let config = WKWebViewConfiguration()
+        config.preferences.setValue(true, forKey: "developerExtrasEnabled")   // needed for the inspector to open
         config.websiteDataStore = .default()      // cookies and logins stay between launches
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         // No password autofill: mark every form and field autocomplete="off" (also for pages built later).
@@ -274,6 +275,9 @@ private struct WebToolbar: View {
             let show = NSSelectorFromString("show")
             if insp.responds(to: show) { _ = insp.perform(show); return }
         }
-        NSSound.beep()
+        let a = NSAlert()
+        a.messageText = "Could not open the Web Inspector from here"
+        a.informativeText = "Right-click the page and choose Inspect Element instead."
+        a.runModal()
     }
 }
