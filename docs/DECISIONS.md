@@ -252,3 +252,7 @@
   - Gom cây ở `ChangeTree` (ClaudeTeamCore, có test); bridge trả thêm `tree` cạnh `files`. `CodeWorkspace.Change` có thêm `added`/`removed`.
   - Chưa làm (các hướng 3–5 đã đề xuất): màu và font kiểu VS Code, sticky scroll, minimap, icon theo loại file, nhảy giữa các thay đổi trong diff, mở dòng bằng VS Code thật, bản đồ thay đổi theo hàm.
   - Code viết trên cloud không có Swift toolchain nên chưa build: người dùng build và báo lỗi.
+- (2026-12-18, người dùng: "VS Code tôi quen dùng là theme Dracula ... màu trắng rồi màu cái diff là màu hồng rất là lạ ... diff 2 page thì cũng không cần lắm") Tab Code **mặc định theme Dracula**, không theo giao diện sáng/tối của macOS: màu token như theme Dracula của VS Code (keyword hồng, string vàng, số tím, kiểu xanh cyan nghiêng, comment xám xanh nghiêng), khung quanh editor (tab, cột trái, breadcrumb, popup) cũng dùng bảng màu Dracula, diff tô xanh lá và đỏ của Dracula ở mức nhạt. Góc dưới phải có ô chọn **Dracula / Light / Dark (follow macOS)** để quay lại kiểu cũ.
+  - **Diff một cột** (inline) là mặc định; breadcrumb của tab diff có nút **Side by Side / Inline** để đổi.
+  - Ba thiết lập (theme, kiểu diff, Changes dạng cây hay list) lưu trong UserDefaults (`claudeteam.codeTheme`, `claudeteam.codeDiffSideBySide`, `claudeteam.changesAsTree`), app truyền vào địa chỉ trang khi mở và trang lưu lại qua op `pref`; dạng cây hay list dùng chung với mục Changes ở sidebar. Panel đang mở khác chỉ đổi theo khi mở lại.
+  - Code viết trên cloud không có Swift toolchain nên chưa build: người dùng build và báo lỗi.

@@ -63,6 +63,22 @@ final class MonacoSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// Settings of the code page, in UserDefaults (the sidebar reads `treeKey` with @AppStorage too).
+enum CodePagePrefs {
+    static let themeKey = "claudeteam.codeTheme"
+    static let sideBySideKey = "claudeteam.codeDiffSideBySide"
+    static let treeKey = "claudeteam.changesAsTree"
+    static let themes: Set<String> = ["dracula", "system"]
+
+    /// Query string for the page: theme (Dracula unless set), diff layout (one column unless set), changes view.
+    static var query: String {
+        let d = UserDefaults.standard
+        let theme = d.string(forKey: themeKey).flatMap { themes.contains($0) ? $0 : nil } ?? "dracula"
+        let tree = d.object(forKey: treeKey) as? Bool ?? true
+        return "theme=\(theme)&sbs=\(d.bool(forKey: sideBySideKey) ? 1 : 0)&changes=\(tree ? "tree" : "list")"
+    }
+}
+
 /// JS → Swift requests (`CodeBridge`), answered off the main thread (git can be slow).
 final class CodeBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     let bridge: CodeBridge
@@ -84,6 +100,18 @@ final class CodeBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             return replyHandler(JSONValue.string(text).compactString(), nil)
+        }
+        // Page settings (theme, diff layout, tree or list) kept in UserDefaults so every panel opens the same way;
+        // changesAsTree is shared with the sidebar's Changes section.
+        if op == "pref", let key = args["key"]?.stringValue {
+            let d = UserDefaults.standard
+            switch (key, args["value"]) {
+            case ("codeTheme", .some(.string(let v))) where CodePagePrefs.themes.contains(v): d.set(v, forKey: CodePagePrefs.themeKey)
+            case ("diffSideBySide", .some(.bool(let v))): d.set(v, forKey: CodePagePrefs.sideBySideKey)
+            case ("changesAsTree", .some(.bool(let v))): d.set(v, forKey: CodePagePrefs.treeKey)
+            default: return replyHandler(nil, "unknown setting")
+            }
+            return replyHandler("true", nil)
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let result = bridge.handle(op: op, args: args)
@@ -196,7 +224,7 @@ struct MonacoView: NSViewRepresentable {
         context.coordinator.target = target
         context.coordinator.listen()
         web.setValue(false, forKey: "drawsBackground")
-        web.load(URLRequest(url: URL(string: "\(MonacoSchemeHandler.scheme)://app/index.html?tree=\(showTree ? 1 : 0)")!))
+        web.load(URLRequest(url: URL(string: "\(MonacoSchemeHandler.scheme)://app/index.html?tree=\(showTree ? 1 : 0)&\(CodePagePrefs.query)")!))
         return web
     }
 

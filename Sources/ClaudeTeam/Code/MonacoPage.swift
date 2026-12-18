@@ -12,6 +12,14 @@ enum MonacoPage {
 <style>
   :root { color-scheme: light dark; --bg:#fff; --side:#f6f6f6; --line:#e2e2e2; --muted:#777; --sel:rgba(0,120,255,.13); --warn:#b26b00; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1e1e1e; --side:#252526; --line:#333; --muted:#999; --sel:rgba(0,120,255,.3); --warn:#e0a040; } }
+  /* Dracula (draculatheme.com palette), whatever macOS's appearance is. */
+  html.dracula { color-scheme: dark; --bg:#282a36; --side:#21222c; --line:#191a21; --muted:#6272a4; --sel:#44475a; --warn:#ffb86c; color:#f8f8f2; }
+  html.dracula .st-M { color:#ffb86c } html.dracula .st-A, html.dracula .st-\? { color:#50fa7b }
+  html.dracula .st-D { color:#ff5555 } html.dracula .st-R { color:#8be9fd }
+  html.dracula .cnt .add { color:#50fa7b } html.dracula .cnt .del { color:#ff5555 }
+  html.dracula .tab.active { box-shadow:inset 0 -2px 0 #bd93f9; }
+  html.dracula #preview a { color:#8be9fd; }
+  html.dracula button, html.dracula select { color:#f8f8f2; background:#44475a; border:1px solid #191a21; border-radius:4px; }
   html, body { margin:0; height:100%; background:var(--bg); font:12px -apple-system, system-ui, sans-serif; overflow:hidden; }
   #app { display:flex; height:100%; }
   #side { width:220px; min-width:140px; background:var(--side); border-right:1px solid var(--line); overflow:auto; resize:horizontal; }
@@ -49,7 +57,9 @@ enum MonacoPage {
     background:var(--bg); border:1px solid var(--line); border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,.18); padding:4px 0; }
   #crumbPop .head { padding:3px 12px 5px; color:var(--muted); font-size:11px; border-bottom:1px solid var(--line); margin-bottom:3px; }
   .tab .par { color:var(--muted); font-size:11px; }
-  #status { padding:3px 10px; border-top:1px solid var(--line); color:var(--muted); min-height:16px; }
+  #statusRow { display:flex; align-items:center; border-top:1px solid var(--line); }
+  #status { flex:1; padding:3px 10px; color:var(--muted); min-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #themePick { margin:2px 8px; font-size:11px; }
   #tabrow { display:flex; align-items:stretch; border-bottom:1px solid var(--line); }
   #tabrow #tabs { flex:1; border-bottom:none; }
   #mdToggle { display:none; margin:3px 8px; font-size:11px; }
@@ -86,7 +96,11 @@ enum MonacoPage {
     <div id="preview" style="display:none"></div>
     <div id="diff" style="display:none"></div>
     <div id="empty">Open a file from the list on the left.<br>Changed files open as a diff; ⌘S saves.</div>
-    <div id="status"></div>
+    <div id="statusRow"><div id="status"></div>
+      <select id="themePick" title="Colours of the code editor">
+        <option value="dracula">Dracula</option>
+        <option value="system">Light / Dark (follow macOS)</option>
+      </select></div>
   </div>
 </div>
 <div id="crumbPop"></div>
@@ -98,14 +112,17 @@ const call = async (op, args = {}) => JSON.parse(await window.webkit.messageHand
 const $ = (id) => document.getElementById(id);
 const status = (t) => { $('status').textContent = t || ''; };
 // ?tree=0: the project's own panel; the app sidebar already shows its files, so only Changes is listed here.
-const showTree = new URLSearchParams(location.search).get('tree') !== '0';
+const params = new URLSearchParams(location.search);
+const showTree = params.get('tree') !== '0';
+// Settings kept by the app (UserDefaults), passed in the page address and saved back with the `pref` op.
+let themePref = params.get('theme') === 'system' ? 'system' : 'dracula';
+let sideBySide = params.get('sbs') === '1';
+const savePref = (key, value) => call('pref', { key, value }).catch(() => {});
 // Without the tree (project panel), changes are listed in the app sidebar, so the page has no side column.
 const updateSide = () => { $('side').style.display = showTree ? 'block' : 'none'; };
 let monacoRef, editor, diffEditor, tabs = [], active = null, extMap = {}, lastChanges = [], lastTree = [], diffBase = null;
 // Changes panel: tree (grouped by folder, like VS Code's "View as Tree") or a flat list; folders the person closed.
-const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
-const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-let changesAsTree = pref('ct.changesAsTree', '1') === '1';
+let changesAsTree = params.get('changes') !== 'list';
 const collapsedDirs = new Set();
 
 const base = location.href.replace(/[^/]*$/, '');
@@ -127,8 +144,54 @@ require(['vs/editor/editor.main'], function () {
     'diffEditor.insertedLineBackground': '#2ea04318', 'diffEditor.insertedTextBackground': '#2ea04340',
     'diffEditor.removedLineBackground': '#f8514918', 'diffEditor.removedTextBackground': '#f8514940',
     'diffEditorGutter.insertedLineBackground': '#2ea04328', 'diffEditorGutter.removedLineBackground': '#f8514928' } });
-  const theme = () => monaco.editor.setTheme(dark.matches ? 'ct-dark' : 'ct-light');
+  // Dracula: token colours as in the Dracula theme for VS Code; diffs in its green and red, kept faint so code stays readable.
+  const D = { bg: '282a36', cur: '44475a', fg: 'f8f8f2', comment: '6272a4', cyan: '8be9fd', green: '50fa7b',
+              orange: 'ffb86c', pink: 'ff79c6', purple: 'bd93f9', red: 'ff5555', yellow: 'f1fa8c' };
+  monaco.editor.defineTheme('ct-dracula', { base: 'vs-dark', inherit: true,
+    rules: [
+      { token: '', foreground: D.fg, background: D.bg },
+      { token: 'comment', foreground: D.comment, fontStyle: 'italic' },
+      { token: 'keyword', foreground: D.pink }, { token: 'keyword.flow', foreground: D.pink },
+      { token: 'storage', foreground: D.pink }, { token: 'operator', foreground: D.pink },
+      { token: 'string', foreground: D.yellow }, { token: 'string.escape', foreground: D.pink },
+      { token: 'regexp', foreground: D.red },
+      { token: 'number', foreground: D.purple }, { token: 'constant', foreground: D.purple },
+      { token: 'type', foreground: D.cyan, fontStyle: 'italic' }, { token: 'type.identifier', foreground: D.cyan },
+      { token: 'identifier', foreground: D.fg }, { token: 'variable', foreground: D.fg },
+      { token: 'variable.predefined', foreground: D.purple }, { token: 'predefined', foreground: D.green },
+      { token: 'function', foreground: D.green }, { token: 'annotation', foreground: D.green },
+      { token: 'delimiter', foreground: D.fg }, { token: 'tag', foreground: D.pink },
+      { token: 'attribute.name', foreground: D.green }, { token: 'attribute.value', foreground: D.yellow },
+      { token: 'metatag', foreground: D.pink }, { token: 'key', foreground: D.cyan },
+      { token: 'string.key.json', foreground: D.cyan }, { token: 'string.value.json', foreground: D.yellow },
+      { token: 'keyword.md', foreground: D.purple }, { token: 'emphasis', fontStyle: 'italic', foreground: D.yellow },
+      { token: 'strong', fontStyle: 'bold', foreground: D.orange },
+    ],
+    colors: {
+      'editor.background': '#' + D.bg, 'editor.foreground': '#' + D.fg,
+      'editor.lineHighlightBackground': '#44475a75', 'editor.selectionBackground': '#44475a',
+      'editor.inactiveSelectionBackground': '#44475a75', 'editor.findMatchBackground': '#ffb86c55',
+      'editor.findMatchHighlightBackground': '#ffffff40', 'editor.wordHighlightBackground': '#8be9fd30',
+      'editorCursor.foreground': '#f8f8f0', 'editorLineNumber.foreground': '#' + D.comment,
+      'editorLineNumber.activeForeground': '#' + D.fg, 'editorIndentGuide.background': '#ffffff1a',
+      'editorIndentGuide.activeBackground': '#ffffff45', 'editorWhitespace.foreground': '#ffffff1a',
+      'editorBracketMatch.border': '#' + D.comment, 'editorBracketMatch.background': '#44475a',
+      'editorWidget.background': '#21222c', 'editorSuggestWidget.background': '#21222c',
+      'editorHoverWidget.background': '#21222c', 'editorGutter.background': '#' + D.bg,
+      'scrollbarSlider.background': '#44475a80', 'scrollbarSlider.hoverBackground': '#44475a',
+      'diffEditor.insertedLineBackground': '#50fa7b14', 'diffEditor.insertedTextBackground': '#50fa7b30',
+      'diffEditor.removedLineBackground': '#ff555514', 'diffEditor.removedTextBackground': '#ff555538',
+      'diffEditorGutter.insertedLineBackground': '#50fa7b22', 'diffEditorGutter.removedLineBackground': '#ff555522',
+      'diffEditor.diagonalFill': '#44475a80',
+    } });
+  const theme = () => {
+    const drac = themePref === 'dracula';
+    document.documentElement.classList.toggle('dracula', drac);
+    monaco.editor.setTheme(drac ? 'ct-dracula' : (dark.matches ? 'ct-dark' : 'ct-light'));
+  };
   dark.addEventListener('change', theme); theme();
+  $('themePick').value = themePref;
+  $('themePick').onchange = (ev) => { themePref = ev.target.value; savePref('codeTheme', themePref); theme(); };
   const opts = { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false };
   editor = monaco.editor.create($('editor'), opts);
   diffEditor = null;
@@ -140,7 +203,7 @@ require(['vs/editor/editor.main'], function () {
   loadChanges();
   $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
   $('refreshChanges').onclick = loadChanges;
-  $('changesView').onclick = () => { changesAsTree = !changesAsTree; setPref('ct.changesAsTree', changesAsTree ? '1' : '0'); renderChanges(); };
+  $('changesView').onclick = () => { changesAsTree = !changesAsTree; savePref('changesAsTree', changesAsTree); renderChanges(); };
   document.addEventListener('mousedown', (ev) => { if (!ev.target.closest('#crumbPop') && !ev.target.closest('#crumbs .seg')) hidePop(); });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hidePop(); });
   $('mdToggle').onclick = () => { if (active) setPreview(active, !active.preview); };
@@ -222,7 +285,7 @@ function loadMermaid() {
     const s = document.createElement('script');
     s.src = 'vs/ext/mermaid.min.js';
     s.onload = () => {
-      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      const dark = themePref === 'dracula' || matchMedia('(prefers-color-scheme: dark)').matches;
       window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' });
       resolve(window.mermaid);
     };
@@ -412,6 +475,19 @@ function renderCrumbs() {
     if (active.diff) tag.title = 'Compared with ' + (diffBase || 'HEAD').slice(0, 8);
     el.appendChild(tag);
   }
+  if (active.diff) {
+    const lay = document.createElement('span');
+    lay.className = 'tool';
+    lay.textContent = sideBySide ? 'Inline' : 'Side by Side';
+    lay.title = sideBySide ? 'Show the diff in one column' : 'Show the old and new file next to each other';
+    lay.onclick = () => {
+      sideBySide = !sideBySide;
+      savePref('diffSideBySide', sideBySide);
+      if (diffEditor) diffEditor.updateOptions({ renderSideBySide: sideBySide });
+      renderCrumbs();
+    };
+    el.appendChild(lay);
+  }
   const copy = document.createElement('span');
   copy.className = 'tool';
   copy.textContent = 'Copy Path';
@@ -511,7 +587,7 @@ function activate(tab) {
     renderPreview(tab);
   } else if (tab.diff) {
     if (!diffEditor) {
-      diffEditor = monacoRef.editor.createDiffEditor($('diff'), { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, originalEditable: false, renderSideBySide: true,
+      diffEditor = monacoRef.editor.createDiffEditor($('diff'), { automaticLayout: true, minimap: { enabled: false }, fontSize: 12, originalEditable: false, renderSideBySide: sideBySide,
         renderMarginRevertIcon: false, renderGutterMenu: false });
       diffEditor.getModifiedEditor().addCommand(window.__saveCmd, () => save());
     }
