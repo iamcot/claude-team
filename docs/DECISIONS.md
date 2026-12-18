@@ -274,3 +274,4 @@
 
 ## 2026-12-18 — Check nhánh đã commit
 - Mutation/ticket test của thread "Branch X vs main" (không worktree) giờ đọc diff so với nhánh gốc như review; Jira key lấy thêm từ tên nhánh (vd SDFENG-5992).
+- Tests from the ticket: nếu không có yêu cầu và không có Jira key, checker hỏi người dùng ngay trong chat của nó (không thêm ô nhập riêng).

@@ -152,6 +152,12 @@ public enum ReviewPrompts {
             parts.append("Read the ticket" + (jiraKeys.count > 1 ? "s " : " ") + jiraKeys.joined(separator: ", ")
                 + " with jira_read: the ticket is the requirement; where it and the text above differ, the ticket wins.")
         }
+        let hasReq = !(requirement?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        if !hasReq && jiraKeys.isEmpty {
+            parts.append("No requirement and no ticket key were found. Before writing anything, ask the user in this chat "
+                + "for the Jira key or a short description of what was asked, and wait for the answer. Then read the ticket "
+                + "with jira_read if they give a key.")
+        }
         parts.append("""
             Write tests for each behaviour the requirement asks for, with its edge cases (empty and missing input, \
             boundaries, wrong or duplicate input, permissions and other tenants, time zones and dates, large input) \
