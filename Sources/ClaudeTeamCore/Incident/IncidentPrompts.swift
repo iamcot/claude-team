@@ -139,7 +139,7 @@ public enum IncidentPrompts {
         Format for Jira (its Markdown conversion turns some lines into huge headings): plain Markdown only. Put each \
         section label on its own line in bold (**Impact**, **Root cause (about 80% sure)**, **Key evidence**, **Fix / next \
         steps**, **Still unknown**), then short paragraphs separated by a blank line, and bullets with "- ". No # \
-        headings, no lines of --- or ===, no tables, no code fences (use `inline code` for names and paths), no HTML, \
+        headings, no Jira wiki markup of any kind (never write h1. h2. {code} {{ }} or [|] forms: the comment goes in as Markdown and a leftover h1. makes the whole paragraph a huge heading), no lines of --- or ===, no tables, no code fences (use `inline code` for names and paths), no HTML, \
         no line that starts with a number and a dot unless it is a real numbered list. Keep every paragraph under \
         four lines. After posting, read the comment back with jira_read; if any paragraph shows as a heading or the \
         layout is broken, fix it by editing that comment (the Jira write tool that updates a comment) and read it again.
