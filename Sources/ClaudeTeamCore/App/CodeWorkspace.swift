@@ -108,6 +108,9 @@ public struct CodeWorkspace: Sendable {
         /// A, M, D, R (renamed: `path` is the new path), ? (untracked).
         public let status: String
         public let path: String
+        /// Lines added and removed since the base (nil for binary files or when git did not say).
+        public var added: Int? = nil
+        public var removed: Int? = nil
     }
 
     /// Commit the worktree is compared with: where its HEAD forked from `against` (the project's HEAD),
@@ -131,13 +134,50 @@ public struct CodeWorkspace: Sendable {
         let cwd = root.path
         let r = Git.run(["diff", "--relative", "--name-status", "-M", base, "--"], cwd: cwd)
         var out = Self.parseNameStatus(r.ok ? r.out : "")
+        let n = Git.runRaw(["diff", "--relative", "--numstat", "-z", "-M", base, "--"], cwd: cwd)
+        if n.ok {
+            let counts = Self.parseNumstat(n.out)
+            for i in out.indices {
+                if let c = counts[out[i].path] { out[i].added = c.added; out[i].removed = c.removed }
+            }
+        }
         let u = Git.run(["ls-files", "--others", "--exclude-standard"], cwd: cwd)
         if u.ok {
             for line in u.out.split(separator: "\n") where !line.isEmpty {
-                out.append(Change(status: "?", path: String(line)))
+                let path = String(line)
+                out.append(Change(status: "?", path: path, added: lineCount(path), removed: 0))
             }
         }
         return out
+    }
+
+    /// Parses `git diff --numstat -z`: `12\t3\tpath\0`, or `12\t3\t\0old\0new\0` for a rename;
+    /// binary files show `-\t-` (nil counts). Keyed by the (new) path.
+    public static func parseNumstat(_ text: String) -> [String: (added: Int?, removed: Int?)] {
+        var out: [String: (added: Int?, removed: Int?)] = [:]
+        var tokens = text.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)[...]
+        while let head = tokens.popFirst() {
+            let parts = head.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3 else { continue }
+            var path = parts[2]
+            if path.isEmpty {  // rename: old and new paths follow as their own tokens
+                _ = tokens.popFirst()
+                guard let new = tokens.popFirst() else { break }
+                path = new
+            }
+            out[path] = (Int(parts[0]), Int(parts[1]))
+        }
+        return out
+    }
+
+    /// Lines in a new (untracked) text file, for its +N; nil for big or binary files.
+    func lineCount(_ relative: String) -> Int? {
+        guard let url = try? resolve(relative),
+              let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 2_000_000,
+              let data = try? Data(contentsOf: url), !data.contains(0) else { return nil }
+        if data.isEmpty { return 0 }
+        let newlines = data.reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
+        return data.last == 10 ? newlines : newlines + 1
     }
 
     /// Parses `git diff --name-status` output (`M\tpath`, `R100\told\tnew`).

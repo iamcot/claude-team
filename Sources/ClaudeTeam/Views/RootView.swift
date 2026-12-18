@@ -175,6 +175,8 @@ struct ProjectSidebar: View {
     @ObservedObject var app: AppModel
     @AppStorage("claudeteam.filesExpanded") private var filesExpanded = true
     @AppStorage("claudeteam.changesExpanded") private var changesExpanded = true
+    @AppStorage("claudeteam.changesAsTree") private var changesAsTree = true
+    @State private var collapsedChangeFolders: Set<String> = []
     @StateObject private var fileActions = FileTreeActions()
 
     static func changeColor(_ status: String) -> Color {
@@ -184,6 +186,71 @@ struct ProjectSidebar: View {
         case "R": return .blue
         default: return .green
         }
+    }
+
+    /// Folder or file line of the Changes tree (like VS Code's Source Control "View as Tree").
+    @ViewBuilder private func changeTreeRow(_ row: ChangeTree.Row) -> some View {
+        switch row.node {
+        case .file(let c):
+            changeFileRow(c, depth: row.depth, showFolder: false)
+        case .folder(let name, let path, _):
+            let open = !collapsedChangeFolders.contains(path)
+            Button {
+                if open { collapsedChangeFolders.insert(path) } else { collapsedChangeFolders.remove(path) }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .scaledFont(size: 8, weight: .semibold)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .frame(width: 10)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: open ? "folder" : "folder.fill")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                    Text(name).lineLimit(1).truncationMode(.head)
+                    Spacer(minLength: 0)
+                    if !open {
+                        Text("\(row.node.fileCount)")
+                            .scaledFont(size: 9, design: .monospaced)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, CGFloat(row.depth) * 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(path)
+        }
+    }
+
+    /// A changed file: status letter, name, its folder (list view) and lines added and removed.
+    private func changeFileRow(_ c: CodeWorkspace.Change, depth: Int, showFolder: Bool) -> some View {
+        let dir = (c.path as NSString).deletingLastPathComponent
+        return Button { app.openChange(c) } label: {
+            HStack(spacing: 6) {
+                Text(c.status)
+                    .scaledFont(size: 11, weight: .semibold, design: .monospaced)
+                    .foregroundStyle(Self.changeColor(c.status))
+                    .frame(width: 12)
+                Text((c.path as NSString).lastPathComponent)
+                    .lineLimit(1)
+                    .strikethrough(c.status == "D")
+                    .layoutPriority(1)
+                if showFolder && !dir.isEmpty {
+                    Text(dir)
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+                Spacer(minLength: 0)
+                ChangeCounts(change: c)
+            }
+            .padding(.leading, depth > 0 ? CGFloat(depth) * 12 + 14 : 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(c.path)
     }
 
     var body: some View {
@@ -208,24 +275,24 @@ struct ProjectSidebar: View {
             }
             if app.project != nil && !app.projectChanges.isEmpty {
                 Section {
-                    if changesExpanded { ForEach(app.projectChanges, id: \.path) { c in
-                        Button { app.openChange(c) } label: {
-                            HStack(spacing: 6) {
-                                Text(c.status)
-                                    .scaledFont(size: 11, weight: .semibold, design: .monospaced)
-                                    .foregroundStyle(Self.changeColor(c.status))
-                                    .frame(width: 12)
-                                Text((c.path as NSString).lastPathComponent).lineLimit(1)
-                                Spacer(minLength: 0)
+                    if changesExpanded {
+                        if changesAsTree {
+                            ForEach(ChangeTree(app.projectChanges).rows(collapsed: collapsedChangeFolders)) { row in
+                                changeTreeRow(row)
                             }
-                            .contentShape(Rectangle())
+                        } else {
+                            ForEach(app.projectChanges, id: \.path) { c in changeFileRow(c, depth: 0, showFolder: true) }
                         }
-                        .buttonStyle(.plain)
-                        .help(c.path)
-                    }
                     }
                 } header: {
-                    SectionToggle(title: "Changes (\(app.projectChanges.count))", expanded: $changesExpanded)
+                    HStack(spacing: 4) {
+                        SectionToggle(title: "Changes (\(app.projectChanges.count))", expanded: $changesExpanded)
+                        Button { changesAsTree.toggle() } label: {
+                            Image(systemName: changesAsTree ? "list.bullet" : "list.bullet.indent")
+                        }
+                        .buttonStyle(.plain)
+                        .help(changesAsTree ? "View as List" : "View as Tree")
+                    }
                 }
                 // Our own chevron toggles it; the system hover chevron would push the header's buttons.
                 .collapsible(false)
@@ -293,6 +360,20 @@ struct MessageScreen<Actions: View>: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// "+12 −3" for a changed file; nothing when git gave no counts (binary files).
+struct ChangeCounts: View {
+    let change: CodeWorkspace.Change
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let a = change.added, a > 0 { Text("+\(a)").foregroundStyle(.green) }
+            if let r = change.removed, r > 0 { Text("−\(r)").foregroundStyle(.red) }
+        }
+        .scaledFont(size: 9, design: .monospaced)
+        .opacity(0.8)
     }
 }
 

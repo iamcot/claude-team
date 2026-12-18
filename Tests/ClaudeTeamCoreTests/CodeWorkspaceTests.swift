@@ -48,6 +48,50 @@ final class CodeWorkspaceTests: XCTestCase {
         ])
     }
 
+    func testParseNumstat() {
+        let out = CodeWorkspace.parseNumstat("3\t1\tsrc/a.txt\0-\t-\tlogo.png\05\t0\t\0old.txt\0docs/new.txt\0")
+        XCTAssertEqual(out["src/a.txt"]?.added, 3)
+        XCTAssertEqual(out["src/a.txt"]?.removed, 1)
+        XCTAssertNotNil(out["logo.png"])
+        XCTAssertNil(out["logo.png"]?.added ?? nil)
+        XCTAssertEqual(out["docs/new.txt"]?.added, 5)
+        XCTAssertNil(out["old.txt"])
+    }
+
+    func testChangeTreeGroupsAndCompactsFolders() {
+        let c: (String, String) -> CodeWorkspace.Change = { CodeWorkspace.Change(status: $0, path: $1) }
+        let tree = ChangeTree([
+            c("M", "Sources/App/Views/b.swift"), c("A", "Sources/App/Views/a10.swift"), c("M", "Sources/App/Views/a2.swift"),
+            c("M", "Sources/App/Model.swift"), c("D", "Tests/Core/X.swift"), c("M", "README.md"),
+        ])
+        func render(_ nodes: [ChangeTree.Node], _ depth: Int = 0) -> [String] {
+            nodes.flatMap { n -> [String] in
+                let pad = String(repeating: "  ", count: depth)
+                switch n {
+                case .folder(let name, let path, let kids):
+                    return ["\(pad)\(name)/ [\(path)] \(n.fileCount)"] + render(kids, depth + 1)
+                case .file(let ch):
+                    return ["\(pad)\(ch.status) \((ch.path as NSString).lastPathComponent)"]
+                }
+            }
+        }
+        // Folders before files, names sorted like Finder (a2 before a10); a folder that holds files keeps its own row.
+        XCTAssertEqual(render(tree.roots), [
+            "Sources/App/ [Sources/App] 4",
+            "  Views/ [Sources/App/Views] 3",
+            "    M a2.swift",
+            "    A a10.swift",
+            "    M b.swift",
+            "  M Model.swift",
+            "Tests/Core/ [Tests/Core] 1",
+            "  D X.swift",
+            "M README.md",
+        ])
+        let shown = tree.rows(collapsed: ["Sources/App/Views"]).map { "\($0.depth) \($0.id)" }
+        XCTAssertEqual(shown, ["0 d:Sources/App", "1 d:Sources/App/Views", "1 f:Sources/App/Model.swift",
+                               "0 d:Tests/Core", "1 f:Tests/Core/X.swift", "0 f:README.md"])
+    }
+
     func testChangesAndDiffAgainstBase() throws {
         for args in [["init", "-q", "-b", "main"], ["add", "."],
                      ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]] {
@@ -60,6 +104,10 @@ final class CodeWorkspaceTests: XCTestCase {
         guard case .success(let ch) = bridge.handle(op: "changes", args: [:]) else { return XCTFail() }
         let files = ch["files"]?.arrayValue?.map { "\($0["status"]?.stringValue ?? "") \($0["path"]?.stringValue ?? "")" }
         XCTAssertEqual(files, ["M src/a.txt", "? src/c.txt"])
+        let counts = CodeWorkspace(root: dir.path).changes(base: try XCTUnwrap(ch["base"]?.stringValue))
+            .map { "\($0.path) +\($0.added ?? -1) -\($0.removed ?? -1)" }
+        XCTAssertEqual(counts, ["src/a.txt +1 -1", "src/c.txt +1 -0"])
+        XCTAssertEqual(ch["tree"]?.arrayValue?.first?["name"]?.stringValue, "src")
         guard case .success(let d) = bridge.handle(op: "diff", args: ["path": "src/a.txt"]) else { return XCTFail() }
         XCTAssertEqual(d["original"]?.stringValue, "hello\n")
         XCTAssertEqual(d["content"]?.stringValue, "changed\n")

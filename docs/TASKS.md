@@ -38,6 +38,7 @@ Tag: **[Opus]** lõi khó (process, đồng thời, giao thức), **[Sonnet]** r
 | F6 | Mới | Opus | L | **Phản biện chéo code của thread work**: code đã push 2026-12-18, chờ người dùng build và test (bấm nút khiên ở header thread work → thread phản biện ẩn trên engine khác, badge ở danh sách và header, nút Send Problems to Thread, tiêu chí ở note `review/*.md`). Thiết kế ở `docs/DECISIONS.md`. |
 | F7 | Mới | Opus | M | **Mutation test và test mù từ ticket**: code đã push 2026-12-18, chờ người dùng build và test (menu nút khiên ở header thread work → Mutation Test the Changes, Write Tests from the Ticket; chạy trên bản sao ở `.claude-team/checks/`). Thiết kế ở `docs/DECISIONS.md`. |
 | F8 | Mới | Opus | M | **Tab Checks của thread work**: code đã push 2026-12-18, chờ người dùng build và test (công tắc Chat / Checks dưới header, thanh điều hướng ‹ › J/K, diff có đánh dấu, bằng chứng mở dưới dòng). Thiết kế ở `docs/DECISIONS.md`. |
+| F9 | Mới | Opus | S | **Tab Code: breadcrumb đường dẫn + Changes dạng cây**: code đã push 2026-12-18, chờ người dùng build và test (bấm đoạn đường dẫn để xem file cùng thư mục, Copy Path, cây thay đổi có +/− ở sidebar và tab Code của thread). Tiếp theo có thể làm: giao diện kiểu VS Code, nhảy giữa thay đổi trong diff. Thiết kế ở `docs/DECISIONS.md`. |
 
 Thứ tự đề xuất: B1 → B2 → F1 → F2 → (lỗi mới phát sinh) → F3.
 

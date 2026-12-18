@@ -77,6 +77,14 @@ final class CodeBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
         let argsData = (try? JSONSerialization.data(withJSONObject: body["args"] ?? [:])) ?? Data("{}".utf8)
         let args = JSONValue.parse(argsData) ?? .object([:])
         let bridge = self.bridge
+        // Breadcrumb "Copy Path": the pasteboard is the app's, not Core's.
+        if op == "copy", let path = args["path"]?.stringValue {
+            let text = args["absolute"]?.boolValue == true
+                ? bridge.workspace.root.appendingPathComponent(path).path : path
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            return replyHandler(JSONValue.string(text).compactString(), nil)
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let result = bridge.handle(op: op, args: args)
             DispatchQueue.main.async {

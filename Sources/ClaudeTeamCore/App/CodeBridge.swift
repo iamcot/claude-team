@@ -43,7 +43,8 @@ public struct CodeBridge: Sendable {
                 }
                 let files = workspace.changes(base: base)
                 return .success(["git": true, "base": .string(base),
-                                 "files": .array(files.map { ["status": .string($0.status), "path": .string($0.path)] })])
+                                 "files": .array(files.map { ["status": .string($0.status), "path": .string($0.path)] }),
+                                 "tree": ChangeTree(files).json])
             case "diff":
                 let path = try required(args, "path")
                 guard let base = args["base"]?.stringValue ?? workspace.diffBase(against: diffAgainst) else {

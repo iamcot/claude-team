@@ -30,6 +30,25 @@ enum MonacoPage {
   .row:hover { background:var(--sel); }
   .row .st { display:inline-block; width:14px; font-weight:600; font-family:ui-monospace,monospace; }
   .st-M { color:#c48a00 } .st-A, .st-\? { color:#2a9d3a } .st-D { color:#d03030 } .st-R { color:#3a7bd5 }
+  .row.active { background:var(--sel); }
+  .row .cnt { float:right; margin-left:6px; font:10px ui-monospace,monospace; opacity:.8; }
+  .cnt .add { color:#2a9d3a } .cnt .del { color:#d03030 }
+  .row .dir { color:var(--muted); margin-left:6px; font-size:11px; }
+  .row.gone .nm { text-decoration:line-through; }
+  .row .chev { display:inline-block; width:12px; color:var(--muted); }
+  #crumbs { display:none; align-items:center; padding:3px 10px; border-bottom:1px solid var(--line); color:var(--muted); white-space:nowrap; min-height:18px; }
+  #crumbs .path { display:flex; align-items:center; overflow:hidden; flex:1; min-width:0; }
+  #crumbs .seg { padding:1px 4px; border-radius:4px; cursor:default; flex-shrink:0; }
+  #crumbs .seg:hover { background:var(--sel); color:inherit; }
+  #crumbs .seg.file { color:inherit; font-weight:500; }
+  #crumbs .sep { opacity:.6; padding:0 1px; flex-shrink:0; }
+  #crumbs .tag { margin-left:8px; font-size:11px; padding:0 6px; border-radius:8px; background:var(--side); flex-shrink:0; }
+  #crumbs .tool { margin-left:6px; flex-shrink:0; cursor:default; padding:1px 6px; border-radius:4px; }
+  #crumbs .tool:hover { background:var(--sel); color:inherit; }
+  #crumbPop { display:none; position:fixed; z-index:10; min-width:200px; max-width:420px; max-height:320px; overflow:auto;
+    background:var(--bg); border:1px solid var(--line); border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,.18); padding:4px 0; }
+  #crumbPop .head { padding:3px 12px 5px; color:var(--muted); font-size:11px; border-bottom:1px solid var(--line); margin-bottom:3px; }
+  .tab .par { color:var(--muted); font-size:11px; }
   #status { padding:3px 10px; border-top:1px solid var(--line); color:var(--muted); min-height:16px; }
   #tabrow { display:flex; align-items:stretch; border-bottom:1px solid var(--line); }
   #tabrow #tabs { flex:1; border-bottom:none; }
@@ -55,12 +74,13 @@ enum MonacoPage {
 <body>
 <div id="app">
   <div id="side">
-    <div id="changesBox" style="display:none"><h4>Changes <span id="refreshChanges" title="Refresh">↻</span></h4><div id="changes"></div></div>
+    <div id="changesBox" style="display:none"><h4><span id="changesTitle" style="cursor:default">Changes</span><span><span id="changesView" title="View as List"></span>&nbsp; <span id="refreshChanges" title="Refresh">↻</span></span></h4><div id="changes"></div></div>
     <div id="treeBox"><h4>Files <span id="refreshTree" title="Refresh">↻</span></h4>
     <div id="tree"></div></div>
   </div>
   <div id="main">
     <div id="tabrow"><div id="tabs"></div><button id="mdToggle" title="Switch between the rendered view and the source"></button></div>
+    <div id="crumbs"></div>
     <div id="bar"></div>
     <div id="editor" style="display:none"></div>
     <div id="preview" style="display:none"></div>
@@ -69,6 +89,7 @@ enum MonacoPage {
     <div id="status"></div>
   </div>
 </div>
+<div id="crumbPop"></div>
 <!-- Before the AMD loader, so marked's UMD build sets window.marked instead of registering an AMD module. -->
 <script src="vs/ext/marked.umd.js"></script>
 <script src="vs/loader.js"></script>
@@ -80,7 +101,12 @@ const status = (t) => { $('status').textContent = t || ''; };
 const showTree = new URLSearchParams(location.search).get('tree') !== '0';
 // Without the tree (project panel), changes are listed in the app sidebar, so the page has no side column.
 const updateSide = () => { $('side').style.display = showTree ? 'block' : 'none'; };
-let monacoRef, editor, diffEditor, tabs = [], active = null, extMap = {}, lastChanges = [], diffBase = null;
+let monacoRef, editor, diffEditor, tabs = [], active = null, extMap = {}, lastChanges = [], lastTree = [], diffBase = null;
+// Changes panel: tree (grouped by folder, like VS Code's "View as Tree") or a flat list; folders the person closed.
+const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let changesAsTree = pref('ct.changesAsTree', '1') === '1';
+const collapsedDirs = new Set();
 
 const base = location.href.replace(/[^/]*$/, '');
 window.MonacoEnvironment = { getWorkerUrl: () => base + 'vs/base/worker/workerMain.js' };
@@ -114,6 +140,9 @@ require(['vs/editor/editor.main'], function () {
   loadChanges();
   $('refreshTree').onclick = () => { $('tree').innerHTML = ''; loadTree($('tree'), ''); };
   $('refreshChanges').onclick = loadChanges;
+  $('changesView').onclick = () => { changesAsTree = !changesAsTree; setPref('ct.changesAsTree', changesAsTree ? '1' : '0'); renderChanges(); };
+  document.addEventListener('mousedown', (ev) => { if (!ev.target.closest('#crumbPop') && !ev.target.closest('#crumbs .seg')) hidePop(); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hidePop(); });
   $('mdToggle').onclick = () => { if (active) setPreview(active, !active.preview); };
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyV, () => {
     if (active && isMarkdown(active.path) && !active.diff) setPreview(active, true);
@@ -284,24 +313,160 @@ async function loadTree(el, path, depth = 0) {
 async function loadChanges() {
   try {
     const r = await call('changes');
-    if (!r.git) { $('changesBox').style.display = 'none'; lastChanges = []; updateSide(); return; }
+    if (!r.git) { $('changesBox').style.display = 'none'; lastChanges = []; lastTree = []; updateSide(); return; }
     diffBase = r.base;
     lastChanges = r.files;
+    lastTree = r.tree || [];
     updateSide();
     $('changesBox').style.display = 'block';
-    const el = $('changes');
-    el.innerHTML = '';
-    if (!r.files.length) { el.innerHTML = '<div class="row" style="color:var(--muted)">No changes</div>'; }
-    for (const c of r.files) {
+    renderChanges();
+    if (active) renderCrumbs();
+  } catch (err) { status(String(err.message || err)); }
+}
+
+const statusClass = (st) => 'st st-' + (st === '?' ? 'A' : st);
+const changeOf = (path) => lastChanges.find(c => c.path === path);
+const counts = (c) => {
+  let h = '';
+  if (c.added > 0) h += '<span class="add">+' + c.added + '</span> ';
+  if (c.removed > 0) h += '<span class="del">−' + c.removed + '</span>';
+  return h ? '<span class="cnt">' + h.trim() + '</span>' : '';
+};
+
+// One changed file: status letter, name, (list view) its folder, lines added and removed.
+function changeRow(c, depth, showDir) {
+  const row = document.createElement('div');
+  row.className = 'row' + (c.status === 'D' ? ' gone' : '') + (active && active.path === c.path ? ' active' : '');
+  row.style.paddingLeft = (8 + depth * 12 + (depth ? 12 : 0)) + 'px';
+  const name = c.path.split('/').pop();
+  const dir = c.path.split('/').slice(0, -1).join('/');
+  row.innerHTML = counts(c) + '<span class="' + statusClass(c.status) + '">' + c.status + '</span><span class="nm"></span>'
+    + (showDir && dir ? '<span class="dir"></span>' : '');
+  row.querySelector('.nm').textContent = name;
+  if (showDir && dir) row.querySelector('.dir').textContent = dir;
+  row.title = c.path;
+  row.dataset.path = c.path;
+  row.onclick = () => openFile(c.path, isModified(c.status), c.status === 'D');
+  return row;
+}
+
+function renderChanges() {
+  const el = $('changes');
+  el.innerHTML = '';
+  $('changesTitle').textContent = 'Changes' + (lastChanges.length ? ' ' + lastChanges.length : '');
+  $('changesView').textContent = changesAsTree ? '☰' : '⋮';
+  $('changesView').title = changesAsTree ? 'View as List' : 'View as Tree';
+  if (!lastChanges.length) { el.innerHTML = '<div class="row" style="color:var(--muted)">No changes</div>'; return; }
+  if (!changesAsTree) { for (const c of lastChanges) el.appendChild(changeRow(c, 0, true)); return; }
+  const walk = (nodes, depth) => {
+    for (const n of nodes) {
+      if (!n.dir) { el.appendChild(changeRow(changeOf(n.path) || n, depth, false)); continue; }
+      const open = !collapsedDirs.has(n.path);
       const row = document.createElement('div');
       row.className = 'row';
-      row.innerHTML = '<span class="st st-' + (c.status === '?' ? 'A' : c.status) + '">' + c.status + '</span>';
-      row.appendChild(document.createTextNode(c.path));
-      row.title = c.path;
-      row.onclick = () => openFile(c.path, isModified(c.status), c.status === 'D');
+      row.style.paddingLeft = (8 + depth * 12) + 'px';
+      row.innerHTML = '<span class="chev">' + (open ? '▾' : '▸') + '</span><span class="nm"></span>';
+      row.querySelector('.nm').textContent = n.name;
+      row.title = n.path;
+      row.onclick = () => { open ? collapsedDirs.add(n.path) : collapsedDirs.delete(n.path); renderChanges(); };
       el.appendChild(row);
+      if (open) walk(n.children || [], depth + 1);
     }
-  } catch (err) { status(String(err.message || err)); }
+  };
+  walk(lastTree, 0);
+}
+
+// Breadcrumb above the editor: where the file lives. Each segment opens a list of the files beside it;
+// Copy Path copies the path (⌥ for the full path). A changed file shows how it changed.
+function renderCrumbs() {
+  const el = $('crumbs');
+  if (!active) { el.style.display = 'none'; return; }
+  el.style.display = 'flex';
+  el.innerHTML = '';
+  const path = document.createElement('div');
+  path.className = 'path';
+  const parts = active.path.split('/');
+  parts.forEach((p, i) => {
+    if (i) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; path.appendChild(s); }
+    const seg = document.createElement('span');
+    const last = i === parts.length - 1;
+    seg.className = 'seg' + (last ? ' file' : '');
+    seg.textContent = p;
+    const dir = parts.slice(0, i).join('/');
+    if (last) {
+      seg.title = 'Show the other files in ' + (dir || 'the top folder');
+      seg.onclick = (ev) => togglePop(seg, dir);
+    } else {
+      seg.title = parts.slice(0, i + 1).join('/');
+      seg.onclick = (ev) => togglePop(seg, parts.slice(0, i + 1).join('/'));
+    }
+    path.appendChild(seg);
+  });
+  el.appendChild(path);
+  const c = changeOf(active.path);
+  if (c) {
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    const word = { M: 'Modified', A: 'Added', '?': 'New', D: 'Deleted', R: 'Renamed' }[c.status] || c.status;
+    tag.innerHTML = '<span class="' + statusClass(c.status) + '" style="width:auto">' + word + '</span> ' + counts(c).replace('class="cnt"', '');
+    if (active.diff) tag.title = 'Compared with ' + (diffBase || 'HEAD').slice(0, 8);
+    el.appendChild(tag);
+  }
+  const copy = document.createElement('span');
+  copy.className = 'tool';
+  copy.textContent = 'Copy Path';
+  copy.title = 'Copy the path from the project folder (⌥-click: the full path)';
+  copy.onclick = async (ev) => {
+    try { const t = await call('copy', { path: active.path, absolute: ev.altKey }); status('Copied ' + t); }
+    catch (err) { status(String(err.message || err)); }
+  };
+  el.appendChild(copy);
+}
+
+function hidePop() { const p = $('crumbPop'); p.style.display = 'none'; p.dataset.anchor = ''; }
+
+// Lists a folder under its breadcrumb segment; folders open in place, files open in a tab.
+async function togglePop(anchor, dir) {
+  const pop = $('crumbPop');
+  if (pop.style.display === 'block' && pop.dataset.anchor === anchor.textContent + '|' + dir) { hidePop(); return; }
+  pop.dataset.anchor = anchor.textContent + '|' + dir;
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 220)) + 'px';
+  pop.style.top = (r.bottom + 2) + 'px';
+  await fillPop(dir);
+}
+
+async function fillPop(dir) {
+  const pop = $('crumbPop');
+  let entries;
+  try { entries = await call('list', { path: dir }); } catch (err) { status(String(err.message || err)); return; }
+  pop.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'head';
+  head.textContent = (dir || 'Top folder') + '/';
+  pop.appendChild(head);
+  if (dir) {
+    const up = document.createElement('div');
+    up.className = 'row'; up.textContent = '‹ ..';
+    up.onclick = () => fillPop(dir.split('/').slice(0, -1).join('/'));
+    pop.appendChild(up);
+  }
+  for (const e of entries) {
+    const row = document.createElement('div');
+    const c = e.dir ? null : changeOf(e.path);
+    row.className = 'row' + (active && active.path === e.path ? ' active' : '');
+    row.innerHTML = (c ? counts(c) + '<span class="' + statusClass(c.status) + '">' + c.status + '</span>' : '<span class="st"></span>')
+      + '<span class="nm"></span>';
+    row.querySelector('.nm').textContent = (e.dir ? '▸ ' : '') + e.name;
+    row.title = e.path;
+    row.onclick = () => {
+      if (e.dir) { fillPop(e.path); return; }
+      hidePop();
+      openFile(e.path, !!c && isModified(c.status));
+    };
+    pop.appendChild(row);
+  }
+  pop.style.display = 'block';
 }
 
 async function openFile(path, asDiff = false, deleted = false) {
@@ -358,18 +523,52 @@ function activate(tab) {
   }
   renderTabs();
   renderBar();
-  status(tab.path + (tab.diff ? '  ·  diff against ' + (diffBase || 'HEAD').slice(0, 8) : ''));
+  renderCrumbs();
+  hidePop();
+  for (const r of document.querySelectorAll('#changes .row[data-path]')) r.classList.toggle('active', r.dataset.path === tab.path);
+  status(tab.diff ? 'Diff against ' + (diffBase || 'HEAD').slice(0, 8) : '');
+}
+
+// Folder to show after a tab's name when another open tab has the same name (as VS Code does):
+// as many parent folders as it takes to tell them apart.
+function tabParents() {
+  const out = new Map();
+  const byName = new Map();
+  for (const t of tabs) {
+    const n = t.path.split('/').pop();
+    if (!byName.has(n)) byName.set(n, new Set());
+    byName.get(n).add(t.path);
+  }
+  for (const paths of byName.values()) {
+    if (paths.size < 2) continue;
+    const list = [...paths].map(p => p.split('/').slice(0, -1));
+    for (let k = 1; k <= Math.max(...list.map(l => l.length)); k++) {
+      const labels = list.map(l => l.slice(-k).join('/'));
+      if (new Set(labels).size === labels.length || k === Math.max(...list.map(l => l.length))) {
+        [...paths].forEach((p, i) => out.set(p, labels[i] || '.'));
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 function renderTabs() {
   const el = $('tabs');
   el.innerHTML = '';
+  const parents = tabParents();
   for (const t of tabs) {
     const d = document.createElement('div');
     d.className = 'tab' + (t === active ? ' active' : '');
     const name = t.path.split('/').pop();
     d.title = t.path;
     d.appendChild(document.createTextNode((t.diff ? 'Δ ' : '') + name + (t.dirty ? ' ●' : '')));
+    if (parents.has(t.path)) {
+      const par = document.createElement('span');
+      par.className = 'par';
+      par.textContent = parents.get(t.path);
+      d.appendChild(par);
+    }
     const x = document.createElement('span');
     x.className = 'x'; x.textContent = '×';
     x.onclick = (ev) => { ev.stopPropagation(); closeTab(t); };
@@ -386,7 +585,7 @@ function closeTab(t) {
     if (tabs.length) activate(tabs[tabs.length - 1]);
     else { active = null; editor.setModel(null); if (diffEditor) diffEditor.setModel(null);
            $('editor').style.display = 'none'; $('diff').style.display = 'none'; $('preview').style.display = 'none';
-           $('empty').style.display = 'flex'; updateMdToggle(); renderTabs(); renderBar(); status(''); }
+           $('empty').style.display = 'flex'; updateMdToggle(); renderTabs(); renderBar(); renderCrumbs(); status(''); }
   }
   setTimeout(() => { t.model.dispose(); if (t.original) t.original.dispose(); }, 0);
 }
