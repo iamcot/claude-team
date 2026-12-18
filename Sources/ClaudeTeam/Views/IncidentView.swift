@@ -347,12 +347,13 @@ struct IncidentView: View {
         let all = i.data.steps
         let shown = shownStep(all)
         let bars = IncidentTimeline.bars(all)
-        let timeline = showTimeline && bars.count >= 2
+        let canTimeline = bars.count >= 2 || all.contains { $0.toggle != nil } && all.count >= 2
+        let timeline = showTimeline && canTimeline
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 SectionTitle("Path of the failed request")
                 Spacer(minLength: 4)
-                if bars.count >= 2 {
+                if canTimeline {
                     Picker("", selection: $showTimeline) {
                         Text("Path").tag(false)
                         Text("Timeline").tag(true)

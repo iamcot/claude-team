@@ -93,7 +93,7 @@ struct TimelineMap: View {
         let timed = sorted.filter { bar($0.order) != nil || ($0.status == .notFound && previousEnd($0.order) != nil) }
         let untimed = sorted.filter { s in !timed.contains { $0.order == s.order } }
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: Self.gap) {
+            if !bars.isEmpty { HStack(spacing: Self.gap) {
                 Color.clear.frame(width: labelWidth, height: 1)
                 HStack {
                     Text(Self.clockFormat.string(from: start) + " UTC")
@@ -103,7 +103,7 @@ struct TimelineMap: View {
                 .scaledFont(size: 9, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .frame(width: track)
-            }
+            } }
             ForEach(timed, id: \.order) { s in row(s) }
             if !untimed.isEmpty {
                 // Steps with no time: small chips, still clickable.

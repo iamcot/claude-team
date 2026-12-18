@@ -278,3 +278,6 @@
 
 ## 2026-12-18 — Bề rộng cửa sổ canvas
 - Bề rộng tự động của cửa sổ giới hạn 580–860 (trước đó giãn theo màn hình). Kéo mép phải để đổi (420–1400), double-click để về tự động; độ rộng đã kéo được nhớ theo từng cửa sổ (UserDefaults `canvasWidths`).
+
+## 2026-12-18 — Timeline với toggle không có giờ
+- Nút Path/Timeline trước chỉ hiện khi có ≥2 step có giờ nên biến mất khi toggle không có giờ. Giờ hiện khi có toggle (và ≥2 step); step không giờ nằm ở hàng "No time", trục giờ ẩn khi chưa có bar nào.
