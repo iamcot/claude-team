@@ -17,7 +17,7 @@ final class JiraStore: ObservableObject {
         case mine, board
     }
 
-    static let filtersKey = "claudeteam.jira.filters"
+    nonisolated static let filtersKey = "claudeteam.jira.filters"
     static let filterKey = "claudeteam.jira.filter"
     static let sortKey = "claudeteam.jira.sort"
     static let groupKey = "claudeteam.jira.group"

@@ -136,7 +136,7 @@ final class AppModel: ObservableObject {
     private var keyMonitor: Any?
 
     static let claudePathKey = "claudeteam.claudePath"
-    static let codexPathKey = "claudeteam.codexPath"
+    nonisolated static let codexPathKey = "claudeteam.codexPath"
     static let lastProjectKey = "claudeteam.lastProjectId"
     static let defaultModelKey = "claudeteam.defaultModel"
     static let maxThreadsKey = "claudeteam.maxThreads"
@@ -146,12 +146,12 @@ final class AppModel: ObservableObject {
     static let handoffTokensKey = "claudeteam.handoffTokens"
     static let chromeEnabledKey = "claudeteam.chromeDevTools"
     /// Empty = connect to the running Chrome with `--autoConnect`; else a `--browserUrl` such as http://127.0.0.1:9222.
-    static let chromeURLKey = "claudeteam.chromeDevToolsURL"
+    nonisolated static let chromeURLKey = "claudeteam.chromeDevToolsURL"
     /// How threads reach Chrome: `claude` (Chrome just for Claude, started by the app, default), `mine` (my running
     /// Chrome via `--autoConnect`, Chrome asks each time) or `url` (the Browser URL setting).
-    static let chromeModeKey = "claudeteam.chromeMode"
+    nonisolated static let chromeModeKey = "claudeteam.chromeMode"
     /// Every team's repositories, one per line ("SCT: ~/code/sct" or a repository URL), for incident investigations.
-    static let otherCodeKey = "claudeteam.otherCode"
+    nonisolated static let otherCodeKey = "claudeteam.otherCode"
     /// Labels for classifying incidents (KPI), one field per line; see `IncidentScheme`.
     /// Glass canvas view (threads as cards on a dark canvas) instead of the classic three columns.
     static let glassCanvasKey = "claudeteam.glassCanvas"

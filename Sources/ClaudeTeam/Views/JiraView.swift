@@ -1110,10 +1110,17 @@ struct JiraRichText: View {
             if link == nil { ns.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range) }
         }
         while ns.string.hasSuffix("\n") { ns.deleteCharacters(in: NSRange(location: ns.length - 1, length: 1)) }
-        guard var out = try? AttributedString(ns, including: \.appKit) else { return nil }
         // SwiftUI's Text draws SwiftUI fonts and colours, not AppKit ones: copy them over (bold, code, headings).
+        // Fonts are read from the NSAttributedString (NSFont is not Sendable, so not read through AttributedString runs).
+        var fonts: [(NSRange, Font)] = []
+        ns.enumerateAttribute(.font, in: NSRange(location: 0, length: ns.length)) { v, r, _ in
+            if let f = v as? NSFont { fonts.append((r, Font(f as CTFont))) }
+        }
+        guard var out = try? AttributedString(ns, including: \.appKit) else { return nil }
+        for (r, f) in fonts {
+            if let range = Range(r, in: out) { out[range].font = f }
+        }
         for run in out.runs {
-            if let f = run.appKit.font { out[run.range].font = Font(f as CTFont) }
             if let c = run.appKit.foregroundColor, run.link == nil { out[run.range].foregroundColor = Color(nsColor: c) }
         }
         return out
