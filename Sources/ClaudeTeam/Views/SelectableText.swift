@@ -18,8 +18,36 @@ struct SelectableText: NSViewRepresentable {
     /// measures again (with the width it really got).
     @State private var remeasure = 0
 
+    /// A click anywhere outside a text view clears its selection (otherwise the dark "inactive" selection stays until
+    /// another text is clicked). One monitor for all texts; each view checks whether the click was outside of it.
+    static let clickOutside = Notification.Name("claudeteam.selectableText.clickOutside")
+    private static var monitor: Any?
+    static func installClickMonitor() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            NotificationCenter.default.post(name: clickOutside, object: event)
+            return event
+        }
+    }
+
     final class WrappingTextView: NSTextView {
         var onFrame: ((NSSize) -> Void)?
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
+            guard window != nil else { return }
+            observer = NotificationCenter.default.addObserver(forName: SelectableText.clickOutside, object: nil, queue: .main) { [weak self] note in
+                guard let self, let event = note.object as? NSEvent, self.selectedRange().length > 0,
+                      event.window === self.window else { return }
+                let point = self.convert(event.locationInWindow, from: nil)
+                if !self.bounds.contains(point) { self.setSelectedRange(NSRange(location: 0, length: 0)) }
+            }
+        }
+
+        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+
         override func setFrameSize(_ newSize: NSSize) {
             super.setFrameSize(newSize)
             textContainer?.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
@@ -29,6 +57,7 @@ struct SelectableText: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextView {
         let tv = WrappingTextView()
+        Self.installClickMonitor()
         // Inline `code` gets a rounded tint behind it instead of a plain rectangle.
         tv.textContainer?.replaceLayoutManager(CodeBackgroundLayoutManager())
         tv.isEditable = false

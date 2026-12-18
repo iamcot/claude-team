@@ -354,8 +354,10 @@ struct ChecksList: View {
                 .scaledFont(size: 11)
             }
             ForEach(Array(checks.enumerated()), id: \.offset) { _, c in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: c.verdict.icon).scaledFont(size: 11).foregroundStyle(c.verdict.color)
+                HStack(alignment: .top, spacing: 6) {
+                    // Aligned to the first line by hand: the text is an AppKit view, which has no text baseline.
+                    Image(systemName: c.verdict.icon).scaledFont(size: 12).foregroundStyle(c.verdict.color)
+                        .padding(.top, 1)
                         .help(c.verdict.label)
                     // The whole text, selectable (a clamped text cannot be selected and copied).
                     VStack(alignment: .leading, spacing: 2) {
