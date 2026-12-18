@@ -226,4 +226,70 @@ final class ReviewTests: XCTestCase {
         XCTAssertTrue(t2.contains("conflict"))
         XCTAssertTrue(t2.contains("review_checks"))
     }
+
+    func testCheckBoardGroupsByFileAndLine() {
+        let root = "/work/wt"
+        let review = ThreadReview(targetId: "t", reviewerId: "r", reviewerEngine: .codex, lenses: [.correctness, .performance],
+                                  status: .done, checks: [
+            ReviewCheck(lens: .performance, claim: "query per tenant", verdict: .broken, file: "/work/wt/Sources/Sync.swift", line: 85),
+            ReviewCheck(lens: .correctness, claim: "empty list", verdict: .holds, file: "Sources/Sync.swift", line: 12),
+            ReviewCheck(lens: .correctness, claim: "resume", verdict: .open),
+        ])
+        let mutation = ThreadReview(kind: .mutation, targetId: "t", reviewerId: "m", reviewerEngine: .codex,
+                                    lenses: [.correctness], status: .done, checks: [
+            ReviewCheck(lens: .correctness, claim: "count > 0 → >= 0", verdict: .broken,
+                        file: "/work/repo/.claude-team/checks/mutation-sync-ab12cd/Sources/Sync.swift", line: 86),
+            ReviewCheck(lens: .correctness, claim: "delay * 2 → + 2", verdict: .broken,
+                        file: "/work/repo/.claude-team/checks/mutation-sync-ab12cd/Sources/Retry.swift", line: 15),
+        ])
+        let b = CheckBoard(reviews: [review, mutation], root: root, otherRoots: ["/work/repo"], exists: { _ in true })
+        XCTAssertEqual(b.files.map(\.path), ["Sources/Retry.swift", "Sources/Sync.swift"])
+        XCTAssertEqual(b.files[1].lines.map(\.line), [12, 85, 86])
+        XCTAssertEqual(b.files[1].openPath, "/work/wt/Sources/Sync.swift")
+        XCTAssertEqual(b.loose.map(\.check.claim), ["resume"])
+        // Previous/Next order: file by file, line by line.
+        XCTAssertEqual(b.problems.map(\.check.claim), ["delay * 2 → + 2", "query per tenant", "count > 0 → >= 0"])
+        XCTAssertEqual(b.verdict, "Not ready to merge: 3 problems proven, 1 open")
+        XCTAssertEqual(b.blindLenses, [.security, .usability])
+        XCTAssertEqual(b.files[1].lines[1].worst, .broken)
+        XCTAssertEqual(b.files[1].lines[0].worst, .holds)
+
+        // A test file that only exists in the check's copy opens there.
+        let ticket = ThreadReview(kind: .ticket, targetId: "t", reviewerId: "k", reviewerEngine: .codex, lenses: [.correctness],
+                                  status: .done, checks: [
+            ReviewCheck(lens: .correctness, claim: "AC3 retries at most 3 times", verdict: .broken,
+                        file: "/work/repo/.claude-team/checks/ticket-sync-ff00aa/Tests/Retry.ticket.test.swift", line: 4),
+        ])
+        let t = CheckBoard(reviews: [ticket], root: root, exists: { $0.hasPrefix("/work/wt/Sources") })
+        XCTAssertEqual(t.files.first?.path, "Tests/Retry.ticket.test.swift")
+        XCTAssertEqual(t.files.first?.openPath, "/work/repo/.claude-team/checks/ticket-sync-ff00aa/Tests/Retry.ticket.test.swift")
+    }
+
+    func testCheckBoardVerdicts() {
+        func board(_ checks: [ReviewCheck], status: ReviewStatus = .done) -> CheckBoard {
+            CheckBoard(reviews: [ThreadReview(targetId: "t", reviewerId: "r", reviewerEngine: .codex, lenses: [.correctness],
+                                              status: status, checks: checks)], root: "/w", exists: { _ in false })
+        }
+        XCTAssertEqual(CheckBoard(reviews: [], root: "/w").verdict, "Nothing checked yet")
+        XCTAssertEqual(board([], status: .running).verdict, "Checking…")
+        XCTAssertEqual(board([], status: .failed).verdict, "The checks did not finish")
+        XCTAssertEqual(board([ReviewCheck(lens: .correctness, claim: "a", verdict: .holds)]).verdict, "No problems proven")
+        XCTAssertEqual(board([ReviewCheck(lens: .correctness, claim: "a", verdict: .open)]).verdict, "No problems proven, 1 still open")
+        XCTAssertEqual(board([ReviewCheck(lens: .correctness, claim: "a", verdict: .broken)]).verdict, "Not ready to merge: 1 problem proven")
+        // Outside every root: the path stays as written, and opens as written.
+        let b = board([ReviewCheck(lens: .correctness, claim: "a", verdict: .broken, file: "/elsewhere/x.swift", line: 1)])
+        XCTAssertEqual(b.files.first?.path, "/elsewhere/x.swift")
+        XCTAssertEqual(b.files.first?.openPath, "/elsewhere/x.swift")
+    }
+
+    func testFixRequestForOneFinding() {
+        let a = ReviewCheck(lens: .correctness, claim: "alpha bug", verdict: .broken)
+        let c = ReviewCheck(lens: .correctness, claim: "beta bug", verdict: .broken)
+        let r = ThreadReview(targetId: "t", reviewerId: "r", reviewerEngine: .codex, lenses: [.correctness], status: .done,
+                             checks: [a, c])
+        let one = r.fixRequest(only: [c]) ?? ""
+        XCTAssertTrue(one.contains("1. [Correctness and edge cases] beta bug"))
+        XCTAssertFalse(one.contains("alpha bug"))
+        XCTAssertNil(r.fixRequest(only: [ReviewCheck(lens: .security, claim: "not in the run", verdict: .broken)]))
+    }
 }

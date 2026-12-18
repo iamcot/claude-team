@@ -370,8 +370,10 @@ public struct ThreadReview: Codable, Equatable, Sendable {
     }
 
     /// Message to the writer thread with the broken findings (button "Send Problems to Thread").
-    public func fixRequest() -> String? {
-        let b = broken
+    /// Message to the writer thread with the broken findings; `only` narrows it to some of them (one finding sent from
+    /// the Checks tab).
+    public func fixRequest(only: [ReviewCheck]? = nil) -> String? {
+        let b = only.map { o in broken.filter { o.contains($0) } } ?? broken
         guard !b.isEmpty else { return nil }
         var lines: [String]
         switch kind {

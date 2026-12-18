@@ -735,6 +735,12 @@ public final class ThreadManager: ObservableObject {
         return sendFromApp(targetId, text)
     }
 
+    /// Checks tab: send one broken finding (or a few) to the writer thread.
+    public func sendChecksToWriter(_ kind: ReviewKind, _ targetId: String, _ checks: [ReviewCheck]) -> Bool {
+        guard let text = reviews[ThreadReview.key(kind, targetId)]?.fixRequest(only: checks) else { return false }
+        return sendFromApp(targetId, text)
+    }
+
     private func setStatus(_ id: String, _ s: ThreadStatus) {
         guard let t = thread(id), t.status != s else { return }
         DiagLog.shared.log("thread \(id) \(t.status.rawValue) -> \(s.rawValue)")

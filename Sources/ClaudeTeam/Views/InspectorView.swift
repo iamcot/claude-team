@@ -272,6 +272,8 @@ struct ThreadChat: View {
     var onHeaderDoubleClick: (() -> Void)?
     /// Why a check did not start (shown in an alert).
     @State private var reviewNote: String?
+    /// Checks tab instead of the chat (offered once the thread has a check run).
+    @State private var showChecks = false
 
     /// The checks menu (shield) is offered for work threads.
     private var canCheck: Bool { thread.mode == .code && !manager.isReviewer(thread.id) }
@@ -316,7 +318,10 @@ struct ThreadChat: View {
                 if canCheck {
                     Menu {
                         ForEach(ReviewKind.allCases, id: \.self) { kind in
-                            Button(kind.actionLabel) { reviewNote = manager.requestCheck(kind, thread.id) }
+                            Button(kind.actionLabel) {
+                                reviewNote = manager.requestCheck(kind, thread.id)
+                                if reviewNote == nil { showChecks = true }
+                            }
                                 .disabled(!manager.canCheck(kind, thread.id))
                         }
                     } label: { Image(systemName: "checkmark.shield") }
@@ -372,12 +377,36 @@ struct ThreadChat: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { onHeaderDoubleClick?() }
             Divider()
-            ForEach(manager.checks(for: thread.id), id: \.kind) { r in
-                ReviewStrip(review: r, manager: manager, app: app)
+            let checks = manager.checks(for: thread.id)
+            if !checks.isEmpty {
+                HStack(spacing: 8) {
+                    Picker("", selection: $showChecks) {
+                        Text("Chat").tag(false)
+                        Text("Checks").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    Spacer(minLength: 6)
+                    let broken = checks.reduce(0) { $0 + $1.broken.count }
+                    let openCount = checks.reduce(0) { $0 + $1.checks.filter { $0.verdict == .open }.count }
+                    if checks.contains(where: { $0.status == .running }) { ProgressView().controlSize(.mini) }
+                    Text(broken > 0 ? "\(broken) proven" + (openCount > 0 ? " · \(openCount) open" : "") : openCount > 0 ? "\(openCount) open" : "no problems proven")
+                        .scaledFont(size: 11, weight: broken > 0 ? .semibold : .regular)
+                        .foregroundStyle(broken > 0 ? Color.red : .secondary)
+                        .lineLimit(1)
+                        .help(checks.map(\.badge).joined(separator: "\n"))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
                 Divider()
             }
-            ChatView(session: session, placeholder: "Steer this thread…") { id, choice in
-                app.decide(id, choice)
+            if showChecks && !checks.isEmpty {
+                ChecksView(thread: thread, manager: manager, app: app)
+            } else {
+                ChatView(session: session, placeholder: "Steer this thread…") { id, choice in
+                    app.decide(id, choice)
+                }
             }
         }
         .alert("Check not started", isPresented: Binding(get: { reviewNote != nil }, set: { if !$0 { reviewNote = nil } })) {
