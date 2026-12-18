@@ -736,13 +736,22 @@ private struct PathMap: View {
         let color = s.status.color
         return VStack(spacing: 4) {
             ZStack {
-                Circle().fill(color.opacity(on ? 0.3 : 0.14))
-                if s.isExternal {
-                    Circle().stroke(color, style: StrokeStyle(lineWidth: on ? 2.5 : 1.5, dash: [4, 3]))
+                if s.toggle != nil {
+                    // A feature toggle / config switch: a rounded square with a switch icon, not a round step.
+                    RoundedRectangle(cornerRadius: 9).fill(Color.purple.opacity(on ? 0.3 : 0.14))
+                    RoundedRectangle(cornerRadius: 9).stroke(Color.purple, lineWidth: on ? 2.5 : 1.2)
+                    Image(systemName: "switch.2").scaledFont(size: 14).foregroundStyle(Color.purple)
                 } else {
-                    Circle().stroke(color, lineWidth: on ? 2.5 : 1.2)
+                    Circle().fill(color.opacity(on ? 0.3 : 0.14))
+                    if s.isExternal {
+                        Circle().stroke(color, style: StrokeStyle(lineWidth: on ? 2.5 : 1.5, dash: [4, 3]))
+                    } else {
+                        Circle().stroke(color, lineWidth: on ? 2.5 : 1.2)
+                    }
                 }
-                if s.status == .ok || s.status == .unknown || s.status == .skipped {
+                if s.toggle != nil {
+                    EmptyView()
+                } else if s.status == .ok || s.status == .unknown || s.status == .skipped {
                     Text("\(s.order)").scaledFont(size: 12, weight: .semibold).foregroundStyle(color)
                 } else {
                     Image(systemName: s.status.icon).scaledFont(size: 14).foregroundStyle(color)
@@ -755,7 +764,15 @@ private struct PathMap: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .frame(width: Self.nodeWidth)
-            if let team = s.team {
+            if let t = s.toggle {
+                Text(t.badge)
+                    .scaledFont(size: 9, weight: .bold)
+                    .foregroundStyle(t.isOn == false ? Color.orange : t.isOn == true ? Color.green : Color.purple)
+                    .lineLimit(1)
+                    .padding(.horizontal, 4)
+                    .background(RoundedRectangle(cornerRadius: 3).fill((t.isOn == false ? Color.orange : t.isOn == true ? Color.green : Color.purple).opacity(0.16)))
+                    .frame(maxWidth: Self.nodeWidth)
+            } else if let team = s.team {
                 Text(team)
                     .scaledFont(size: 9, weight: .bold)
                     .foregroundStyle(Color.purple)
@@ -819,6 +836,7 @@ private struct StepDetail: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if let t = step.toggle { toggleCard(t) }
             if let c = clue { quote(c) } else if step.clueId != nil, let r = removeFromPath {
                 HStack {
                     Text("The clue of this step was removed.").scaledFont(size: 11).foregroundStyle(.secondary)
@@ -851,6 +869,31 @@ private struct StepDetail: View {
 }
 
 extension StepDetail {
+    /// A feature toggle / config switch: what changed, where and by which commit.
+    fileprivate func toggleCard(_ t: IncidentToggle) -> some View {
+        let change = [t.previous, t.value].compactMap { $0 }.joined(separator: " → ")
+        var lines: [String] = []
+        if let s = t.scope { lines.append("Where: \(s)") }
+        if let r = t.repo { lines.append("Repository: \(r)" + (t.commit.map { " @ \($0)" } ?? "")) }
+        else if let c = t.commit { lines.append("Commit: \(c)") }
+        if let a = t.author { lines.append("By: \(a)") }
+        if let at = step.startedAt { lines.append("At: \(at)") }
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "switch.2").foregroundStyle(Color.purple).scaledFont(size: 13)
+            VStack(alignment: .leading, spacing: 2) {
+                SelectableText(text: t.name + (change.isEmpty ? "" : "  " + change), font: .monospacedSystemFont(ofSize: 12, weight: .semibold), fillWidth: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !lines.isEmpty {
+                    SelectableText(text: lines.joined(separator: "\n"), font: .systemFont(ofSize: 11), fillWidth: true, color: .secondaryLabelColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.purple.opacity(0.09)))
+    }
+
     /// Another team's reply, word for word, with who sent it and when.
     fileprivate func quote(_ c: IncidentClue) -> some View {
         let lines = c.text.split(separator: "\n", omittingEmptySubsequences: false)

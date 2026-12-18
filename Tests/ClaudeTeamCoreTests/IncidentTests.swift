@@ -222,6 +222,34 @@ final class IncidentTests: XCTestCase {
         XCTAssertTrue(IncidentPrompts.rawLogs(m.incident(i.id)!, step: m.incident(i.id)!.data.steps[0]).contains("order 1"))
     }
 
+    func testToggleStepKeepsTimeAndBadge() throws {
+        let (m, _, _) = try makeManager()
+        let i = m.open(jiraKey: "SDFENG-6269", title: "Toggle").incident
+        for n in 1...2 {
+            _ = m.handle(method: "incident_step", params: ["incident_id": .string(i.id), "order": .number(Double(n)), "title": .string("Step \(n)"),
+                                                           "started_at": .string("2026-12-15T08:4\(n):00Z")], caller: "orch:x")
+        }
+        _ = m.handle(method: "incident_step", params: [
+            "incident_id": .string(i.id), "order": 2, "insert": true, "title": "ft_bug_gcr switched OFF in eu20", "status": "warning",
+            "toggle": ["name": "ft_bug_gcr", "value": "OFF", "previous": "ON", "scope": "eu20 / all tenants",
+                       "repo": "landscape-config", "commit": "a1b2c3d", "at": "2026-12-15T08:40:30Z"],
+        ], caller: "orch:x")
+        let d = m.incident(i.id)!.data
+        XCTAssertEqual(d.steps.map(\.order), [1, 2, 3])
+        let t = try XCTUnwrap(d.steps[1].toggle)
+        XCTAssertEqual(t.name, "ft_bug_gcr")
+        XCTAssertEqual(t.isOn, false)
+        XCTAssertEqual(t.badge, "OFF")
+        XCTAssertEqual(d.steps[1].startedAt, "2026-12-15T08:40:30Z")
+        XCTAssertEqual(d.steps[1].label, "ft_bug_gcr OFF")
+        // The timeline places it between the two steps.
+        let bars = IncidentTimeline.bars(d.steps)
+        XCTAssertEqual(bars.map(\.order), [1, 2, 3])
+        XCTAssertTrue(bars[1].start > bars[0].start && bars[1].start < bars[2].start)
+        XCTAssertEqual(IncidentToggle(name: "x", value: "2").badge, "2")
+        XCTAssertTrue(IncidentPrompts.threadBrief(incidentId: "i").contains("toggle"))
+    }
+
     func testSchemeLabelsAndCSV() throws {
         let scheme = IncidentScheme(text: IncidentScheme.defaultText + "\n# comment: x\nbroken line")
         XCTAssertEqual(scheme.fields.map(\.name), ["zeros-src", "zeros-silent", "zeros-det", "zeros-cause", "zeros-left"])

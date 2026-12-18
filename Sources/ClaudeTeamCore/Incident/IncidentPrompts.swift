@@ -14,6 +14,20 @@ public enum IncidentPrompts {
         return "Code of other systems (read it, and its git log, when the evidence points there; a repository URL is cloned (git clone --depth 200) into ~/.claudeteam/repos/<name> when first needed, or pulled if already there; a line may also be a folder holding many repositories or an organization/group URL, one repository per service: pick the one named like the service in the logs (e.g. sct-sourcing-service), listing the folder or the organization's repositories to find it; ask the user for a path or a repository URL if one you need is missing):\n\(t)"
     }
 
+    /// Feature toggles and config changes as the key moments of an incident.
+    static let toggleTask = """
+    Feature toggles and config: a bug often starts the moment a toggle or config value was switched. (1) From the code \
+    on the failing path, list the toggles and config keys that change its behaviour. (2) Find the landscape and product \
+    config repositories among the code folders given (lines named landscape, product config or config; ask me for \
+    their path or URL if there are none) and read their git history for those keys (git log -S'<key>' -p, git blame; \
+    per landscape, tenant or solution file): when each was switched ON or OFF, in which commit, by whom, for which \
+    landscape. (3) Put those times next to the first failure, the last good run and the deploys: a switch just before \
+    the first failure, or a toggle that is OFF where the failing tenant runs, strengthens the guess; one whose time \
+    does not fit rules it out. Say which in the guess note. (4) Record every relevant switch with incident_step \
+    (toggle {name, value, previous, scope, repo, commit, author, at}), inserted where its time falls among the other \
+    steps, and mention it in the chain.
+    """
+
     public static func investigate(incidentId: String, jiraKey: String, ticket: String, continuing: Bool,
                                    otherCode: String = "", notesFolder: String = "") -> String {
         let notes = notesFolder.isEmpty ? "" : "- First, have the threads search the firefighter notes in \(notesFolder) "
@@ -39,6 +53,7 @@ public enum IncidentPrompts {
         When one guess holds, ask its thread to reproduce it with a test (that thread may need to write the test in its worktree), and set reproduced.
         - When the leading guess reaches about 80% and no one has challenged it yet (incident_read shows no checks), start \
         one more research thread (incident_id \(incidentId)) to challenge it: \(Self.challengeTask)
+        - Ask at least one thread to follow the toggles: \(Self.toggleTask)
         - Tell me briefly what each thread is checking. \(JiraPrompts.readOnlyNote)
         - \(Self.otherCode(otherCode)) Pass these paths on to the threads.
 
@@ -74,6 +89,7 @@ public enum IncidentPrompts {
         - started_at / ended_at on each step: time of its first and last log line (ISO 8601), for the timeline.
         - The user may add clues (query results, logs another team sent): incident_read shows them under clues.
         - Check recent code changes on every side involved (git log of the relevant files and repos) before concluding.
+        - Feature toggles and config: \(Self.toggleTask)
         - \(Self.otherCode(otherCode))
         - Keep text short: a headline and short step titles; put the evidence in attachments (raw log lines, code with \
         start_line), not in long sentences.

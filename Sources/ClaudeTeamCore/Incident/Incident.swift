@@ -223,6 +223,8 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     public var endedAt: String?
     /// The logs of this request next to those of a good request of the same kind, to see where they part.
     public var compare: IncidentLogCompare?
+    /// The step is a feature toggle or config change at a point in time (from the landscape / product config repos).
+    public var toggle: IncidentToggle?
 
     public init(order: Int, title: String, time: String? = nil, status: IncidentStepStatus = .unknown,
                 result: String? = nil, detail: String? = nil, attachments: [IncidentAttachment] = [],
@@ -237,7 +239,7 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case order, title, label, time, status, result, detail, attachments, clueId = "clue_id", team,
-             startedAt = "started_at", endedAt = "ended_at", compare
+             startedAt = "started_at", endedAt = "ended_at", compare, toggle
     }
 
     public init(from decoder: Decoder) throws {
@@ -255,6 +257,45 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
         endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
         compare = try c.decodeIfPresent(IncidentLogCompare.self, forKey: .compare)
+        toggle = try c.decodeIfPresent(IncidentToggle.self, forKey: .toggle)
+    }
+}
+
+/// A feature toggle (or other config value) that was switched at a point in time: often the moment a bug starts.
+/// Found in the git history of the landscape / product config repositories and matched against the code and the bug.
+/// The time itself is the step's `started_at`.
+public struct IncidentToggle: Codable, Equatable, Sendable {
+    /// Name of the toggle / config key, e.g. "ft_bug_gcr".
+    public var name: String
+    /// New value as written in the config: "ON", "OFF", "true", "2"…
+    public var value: String?
+    public var previous: String?
+    /// Where it applies: landscape, tenant, solution, e.g. "eu20 / all tenants".
+    public var scope: String?
+    /// Repository and commit that changed it, with its author.
+    public var repo: String?
+    public var commit: String?
+    public var author: String?
+
+    public init(name: String, value: String? = nil, previous: String? = nil, scope: String? = nil,
+                repo: String? = nil, commit: String? = nil, author: String? = nil) {
+        self.name = name; self.value = value; self.previous = previous; self.scope = scope
+        self.repo = repo; self.commit = commit; self.author = author
+    }
+
+    /// true / false when the new value reads as on or off (ON, true, enabled, 1, yes / OFF, false, disabled, 0, no).
+    public var isOn: Bool? {
+        guard let v = value?.trimmingCharacters(in: .whitespaces).lowercased() else { return nil }
+        if ["on", "true", "enabled", "enable", "1", "yes", "active"].contains(v) { return true }
+        if ["off", "false", "disabled", "disable", "0", "no", "inactive", "removed"].contains(v) { return false }
+        return nil
+    }
+
+    /// "ON", "OFF" or the raw value (shortened) for the node badge.
+    public var badge: String {
+        if let on = isOn { return on ? "ON" : "OFF" }
+        let v = value ?? "changed"
+        return v.count > 8 ? String(v.prefix(7)) + "…" : v
     }
 }
 

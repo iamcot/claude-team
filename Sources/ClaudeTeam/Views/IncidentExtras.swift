@@ -68,6 +68,7 @@ struct TimelineMap: View {
     }
 
     private func value(_ s: IncidentStep) -> String {
+        if let t = s.toggle { return t.badge }
         if let b = bar(s.order) { return IncidentTimeline.format(b.duration) }
         if s.status == .notFound, let from = previousEnd(s.order) { return "none · " + IncidentTimeline.format(end.timeIntervalSince(from)) }
         return ""
@@ -155,6 +156,10 @@ struct TimelineMap: View {
                         .scaledFont(size: 9, design: .monospaced)
                         .foregroundStyle(color)
                         .padding(.horizontal, 6)
+                } else if s.toggle != nil, let b = bar(s.order) {
+                    // A switch is a moment, not a duration: a diamond on the axis with a thin guide line.
+                    Rectangle().fill(Color.purple.opacity(0.35)).frame(width: 1, height: 14).offset(x: x(b.start) + 4.5)
+                    Image(systemName: "diamond.fill").scaledFont(size: 10).foregroundStyle(Color.purple).offset(x: x(b.start))
                 } else if let b = bar(s.order) {
                     let from = x(b.start)
                     RoundedRectangle(cornerRadius: 3)

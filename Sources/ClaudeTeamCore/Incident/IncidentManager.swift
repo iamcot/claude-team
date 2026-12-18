@@ -346,6 +346,21 @@ public final class IncidentManager: ObservableObject {
         if let v = p["started_at"]?.stringValue { s.startedAt = Self.clean(v).map { Self.cut($0, 40) } }
         if let v = p["ended_at"]?.stringValue { s.endedAt = Self.clean(v).map { Self.cut($0, 40) } }
         if let c = p["compare"] { s.compare = c.isNull ? nil : Self.compare(c) }
+        if let t = p["toggle"] {
+            if t.isNull {
+                s.toggle = nil
+            } else if let name = Self.clean(t["name"]?.stringValue) {
+                func field(_ k: String, _ n: Int) -> String? {
+                    Self.clean(t[k]?.stringValue ?? t[k]?.boolValue.map { $0 ? "true" : "false" }).map { Self.cut($0, n) }
+                }
+                s.toggle = IncidentToggle(name: Self.cut(name, 120), value: field("value", 60), previous: field("previous", 60),
+                                          scope: field("scope", 120), repo: field("repo", 120), commit: field("commit", 80),
+                                          author: field("author", 80))
+                // The time of the change is the toggle's `at` when the call has no started_at of its own.
+                if p["started_at"] == nil, let at = field("at", 40) { s.startedAt = at }
+                if s.label == nil, let tg = s.toggle { s.label = Self.cut("\(tg.name) \(tg.badge)", 40) }
+            }
+        }
         if let arr = p["attachments"]?.arrayValue {
             let new = arr.compactMap(Self.attachment)
             s.attachments = Array(((p["append"]?.boolValue == true ? s.attachments : []) + new).prefix(Self.maxAttachments))
