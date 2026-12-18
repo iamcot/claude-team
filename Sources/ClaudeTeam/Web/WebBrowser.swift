@@ -260,6 +260,13 @@ private struct WebToolbar: View {
             Button { openInspector() } label: { Image(systemName: "wrench.and.screwdriver") }
                 .help("Open Web Inspector (console, network, elements)")
             Menu {
+                Button("Zoom in") { tab.web.pageZoom = min(3, tab.web.pageZoom + 0.1) }.keyboardShortcut("=", modifiers: .command)
+                Button("Zoom out") { tab.web.pageZoom = max(0.3, tab.web.pageZoom - 0.1) }.keyboardShortcut("-", modifiers: .command)
+                Button("Actual size") { tab.web.pageZoom = 1 }.keyboardShortcut("0", modifiers: .command)
+            } label: { Image(systemName: "plus.magnifyingglass") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Zoom (⌘+ ⌘- ⌘0). Zoom out to see more of a wide page.")
+            Menu {
                 Button("Forget basic-auth sign-ins") { WebTab.clearData(all: false) { tab.reload() } }
                 Button("Clear cookies, cache and sign-ins") { WebTab.clearData(all: true) { tab.reload() } }
             } label: { Image(systemName: "trash") }

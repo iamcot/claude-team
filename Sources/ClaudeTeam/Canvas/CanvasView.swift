@@ -119,6 +119,8 @@ struct CanvasView: View {
             // Automatic width is capped so a very wide screen does not stretch windows; drag an edge to change it.
             let autoW = min(860, max(580, (viewW - orchW - 2 * gap) / 2))
             let winW = full ? viewW : autoW
+            // The browser window starts wider: web pages need desktop width (a narrow window cuts tables and menus).
+            let webW = full ? viewW : max(autoW, min(1100, viewW * 0.7))
 
             ZStack(alignment: .topLeading) {
                 CanvasBackdrop(offset: .zero, scale: 1)
@@ -139,9 +141,9 @@ struct CanvasView: View {
                             }
                             ForEach(model.maximized.map { id in model.windows.filter { $0.id == id } } ?? model.windows) { w in
                                 windowView(w, isMax: model.maximized == w.id)
-                                    .frame(width: full ? viewW : (model.widths[w.id] ?? winW), height: height)
+                                    .frame(width: full ? viewW : (model.widths[w.id] ?? (w.kind == .web ? webW : winW)), height: height)
                                     .overlay(alignment: .trailing) {
-                                        if !full { ResizeHandle(model: model, id: w.id, current: model.widths[w.id] ?? winW) }
+                                        if !full { ResizeHandle(model: model, id: w.id, current: model.widths[w.id] ?? (w.kind == .web ? webW : winW)) }
                                     }
                                     .id(w.id)
                             }
