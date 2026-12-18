@@ -270,6 +270,14 @@ struct ThreadChat: View {
     var showBack = true
     /// Double-click on the header (the canvas uses it to fill the screen and back).
     var onHeaderDoubleClick: (() -> Void)?
+    /// Why Review Changes did not start (shown in an alert).
+    @State private var reviewNote: String?
+
+    /// Review Changes is offered for an idle work thread with no review running.
+    private var canReview: Bool {
+        thread.mode == .code && !manager.isReviewer(thread.id) && thread.status != .running && thread.status != .queued
+            && manager.reviews[thread.id]?.status != .running
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -308,6 +316,13 @@ struct ThreadChat: View {
                         .controlSize(.small)
                         .help("Resume the thread and ask it to finish the task")
                 }
+                if canReview {
+                    Button { reviewNote = manager.requestReview(thread.id) } label: { Image(systemName: "checkmark.shield") }
+                        .buttonStyle(.plain)
+                        .help(manager.reviews[thread.id] == nil
+                              ? "Review with another model: it checks this thread’s code against the review criteria"
+                              : "Review again with another model: it checks the current code")
+                }
                 if thread.status == .done {
                     Button("Reopen") { manager.reopen(thread.id) }
                         .controlSize(.small)
@@ -317,6 +332,11 @@ struct ThreadChat: View {
                         .help("Mark done")
                 }
                 Menu {
+                    if canReview {
+                        Button(manager.reviews[thread.id] == nil ? "Review with Another Model" : "Review Again with Another Model") {
+                            reviewNote = manager.requestReview(thread.id)
+                        }
+                    }
                     Button(thread.worktreePath != nil ? "Review Changes in Editor" : "Open Code Editor") {
                         app.openThreadCode(thread)
                     }
@@ -363,6 +383,11 @@ struct ThreadChat: View {
             ChatView(session: session, placeholder: "Steer this thread…") { id, choice in
                 app.decide(id, choice)
             }
+        }
+        .alert("Review not started", isPresented: Binding(get: { reviewNote != nil }, set: { if !$0 { reviewNote = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(reviewNote ?? "")
         }
     }
 }

@@ -22,9 +22,10 @@ enum ProjectPrefs {
     }
     static func setAutoApprove(_ id: String, _ v: Bool) { UserDefaults.standard.set(v, forKey: key(id, "autoApprove")) }
 
-    /// A second model reviews each work thread's code changes before the report reaches the orchestrator. On unless turned off.
-    static func autoReview(_ id: String) -> Bool { !UserDefaults.standard.bool(forKey: key(id, "reviewOff")) }
-    static func setAutoReview(_ id: String, _ v: Bool) { UserDefaults.standard.set(!v, forKey: key(id, "reviewOff")) }
+    /// A second model reviews each work thread's code changes when its turn ends. Off unless turned on (a review is a
+    /// whole extra turn; the Review Changes button runs one when wanted).
+    static func autoReview(_ id: String) -> Bool { UserDefaults.standard.bool(forKey: key(id, "autoReview")) }
+    static func setAutoReview(_ id: String, _ v: Bool) { UserDefaults.standard.set(v, forKey: key(id, "autoReview")) }
 
     /// Engine of new threads when the orchestrator does not pick one (Claude Code unless set to Codex).
     static func threadEngine(_ id: String) -> ThreadEngine {
@@ -63,7 +64,7 @@ struct ProjectSettingsView: View {
     @State private var customLimit = false
     @State private var limit = 3
     @State private var askBeforeEdits = false
-    @State private var autoReview = true
+    @State private var autoReview = false
     @State private var autoApprove = true
     @State private var engine = ThreadEngine.claude
     @State private var instructions = ""
@@ -112,8 +113,8 @@ struct ProjectSettingsView: View {
                     Text("Off: work threads edit files in their own worktree without asking (commands still ask). Applies to threads started or resumed after the change.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
-                    Toggle("Review code changes with a second model", isOn: $autoReview)
-                    Text("On: when a work thread finishes changing code, another engine (Codex for Claude, Claude for Codex) checks it against the criteria notes review/*.md: correctness, performance, security, and usability for UI files. A problem counts only with proof. The result comes with the thread's report.")
+                    Toggle("Review code changes automatically", isOn: $autoReview)
+                    Text("Off: press the shield button (Review with Another Model) in a work thread’s header to have another engine (Codex for Claude, Claude for Codex) check its changes against the criteria notes review/*.md. On: every work thread that changed code is reviewed when its turn ends, which uses a whole extra turn each time.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }

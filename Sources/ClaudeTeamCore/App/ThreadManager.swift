@@ -45,8 +45,9 @@ public final class ThreadManager: ObservableObject {
             reviews = loaded
         }
     }
-    /// Project setting: review work threads' code changes automatically.
-    public var autoReview: () -> Bool = { true }
+    /// Project setting: review work threads' code changes automatically when their turn ends (off: only the
+    /// Review Changes button, since a review costs a whole extra turn).
+    public var autoReview: () -> Bool = { false }
     /// Criteria text of a lens (the project's note, seeded with the defaults).
     public var reviewCriteria: (ReviewLens) -> String = { $0.defaultCriteria }
     /// A sample of what the user wrote (to tell the review which language to write in).
@@ -501,10 +502,10 @@ public final class ThreadManager: ObservableObject {
     }
 
     /// Starts (or restarts) the review of a work thread whose turn changed code. false = no review (setting off,
-    /// not a work thread, no code changed): the caller reports as usual.
+    /// not a work thread, no code changed): the caller reports as usual. `manual`: the user pressed the review button.
     @discardableResult
-    func startReview(of target: ChatThread, writerReport: String?) -> Bool {
-        guard let store = reviewStore, autoReview(), target.mode == .code, !isReviewer(target.id) else { return false }
+    func startReview(of target: ChatThread, writerReport: String?, manual: Bool = false) -> Bool {
+        guard let store = reviewStore, manual || autoReview(), target.mode == .code, !isReviewer(target.id) else { return false }
         let files = changedCodeFiles(target)
         let lenses = ReviewLens.pick(paths: files)
         guard !lenses.isEmpty else { return false }
@@ -584,6 +585,16 @@ public final class ThreadManager: ObservableObject {
         }
         armIdleStop(reviewerId)
         schedule()
+    }
+
+    /// Button Review with Another Model: review the code this work thread changed. nil = started; else why not (shown to the user).
+    public func requestReview(_ id: String) -> String? {
+        guard reviewStore != nil, let t = thread(id) else { return "This thread cannot be reviewed." }
+        guard t.mode == .code, !isReviewer(id) else { return "Only work threads that change code can be reviewed." }
+        guard t.status != .running, t.status != .queued else { return "The thread is still working. Review it when its turn ends." }
+        if let r = reviews[id], reviewInFlight[r.reviewerId] != nil { return "A review of this thread is already running." }
+        if changedCodeFiles(t).isEmpty { return "No changed code files found for this thread." }
+        return startReview(of: t, writerReport: nil, manual: true) ? nil : "The review could not start. Try again when the thread is idle."
     }
 
     /// `review_checks` from the review thread: the whole list of findings.
