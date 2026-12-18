@@ -271,3 +271,6 @@
 
 ## 2026-12-18 — Nút kiểm tra thêm trên thread review
 - Thread review (reviewer) có thêm menu "More checks" (Review again / Mutation test / Tests from ticket) chạy trên thread đích, và nút "Open Checks" mở thread đích với bảng Checks (các bước, bằng chứng). Lý do: review nhánh tạo thread đích "Branch X vs main" riêng, người dùng đang đứng ở thread reviewer nên không thấy bảng.
+
+## 2026-12-18 — Check nhánh đã commit
+- Mutation/ticket test của thread "Branch X vs main" (không worktree) giờ đọc diff so với nhánh gốc như review; Jira key lấy thêm từ tên nhánh (vd SDFENG-5992).

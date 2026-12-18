@@ -680,7 +680,7 @@ public final class ThreadManager: ObservableObject {
         guard let repo = Git.topLevel(project.folder) ?? Git.topLevel(folder) else {
             return "The project folder is not a git repository, so the app cannot make a copy to test in."
         }
-        guard let changes = Snapshot.changes(in: folder, baseBranch: target.worktreePath != nil ? target.baseBranch : nil) else {
+        guard let changes = Snapshot.changes(in: folder, baseBranch: target.worktreePath != nil || target.branch != nil ? target.baseBranch : nil) else {
             return "git could not read this thread's changes."
         }
         guard !changes.isEmpty else { return "This thread has no changes to test." }
@@ -715,7 +715,7 @@ public final class ThreadManager: ObservableObject {
                                             language: language)
         default:
             let requirement = sessions[target.id]?.items.first(where: { $0.kind == .user })?.text
-            let keys = ReviewPlan.jiraKeys(target.title + "\n" + (requirement ?? ""))
+            let keys = ReviewPlan.jiraKeys(target.title + "\n" + (target.branch ?? "") + "\n" + (requirement ?? ""))
             prompt = ReviewPrompts.ticketTests(targetTitle: target.title, requirement: requirement, jiraKeys: keys,
                                                cwd: copy, language: language)
             ticketChanges[id] = (changes, projectRoot, language)
