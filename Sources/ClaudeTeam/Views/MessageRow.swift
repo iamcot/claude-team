@@ -254,48 +254,125 @@ struct MarkdownBody: View {
     }
 }
 
-/// A Markdown table: bold header, lines between rows, inline Markdown in cells (`code`, **bold**, links).
-/// Wide tables scroll sideways; the menu copies the table as Markdown.
+/// A Markdown table: bold header, lines between rows, inline Markdown in cells (`code`, **bold**, links). Columns share
+/// the width (short columns keep their natural width, long ones wrap), every row is as tall as its tallest cell, and
+/// the text can be selected and copied. The menu copies the table as Markdown.
 struct MarkdownTable: View {
     let rows: [[String]]
     let source: String
+    @Environment(\.textScale) private var scale
 
-    private static func cell(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    private static let pad: CGFloat = 14
+
+    /// Rough width of a cell's text on one line (Markdown marks removed).
+    private static func natural(_ s: String, bold: Bool, scale: CGFloat) -> CGFloat {
+        var t = s.replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "**", with: "")
+        if let r = try? NSRegularExpression(pattern: #"\[([^\]]*)\]\([^)]*\)"#) {
+            t = r.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "$1")
+        }
+        let font = NSFont.systemFont(ofSize: (12 * scale).rounded(), weight: bold ? .semibold : .regular)
+        return ceil((t as NSString).size(withAttributes: [.font: font]).width * 1.06) + 4
+    }
+
+    /// The longest word: a column is never narrower than this (up to a limit).
+    private static func minimum(_ s: String, scale: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: (12 * scale).rounded())
+        let word = s.split(whereSeparator: { $0 == " " || $0 == "\n" }).map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return min(ceil(word) + 4, 110)
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                if let header = rows.first {
-                    GridRow {
-                        ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                            Text(Self.cell(h)).scaledFont(size: 12, weight: .semibold)
+        let columns = rows.first?.count ?? 0
+        let natural = (0..<columns).map { c in
+            (rows.enumerated().map { Self.natural($1[c], bold: $0 == 0, scale: scale) }.max() ?? 0) + Self.pad
+        }
+        let minimum = (0..<columns).map { c in
+            (rows.map { Self.minimum($0[c], scale: scale) }.max() ?? 0) + Self.pad
+        }
+        return TableLayout(natural: natural, minimum: minimum) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                    SelectableText(text: cell, font: .systemFont(ofSize: 12, weight: r == 0 ? .semibold : .regular), markdown: true, fillWidth: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, Self.pad)
+                        .padding(.vertical, 4)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .overlay(alignment: .bottom) {
+                            if r < rows.count - 1 { Divider().opacity(r == 0 ? 1 : 0.4) }
                         }
-                    }
-                    Divider()
-                }
-                ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { n, row in
-                    if n > 0 { Divider().opacity(0.5) }
-                    GridRow(alignment: .top) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, c in
-                            Text(Self.cell(c))
-                                .scaledFont(size: 12)
-                                .frame(maxWidth: 360, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
                 }
             }
-            .textSelection(.enabled)
-            .padding(8)
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.07)))
         .contextMenu {
             Button("Copy Table") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(source, forType: .string)
             }
+        }
+    }
+}
+
+/// Lays the cells of a table out row by row: `natural[c]` is the width column c would like, `minimum[c]` the least it
+/// may get. When the columns do not fit, narrow ones keep their width and the wide ones share what is left.
+struct TableLayout: Layout {
+    let natural: [CGFloat]
+    let minimum: [CGFloat]
+
+    private var columns: Int { natural.count }
+
+    private func widths(_ total: CGFloat) -> [CGFloat] {
+        guard columns > 0 else { return [] }
+        if natural.reduce(0, +) <= total { return natural }
+        var result = minimum
+        var open = Set(0..<columns)
+        var left = total
+        while !open.isEmpty {
+            let share = left / CGFloat(open.count)
+            let fits = open.filter { natural[$0] <= share }
+            if fits.isEmpty {
+                for c in open { result[c] = max(minimum[c], share) }
+                break
+            }
+            for c in fits { result[c] = natural[c]; left -= natural[c]; open.remove(c) }
+        }
+        return result
+    }
+
+    private func rowHeights(_ subviews: Subviews, _ widths: [CGFloat]) -> [CGFloat] {
+        guard columns > 0 else { return [] }
+        return stride(from: 0, to: subviews.count, by: columns).map { start in
+            (0..<columns).compactMap { c in
+                start + c < subviews.count
+                    ? subviews[start + c].sizeThatFits(ProposedViewSize(width: widths[c], height: nil)).height : nil
+            }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let total: CGFloat = {
+            guard let w = proposal.width, w.isFinite else { return natural.reduce(0, +) }
+            return w
+        }()
+        let w = widths(total)
+        return CGSize(width: w.reduce(0, +), height: rowHeights(subviews, w).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = widths(bounds.width)
+        let heights = rowHeights(subviews, w)
+        var y = bounds.minY
+        for (r, h) in heights.enumerated() {
+            var x = bounds.minX
+            for c in 0..<columns where r * columns + c < subviews.count {
+                subviews[r * columns + c].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                                proposal: ProposedViewSize(width: w[c], height: h))
+                x += w[c]
+            }
+            y += h
         }
     }
 }
