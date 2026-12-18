@@ -20,6 +20,12 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()      // cookies and logins stay between launches
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        // No password autofill: mark every form and field autocomplete="off" (also for pages built later).
+        let js = """
+        (function(){function f(r){r.querySelectorAll('form,input,textarea').forEach(function(e){e.setAttribute('autocomplete','off')})}
+        f(document);new MutationObserver(function(){f(document)}).observe(document,{childList:true,subtree:true})})();
+        """
+        config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
         web.isInspectable = true                  // right-click → Inspect Element (console, network, styles)
