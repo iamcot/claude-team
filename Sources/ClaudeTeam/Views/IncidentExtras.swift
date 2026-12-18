@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ClaudeTeamCore
 
@@ -153,20 +154,42 @@ extension IncidentCheckVerdict {
 struct ChecksList: View {
     let checks: [IncidentCheck]
 
+    private func text(_ c: IncidentCheck) -> String {
+        c.claim + (c.evidence.map { "\n" + $0 } ?? "")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("DID WE CHECK?").scaledFont(size: 10, weight: .bold).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("DID WE CHECK?").scaledFont(size: 10, weight: .bold).foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy All") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(checks.map(text).joined(separator: "\n\n"), forType: .string)
+                }
+                .buttonStyle(.link)
+                .scaledFont(size: 11)
+            }
             ForEach(Array(checks.enumerated()), id: \.offset) { _, c in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: c.verdict.icon).scaledFont(size: 11).foregroundStyle(c.verdict.color)
                         .help(c.verdict.label)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(c.claim).scaledFont(size: 12).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    // The whole text, selectable (a clamped text cannot be selected and copied).
+                    VStack(alignment: .leading, spacing: 2) {
+                        SelectableText(text: c.claim, font: .systemFont(ofSize: 12), markdown: true, fillWidth: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         if let e = c.evidence {
-                            Text(e).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(2).help(e).textSelection(.enabled)
+                            SelectableText(text: e, font: .systemFont(ofSize: 11), markdown: true, fillWidth: true, color: .secondaryLabelColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contextMenu {
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text(c), forType: .string)
+                    }
                 }
             }
         }

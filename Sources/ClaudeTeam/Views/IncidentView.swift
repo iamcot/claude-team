@@ -226,10 +226,8 @@ struct IncidentView: View {
                     if i.data.reproduced == true { StatusPill(text: "reproduced by a test", color: .green) }
                     Spacer(minLength: 0)
                 }
-                Text(parts.head)
-                    .scaledFont(size: 16, weight: .semibold)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                SelectableText(text: parts.head, font: .systemFont(ofSize: 16, weight: .semibold), fillWidth: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let impact = i.data.impact {
                     Label(impact, systemImage: "person.2.fill")
                         .scaledFont(size: 12, weight: .medium)
@@ -239,8 +237,8 @@ struct IncidentView: View {
                 }
                 // The explanation always shows (the user wants it at a glance); only the evidence chain folds.
                 if let rest = parts.rest {
-                    Text(rest).scaledFont(size: 13).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    SelectableText(text: rest, font: .systemFont(ofSize: 13), markdown: true, fillWidth: true, color: .secondaryLabelColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !i.data.chain.isEmpty {
                     if showDetails {
@@ -774,7 +772,6 @@ private struct StepDetail: View {
     let previous: Int?
     let next: Int?
     let go: (Int) -> Void
-    @State private var moreDetail = false
     @State private var moreClue = false
 
     var body: some View {
@@ -802,14 +799,9 @@ private struct StepDetail: View {
             }
             if let d = step.detail {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(d)
-                        .scaledFont(size: 12)
-                        .lineLimit(moreDetail ? nil : 3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if d.count > 220 {
-                        Button(moreDetail ? "Less" : "More") { moreDetail.toggle() }.buttonStyle(.link).scaledFont(size: 11)
-                    }
+                    // Always the whole text: a clamped text cannot be selected and copied.
+                    SelectableText(text: d, font: .systemFont(ofSize: 12), markdown: true, fillWidth: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if let c = clue { quote(c) } else if step.clueId != nil, let r = removeFromPath {
@@ -1003,8 +995,8 @@ private struct AttachmentBox: View {
                 }
             }
             if let n = attachment.note {
-                Text(n).scaledFont(size: 11).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                SelectableText(text: n, font: .systemFont(ofSize: 11), markdown: true, fillWidth: true, color: .secondaryLabelColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(8)
@@ -1050,7 +1042,8 @@ private struct GuessRow: View {
                 }
             }
             if let n = guess.note {
-                Text(n).scaledFont(size: 12).foregroundStyle(.secondary).lineLimit(2).help(n).textSelection(.enabled)
+                SelectableText(text: n, font: .systemFont(ofSize: 12), markdown: true, fillWidth: true, color: .secondaryLabelColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(10)

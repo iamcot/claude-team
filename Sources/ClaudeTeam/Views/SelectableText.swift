@@ -11,6 +11,8 @@ struct SelectableText: NSViewRepresentable {
     var markdown: Bool = false
     /// true: always take the full proposed width (assistant messages, cards). false: shrink to the text (user bubbles).
     var fillWidth: Bool = false
+    /// Text colour (default: the primary label colour).
+    var color: NSColor = .labelColor
     @Environment(\.textScale) var scale
     /// Bumped when the view was placed narrower than it was measured for and its text no longer fits: SwiftUI then
     /// measures again (with the width it really got).
@@ -60,7 +62,8 @@ struct SelectableText: NSViewRepresentable {
 
     func updateNSView(_ tv: NSTextView, context: Context) {
         _ = remeasure
-        if context.coordinator.lastText != text || context.coordinator.lastScale != scale {
+        if context.coordinator.lastText != text || context.coordinator.lastScale != scale || context.coordinator.lastColor != color {
+            context.coordinator.lastColor = color
             apply(tv)
             context.coordinator.lastText = text
             context.coordinator.lastScale = scale
@@ -71,6 +74,7 @@ struct SelectableText: NSViewRepresentable {
     final class Coordinator {
         var lastText: String?
         var lastScale: CGFloat = 0
+        var lastColor: NSColor?
         /// Width the view was last placed at, and the width a re-measure was already asked for.
         var frameWidth: CGFloat = 0
         var fixedWidth: CGFloat = 0
@@ -105,11 +109,11 @@ struct SelectableText: NSViewRepresentable {
     }
 
     private func apply(_ tv: NSTextView) {
-        tv.textStorage?.setAttributedString(Self.attributed(text, font: TextScale.font(font, scale), markdown: markdown))
+        tv.textStorage?.setAttributedString(Self.attributed(text, font: TextScale.font(font, scale), markdown: markdown, color: color))
     }
 
-    static func attributed(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
-        let m = NSMutableAttributedString(attributedString: styled(text, font: font, markdown: markdown))
+    static func attributed(_ text: String, font: NSFont, markdown: Bool, color: NSColor = .labelColor) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: styled(text, font: font, markdown: markdown, color: color))
         linkify(m)
         return m
     }
@@ -157,8 +161,8 @@ struct SelectableText: NSViewRepresentable {
             : NSColor(white: 0, alpha: 0.06)
     }
 
-    private static func styled(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
-        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
+    private static func styled(_ text: String, font: NSFont, markdown: Bool, color: NSColor) -> NSAttributedString {
+        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         guard markdown,
               let a = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         else { return NSAttributedString(string: text, attributes: base) }
