@@ -22,6 +22,8 @@ struct SelectableText: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextView {
         let tv = WrappingTextView()
+        // Inline `code` gets a rounded tint behind it instead of a plain rectangle.
+        tv.textContainer?.replaceLayoutManager(CodeBackgroundLayoutManager())
         tv.isEditable = false
         tv.isSelectable = true
         tv.isRichText = true
@@ -109,6 +111,19 @@ struct SelectableText: NSViewRepresentable {
         }
     }
 
+    /// Inline code text: warm, slightly softer than the body text, in dark and light appearance.
+    static let codeInk = NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.94, green: 0.78, blue: 0.62, alpha: 1)
+            : NSColor(srgbRed: 0.58, green: 0.30, blue: 0.12, alpha: 1)
+    }
+    /// Background tint of inline code (drawn rounded by `CodeBackgroundLayoutManager`).
+    static let codeTint = NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.08)
+            : NSColor(white: 0, alpha: 0.06)
+    }
+
     private static func styled(_ text: String, font: NSFont, markdown: Bool) -> NSAttributedString {
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
         guard markdown,
@@ -121,11 +136,36 @@ struct SelectableText: NSViewRepresentable {
             guard let raw = v as? Int else { return }
             let intent = InlinePresentationIntent(rawValue: UInt(raw))
             var f = font
-            if intent.contains(.code) { f = .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular) }
+            if intent.contains(.code) {
+                // Smaller than the text around it (monospaced glyphs look bigger at the same size), a soft colour and
+                // a light rounded tint: code names stand out without making the paragraph look bumpy.
+                f = .monospacedSystemFont(ofSize: (font.pointSize * 0.86).rounded(), weight: .regular)
+                m.addAttribute(.foregroundColor, value: Self.codeInk, range: r)
+                m.addAttribute(.backgroundColor, value: Self.codeTint, range: r)
+                // Raise it a little so it sits on the same line height visually as the text.
+                m.addAttribute(.baselineOffset, value: 0.5, range: r)
+            }
             if intent.contains(.stronglyEmphasized) { f = NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask) }
             if intent.contains(.emphasized) { f = NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask) }
             m.addAttribute(.font, value: f, range: r)
         }
         return m
+    }
+}
+
+/// Draws the background of inline code as a rounded pill (a little wider than the glyphs, not the full line height);
+/// other backgrounds (selection, highlights) as usual.
+final class CodeBackgroundLayoutManager: NSLayoutManager {
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
+                                          forCharacterRange charRange: NSRange, color: NSColor) {
+        guard color == SelectableText.codeTint else {
+            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+            return
+        }
+        color.setFill()
+        for k in 0..<rectCount {
+            let r = rectArray[k].insetBy(dx: -2.5, dy: 1)
+            NSBezierPath(roundedRect: r, xRadius: 3.5, yRadius: 3.5).fill()
+        }
     }
 }

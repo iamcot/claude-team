@@ -256,3 +256,4 @@
   - **Diff một cột** (inline) là mặc định; breadcrumb của tab diff có nút **Side by Side / Inline** để đổi.
   - Ba thiết lập (theme, kiểu diff, Changes dạng cây hay list) lưu trong UserDefaults (`claudeteam.codeTheme`, `claudeteam.codeDiffSideBySide`, `claudeteam.changesAsTree`), app truyền vào địa chỉ trang khi mở và trang lưu lại qua op `pref`; dạng cây hay list dùng chung với mục Changes ở sidebar. Panel đang mở khác chỉ đổi theo khi mở lại.
   - Code viết trên cloud không có Swift toolchain nên chưa build: người dùng build và báo lỗi.
+- (2026-12-18, người dùng: tên code inline trong chat "nhìn lổm chổm, khó chịu") `code` inline trong `SelectableText` (chat, báo cáo thread, Jira): font mono nhỏ hơn chữ xung quanh (0,86), màu ấm dịu (tối: be cam nhạt, sáng: nâu), nền mờ bo góc (`CodeBackgroundLayoutManager` vẽ viên thuốc thay cho hình chữ nhật cả dòng), không đậm/nghiêng thêm.
