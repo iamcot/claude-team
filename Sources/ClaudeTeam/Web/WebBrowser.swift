@@ -27,6 +27,14 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
         f(document);new MutationObserver(function(){f(document)}).observe(document,{childList:true,subtree:true})})();
         """
         config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        // Keeps the last console messages and JS errors for the `browser` MCP tool (action console).
+        let logJS = """
+        (function(){if(window.__ct)return;var L=window.__ct=[];function add(t,a){try{L.push({type:t,text:Array.prototype.map.call(a,function(x){try{return typeof x==='string'?x:JSON.stringify(x)}catch(e){return String(x)}}).join(' ')});if(L.length>200)L.shift()}catch(e){}}
+        ['log','info','warn','error','debug'].forEach(function(k){var o=console[k];console[k]=function(){add(k,arguments);return o.apply(console,arguments)}});
+        window.addEventListener('error',function(e){add('error',[e.message+' ('+(e.filename||'')+':'+(e.lineno||0)+')'])});
+        window.addEventListener('unhandledrejection',function(e){add('error',['Unhandled rejection: '+(e.reason&&e.reason.message||e.reason)])})})();
+        """
+        config.userContentController.addUserScript(WKUserScript(source: logJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
         web.isInspectable = true                  // right-click → Inspect Element (console, network, styles)

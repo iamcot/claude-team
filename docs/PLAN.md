@@ -140,3 +140,7 @@ Biến mạng (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, mTLS, `ANTHROPI
 - **M5** Phát cho team (ký, notarize, DMG), commit/push, chi phí và tỉ lệ cache theo thread, chẩn đoán, LSP cho Java/Node trong Monaco.
 
 Sau mỗi mốc dừng cho người dùng test. Chi tiết task: `docs/TASKS.md`.
+
+## Trình duyệt tích hợp
+
+Cửa sổ Web trong Glass canvas (`Sources/ClaudeTeam/Web/`). Thread con dùng qua tool MCP `browser` (xem DECISIONS 2026-12-18).

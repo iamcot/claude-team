@@ -217,9 +217,11 @@ final class AppModel: ObservableObject {
                 guard let pid = dir.projectId(of: threadId), let folder = book.autoApproveFolder(projectId: pid) else { return false }
                 return AutoApprove.allows(toolName: toolName, input: input, folder: folder)
             })
+        let brokerForTools = broker
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
             if method == "jira_read" { return await AppModel.jiraRead(params) }
             if method == "jira_write" { return await AppModel.jiraWrite(params) }
+            if method == "browser" { return await AppModel.browserTool(params, threadId: threadId, broker: brokerForTools) }
             return await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
         })
         AppModel.current = self
@@ -1371,6 +1373,24 @@ final class AppModel: ObservableObject {
             return r
         }
         return rt.threads.handle(method: method, params: params, caller: threadId)
+    }
+
+    /// `browser`: reads run at once; actions that change the page (click, type, eval) go through the permission card.
+    nonisolated static func browserTool(_ params: JSONValue, threadId: String, broker: PermissionBroker) async -> Result<JSONValue, AppSocketError> {
+        let action = params["action"]?.stringValue ?? ""
+        if ["click", "type", "eval"].contains(action) {
+            let verdict = await broker.ask(threadId: threadId, toolName: "browser_\(action)", input: params)
+            guard verdict["behavior"]?.stringValue == "allow" else {
+                return .failure(AppSocketError(verdict["message"]?.stringValue ?? "The user did not allow this browser action."))
+            }
+        }
+        let store: WebBrowserStore? = await MainActor.run {
+            guard let app = AppModel.current else { return nil }
+            app.openWeb()
+            return app.web
+        }
+        guard let store else { return .failure(AppSocketError("The ClaudeTeam app is not ready.")) }
+        return await store.run(params)
     }
 
     /// `jira_read` from any session: one read tool of the Jira MCP server, called with the Jira tab's sign-in.
