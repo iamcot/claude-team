@@ -14,6 +14,7 @@ struct IncidentView: View {
     @State private var showDetails = false
     @State private var editLabels = false
     /// Steps on a time axis instead of the path diagram.
+    @State private var showTimeline = false
     /// Add Clue sheet; prefilled kind/source when opened from a "Missing" box.
     @State private var clueDraft: ClueDraft?
 
@@ -345,9 +346,29 @@ struct IncidentView: View {
     private func steps(_ i: Incident, width: CGFloat) -> some View {
         let all = i.data.steps
         let shown = shownStep(all)
+        let bars = IncidentTimeline.bars(all)
+        let timeline = showTimeline && bars.count >= 2
         return VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("Path of the failed request")
-            PathMap(steps: all, selected: shown?.order, width: width) { selectedStep = $0 }
+            HStack(spacing: 8) {
+                SectionTitle("Path of the failed request")
+                Spacer(minLength: 4)
+                if bars.count >= 2 {
+                    Picker("", selection: $showTimeline) {
+                        Text("Path").tag(false)
+                        Text("Timeline").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .fixedSize()
+                    .help("Timeline: each step on one time axis, from its first to its last log line")
+                }
+            }
+            if timeline {
+                TimelineMap(steps: all, bars: bars, selected: shown?.order, width: width) { selectedStep = $0 }
+            } else {
+                PathMap(steps: all, selected: shown?.order, width: width) { selectedStep = $0 }
+            }
             if let s = shown {
                 StepDetail(app: app, step: s, clue: s.clueId.flatMap { cid in i.data.clues.first { $0.id == cid } },
                            removeFromPath: removeAction(i, s),
