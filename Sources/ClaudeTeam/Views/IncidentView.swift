@@ -520,7 +520,6 @@ private struct ClueBox: View {
     let addToPath: (Int) -> Void
     let show: (Int) -> Void
     let remove: () -> Void
-    @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -547,7 +546,6 @@ private struct ClueBox: View {
                     .help("Show this clue as a step of the path (for a key fact, e.g. the other team confirms what happened).")
                 }
                 Menu {
-                    Button(expanded ? "Show Less" : "Show All") { expanded.toggle() }
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(clue.text, forType: .string)
@@ -558,13 +556,9 @@ private struct ClueBox: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(expanded ? clue.text : clue.text.split(separator: "\n", omittingEmptySubsequences: false).prefix(6).joined(separator: "\n"))
-                    .scaledFont(size: 11, design: .monospaced)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The whole clue, wrapped: no sideways scrolling, no hidden lines.
+            SelectableText(text: clue.text, font: .monospacedSystemFont(ofSize: 11, weight: .regular), fillWidth: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
