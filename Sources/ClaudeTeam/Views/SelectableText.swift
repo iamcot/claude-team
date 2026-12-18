@@ -12,11 +12,16 @@ struct SelectableText: NSViewRepresentable {
     /// true: always take the full proposed width (assistant messages, cards). false: shrink to the text (user bubbles).
     var fillWidth: Bool = false
     @Environment(\.textScale) var scale
+    /// Bumped when the view was placed narrower than it was measured for and its text no longer fits: SwiftUI then
+    /// measures again (with the width it really got).
+    @State private var remeasure = 0
 
     final class WrappingTextView: NSTextView {
+        var onFrame: ((NSSize) -> Void)?
         override func setFrameSize(_ newSize: NSSize) {
             super.setFrameSize(newSize)
             textContainer?.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
+            onFrame?(newSize)
         }
     }
 
@@ -38,10 +43,23 @@ struct SelectableText: NSViewRepresentable {
         apply(tv)
         context.coordinator.lastText = text
         context.coordinator.lastScale = scale
+        let coordinator = context.coordinator
+        let remeasure = $remeasure
+        tv.onFrame = { [weak tv] size in
+            guard let tv, let lm = tv.layoutManager, let tc = tv.textContainer, size.width > 0 else { return }
+            coordinator.frameWidth = size.width
+            lm.ensureLayout(for: tc)
+            let need = ceil(max(lm.usedRect(for: tc).maxY, lm.extraLineFragmentRect.maxY))
+            // Text taller than the frame (it would draw over what is below): measure again, once per width.
+            guard need > size.height + 1, coordinator.fixedWidth != size.width else { return }
+            coordinator.fixedWidth = size.width
+            DispatchQueue.main.async { remeasure.wrappedValue += 1 }
+        }
         return tv
     }
 
     func updateNSView(_ tv: NSTextView, context: Context) {
+        _ = remeasure
         if context.coordinator.lastText != text || context.coordinator.lastScale != scale {
             apply(tv)
             context.coordinator.lastText = text
@@ -50,7 +68,13 @@ struct SelectableText: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var lastText: String?; var lastScale: CGFloat = 0 }
+    final class Coordinator {
+        var lastText: String?
+        var lastScale: CGFloat = 0
+        /// Width the view was last placed at, and the width a re-measure was already asked for.
+        var frameWidth: CGFloat = 0
+        var fixedWidth: CGFloat = 0
+    }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
         guard let lm = tv.layoutManager, let tc = tv.textContainer else { return nil }
@@ -67,7 +91,16 @@ struct SelectableText: NSViewRepresentable {
         let textW = fillWidth ? limit : min(limit, ceil(used.width))
         tc.containerSize = NSSize(width: textW, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
-        let h = max(lm.usedRect(for: tc).maxY, lm.extraLineFragmentRect.maxY)
+        var h = max(lm.usedRect(for: tc).maxY, lm.extraLineFragmentRect.maxY)
+        // Placed a little narrower than measured before (SwiftUI does that in some stacks): count the lines at that
+        // width too, so the text never runs over the view below it.
+        let placed = context.coordinator.frameWidth
+        if placed > 40, placed < textW + slack - 0.5, placed > textW - 60 {
+            tc.containerSize = NSSize(width: placed, height: .greatestFiniteMagnitude)
+            lm.ensureLayout(for: tc)
+            h = max(h, lm.usedRect(for: tc).maxY, lm.extraLineFragmentRect.maxY)
+            tc.containerSize = NSSize(width: textW, height: .greatestFiniteMagnitude)
+        }
         return CGSize(width: textW + slack, height: ceil(h))
     }
 
