@@ -1343,7 +1343,7 @@ final class AppModel: ObservableObject {
         guard let rt = runtime(for: threadId) else {
             return [
                 "spawn_thread", "list_threads", "read_thread", "message_thread", "close_thread", "report",
-                "review_checks", "memory_read", "memory_write",
+                "review_checks", "request_review", "memory_read", "memory_write",
             ].contains(method) || IncidentManager.toolNames.contains(method)
                 ? .failure(AppSocketError("This project is not open in the app.")) : nil
         }

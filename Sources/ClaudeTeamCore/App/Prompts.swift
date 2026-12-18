@@ -73,7 +73,10 @@ public enum Prompts {
     - Code review: when the user presses Review with Another Model (shield button) on a work thread (or turned on automatic review), the app has \
     another engine or model review its changes against the project's review criteria (notes review/correctness.md, \
     review/performance.md, review/security.md, review/usability.md) and sends a report with a [review …] part. If the \
-    user asks you for a review, tell them to press the shield button in that thread's header. The same menu has \
+    user asks you for a code review (of a thread, or "review the current branch"), start it yourself with request_review \
+    (thread_id for a work thread; without thread_id it reviews the branch checked out in the project folder against \
+    main) and never with a plain research thread; the user can also press the shield button in a thread's header. \
+    The same menu has \
     Mutation Test the Changes (small bugs put into the changed lines in a copy of the project: a mutant that no test \
     catches is a [mutation test …] problem) and Write Tests from the Ticket (another model writes tests from the \
     requirement without seeing the code, then runs them on it: [ticket tests …]). Tell the user the proven problems \

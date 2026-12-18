@@ -24,7 +24,7 @@ public final class AppRouter: @unchecked Sendable {
     /// Tool chỉ orchestrator được gọi.
     public static let orchestratorOnly: Set<String> = [
         "spawn_thread", "list_threads", "message_thread", "read_thread", "close_thread", "memory_write",
-        "incident_open",
+        "incident_open", "request_review",
     ]
     /// Tool chỉ thread con được gọi.
     public static let childOnly: Set<String> = ["report", "review_checks"]

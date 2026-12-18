@@ -72,5 +72,7 @@ public enum ClaudeTeamTools {
              ["incident_id": str]),
         tool("review_checks", "Review threads started by the app only. Record the findings of your code review, shown to the user as one line per check: the whole list each time (it replaces the earlier one), at most 12, most important first. checks: [{lens: correctness|performance|security|usability, claim: what was checked or what is wrong (one short line), verdict: holds (checked, fine) | broken (a real problem, only with proof) | open (not settled), evidence: the deciding fact (one line), file: absolute path, line, proof: failing test code or the command that shows the problem}].",
              ["checks": ["type": "array"]], required: ["checks"]),
+        tool("request_review", "Orchestrator only. Start the app's own code review, the same as the shield button in a thread's header: another engine or model reviews the changes against the project's review criteria and the findings come back as a [thread-report] with a [review …] part. With thread_id: review a work thread's changes (kind review, the default; mutation = Mutation Test the Changes; ticket = Write Tests from the Ticket). Without thread_id: review the branch checked out in the project folder against base (default main or master), for code nobody wrote in a thread. Use this whenever the user asks for a code review; do not do it with a plain research thread.",
+             ["thread_id": str, "kind": enumStr(["review", "mutation", "ticket"]), "base": str]),
     ]
 }

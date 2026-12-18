@@ -146,6 +146,7 @@ public final class ThreadManager: ObservableObject {
         case "close_thread": return close(params)
         case "report": return report(from: caller, params)
         case "review_checks": return reviewChecks(from: caller, params)
+        case "request_review": return requestReview(params)
         default: return nil
         }
     }
@@ -506,7 +507,52 @@ public final class ThreadManager: ObservableObject {
                 return (wt as NSString).appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")))
             }
         }
+        // A branch review target (no worktree, branch set): the files the branch changed against its base.
+        if files.isEmpty, t.worktreePath == nil, t.branch != nil, let base = t.baseBranch {
+            let r = Git.run(["diff", "--name-only", "\(base)...HEAD"], cwd: project.folder)
+            files = r.out.split(separator: "\n").map { (project.folder as NSString).appendingPathComponent(String($0)) }
+        }
         return files.filter { ReviewLens.isCode($0) && FileManager.default.fileExists(atPath: $0) }
+    }
+
+    /// Orchestrator tool `request_review`: starts the app's own code review (the same as the shield button).
+    /// With `thread_id`: a check of that work thread (`kind` review, mutation or ticket). Without: a review of the
+    /// branch checked out in the project folder against `base` (default: main or master), for work nobody did in a thread.
+    func requestReview(_ params: JSONValue) -> Result<JSONValue, AppSocketError> {
+        let kind = ReviewKind.allCases.first { $0.rawValue == params["kind"]?.stringValue } ?? .review
+        if let id = params["thread_id"]?.stringValue?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
+            guard thread(id) != nil else { return .failure(AppSocketError("unknown thread_id")) }
+            if let why = requestCheck(kind, id) { return .failure(AppSocketError(why)) }
+            return .success(["started": true, "thread_id": .string(id), "kind": .string(kind.rawValue),
+                             "note": "The review thread runs in the background; its findings arrive as a [thread-report] of that thread."])
+        }
+        guard kind == .review else { return .failure(AppSocketError("Without thread_id only a code review of the current branch can be started.")) }
+        guard reviewStore != nil, let repo = Git.topLevel(project.folder) else {
+            return .failure(AppSocketError("The project folder is not a git repository."))
+        }
+        guard let current = WorktreeOps.baseBranch(repo: repo) else { return .failure(AppSocketError("No branch is checked out in the project folder.")) }
+        var base = params["base"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
+        if base.isEmpty {
+            let head = Git.run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd: repo)
+            let candidates = [head.ok ? head.out : "", "origin/main", "main", "origin/master", "master"].filter { !$0.isEmpty }
+            base = candidates.first { Git.run(["rev-parse", "--verify", "--quiet", $0], cwd: repo).ok } ?? ""
+        }
+        guard !base.isEmpty else { return .failure(AppSocketError("Could not find the base branch (main or master). Pass base.")) }
+        guard current != base, "origin/" + current != base else {
+            return .failure(AppSocketError("The project folder is on \(base) itself: check out the branch to review, or pass base."))
+        }
+        let t = ChatThread(projectId: project.id, title: "Branch \(current) vs \(base)", mode: .code, status: .done,
+                           lastSummary: "Code review of the branch", model: project.model, branch: current, baseBranch: base)
+        do { try store.insert(t) } catch { return .failure(AppSocketError("Could not save the review target: \(error)")) }
+        directory.register(threadId: t.id, projectId: project.id, mode: .code)
+        threads.append(t)
+        if let why = requestCheck(.review, t.id) {
+            try? store.delete(id: t.id)
+            threads.removeAll { $0.id == t.id }
+            return .failure(AppSocketError(why))
+        }
+        return .success(["started": true, "thread_id": .string(t.id), "kind": "review", "branch": .string(current), "base": .string(base),
+                         "note": "The review thread runs in the background; its findings arrive as a [thread-report] of thread \(t.id)."])
     }
 
     /// Starts (or restarts) the review of a work thread whose turn changed code. false = no review (setting off,
@@ -518,7 +564,8 @@ public final class ThreadManager: ObservableObject {
         let lenses = ReviewLens.pick(paths: files)
         guard !lenses.isEmpty else { return false }
         let cwd = target.worktreePath ?? project.folder
-        let base = target.worktreePath != nil ? target.baseBranch : nil
+        // A worktree thread, or a branch review target (branch set, no worktree), is compared with its base branch.
+        let base = target.worktreePath != nil || target.branch != nil ? target.baseBranch : nil
         let language = ReviewPlan.languageHint(userTextSample())
         let criteria = reviewCriteria
 

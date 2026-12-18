@@ -134,6 +134,13 @@ final class IncidentTests: XCTestCase {
         XCTAssertEqual(read["findings"]?["correlation_id"]?.stringValue, "9b2e")
     }
 
+    func testRequestReviewIsOrchestratorOnly() async {
+        let router = AppRouter(broker: PermissionBroker())
+        let r = await router.handle(method: "request_review", params: [:], threadId: "child-1")
+        guard case .failure(let e) = r else { return XCTFail() }
+        XCTAssertEqual(e.message, "not_allowed_for_role")
+    }
+
     func testIncidentOpenIsOrchestratorOnly() async {
         let router = AppRouter(broker: PermissionBroker())
         let r = await router.handle(method: "incident_open", params: ["title": "x"], threadId: "child-1")
