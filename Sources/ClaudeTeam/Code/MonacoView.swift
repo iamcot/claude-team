@@ -101,6 +101,13 @@ final class CodeBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
             NSPasteboard.general.setString(text, forType: .string)
             return replyHandler(JSONValue.string(text).compactString(), nil)
         }
+        // Documents and images get a tab of their own; false: the page opens the file itself.
+        if op == "preview", let path = args["path"]?.stringValue {
+            guard FilePreview.handles(path), let url = try? bridge.workspace.resolve(path),
+                  FileManager.default.fileExists(atPath: url.path) else { return replyHandler("false", nil) }
+            MainActor.assumeIsolated { AppModel.current?.showFile(url) }
+            return replyHandler("true", nil)
+        }
         // Page settings (theme, diff layout, tree or list) kept in UserDefaults so every panel opens the same way;
         // changesAsTree is shared with the sidebar's Changes section.
         if op == "pref", let key = args["key"]?.stringValue {

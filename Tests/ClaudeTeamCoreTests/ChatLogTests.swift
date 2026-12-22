@@ -143,6 +143,11 @@ final class ChatLogTests: XCTestCase {
 }
 
 final class FileTreeTests: XCTestCase {
+    func testPreviewedFiles() {
+        for p in ["/a/report.PDF", "b.docx", "c.xlsx", "d.jpeg"] { XCTAssertTrue(FilePreview.handles(p), p) }
+        for p in ["a.swift", "b.md", "c.svg", "d.csv", "Makefile"] { XCTAssertFalse(FilePreview.handles(p), p) }
+    }
+
     func testChildrenAndRead() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ft-\(UUID().uuidString)")
         let fm = FileManager.default

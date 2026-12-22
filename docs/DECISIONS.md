@@ -303,3 +303,8 @@
   - Bản đầu mở tab Code riêng cho mỗi folder link, người dùng báo "không mở xem được". Nguyên nhân khả dĩ nhất (đọc code, chưa tái hiện trên Mac): ở Glass canvas, khi một cửa sổ đang phóng to thì cửa sổ mới mở bị ẩn. Đã sửa cả hai: `CanvasModel.open` thoát phóng to nếu mở cửa sổ khác, và mở lại cửa sổ đang có thì luôn cuộn tới nó. File không mở được thì trang Code ghi lý do ở giữa trang.
   - Thread con được báo danh sách link kèm đường dẫn thật trong role (Glob/Grep không đi qua symlink; worktree riêng không có link). "Allow without asking" coi folder đã link là một phần của project, kể cả khi sửa qua đường dẫn thật. Codex vẫn bị sandbox chặn ghi ra ngoài thư mục làm việc.
   - Viết trên cloud không có Swift toolchain nên chưa build và chưa chạy test.
+- (2026-12-22, người dùng: "các file doc/pdf/image hỗ trợ 1 tab mới để xem luôn, tôi ko muốn leave khỏi app") PDF, Word/Excel/PowerPoint, ảnh, audio, video mở ở **tab riêng trong app** bằng Quick Look của macOS (`QLPreviewView`, chỉ xem, không thêm thư viện):
+  - Danh sách đuôi file ở `FilePreview` (Core). SVG, HTML, CSV vẫn mở ở trình sửa code vì là chữ người dùng hay sửa.
+  - Mọi đường mở file đều qua `AppModel.showFile`: cây Files, ⌘P, Changes (trừ file đã xoá), cây file của thread, đường dẫn trong chat, file đính kèm. Glass canvas có thêm loại cửa sổ `file` (trước đó `openFiles` không hiện gì ở canvas).
+  - Tab tự đọc lại khi file đổi trên đĩa (xem mỗi 2 giây), để thấy ngay tài liệu thread vừa sửa.
+  - Ảnh đính kèm trong chat vẫn xem bằng `ImageViewer` như cũ.

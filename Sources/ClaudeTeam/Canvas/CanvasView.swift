@@ -10,6 +10,8 @@ enum CanvasKind: Hashable {
     case incident(String)
     /// A code editor (a file a thread pointed to from the Incident tab, or Open in Editor).
     case code(CodeTarget)
+    /// A document or image (Quick Look), or a read-only text file.
+    case file(URL)
 
     var key: String {
         switch self {
@@ -18,6 +20,7 @@ enum CanvasKind: Hashable {
         case .web: return "web"
         case .incident(let id): return "incident:\(id)"
         case .code(let t): return "code:\(t.root)"
+        case .file(let url): return "file:\(url.path)"
         }
     }
 }
@@ -82,6 +85,23 @@ final class CanvasModel: ObservableObject {
     static let orchestratorId = "orchestrator"
 
     func toggleMaximize(_ id: String) { maximized = maximized == id ? nil : id }
+}
+
+/// Keeps the canvas's file windows in step with the app's open files. Apart from `CanvasView.body`, whose chain of
+/// modifiers is already long for the type checker.
+private struct FileWindows: ViewModifier {
+    @ObservedObject var app: AppModel
+    @ObservedObject var model: CanvasModel
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.fileOpenRequest?.token) { _, _ in
+                if let url = app.fileOpenRequest?.url { model.open(.file(url)) }
+            }
+            .onChange(of: app.openFiles) { _, open in
+                for w in model.windows { if case .file(let url) = w.kind, !open.contains(url) { model.close(w.id) } }
+            }
+    }
 }
 
 /// Spatial view: the orchestrator is always docked on the left, thread / Jira / incident windows sit side by side in
@@ -194,6 +214,7 @@ struct CanvasView: View {
             .onChange(of: app.openCode) { _, open in
                 for w in model.windows { if case .code(let t) = w.kind, !open.contains(t) { model.close(w.id) } }
             }
+            .modifier(FileWindows(app: app, model: model))
             .onChange(of: app.jiraOpen, initial: true) { _, open in
                 if open { model.open(.jira) } else { model.close(CanvasKind.jira.key) }
             }
@@ -219,6 +240,7 @@ struct CanvasView: View {
         case .web: return ("Web", "globe")
         case .incident(let id): return (app.incidentManager?.incident(id)?.shortName ?? "Incident", "stethoscope")
         case .code(let t): return (t.title == "Code" ? "Code" : "Code · \(t.title)", "chevron.left.forwardslash.chevron.right")
+        case .file(let url): return (url.lastPathComponent, "doc.text")
         }
     }
 
@@ -229,6 +251,7 @@ struct CanvasView: View {
         case .web: app.closeWeb()
         case .incident(let id): app.closeIncident(id)
         case .code(let t): app.closeCode(t)
+        case .file(let url): app.closeFile(url)
         }
         model.close(w.id)
     }
@@ -293,6 +316,7 @@ struct CanvasView: View {
                     else { Color.clear }
                 case .code(let t):
                     CodePanel(target: t, openRequest: app.codeOpenRequest?.target == t ? app.codeOpenRequest : nil)
+                case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

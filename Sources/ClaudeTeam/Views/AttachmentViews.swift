@@ -54,8 +54,8 @@ struct AttachmentIcon: View {
     }
 }
 
-/// Attachments of a sent message: images as thumbnails (click opens them), other files as chips (click shows
-/// them in Finder).
+/// Attachments of a sent message: images as thumbnails (click opens them), documents as chips that open
+/// in a tab, other files as chips that show them in Finder).
 struct SentAttachments: View {
     let paths: [String]
     var alignment: HorizontalAlignment = .trailing
@@ -73,8 +73,10 @@ struct SentAttachments: View {
             }
             ForEach(others, id: \.self) { p in
                 let exists = FileManager.default.fileExists(atPath: p)
+                let inApp = FilePreview.handles(p)
                 Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
+                    let url = URL(fileURLWithPath: p)
+                    if inApp { AppModel.current?.showFile(url) } else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 } label: {
                     HStack(spacing: 6) {
                         AttachmentIcon(path: p, size: 22)
@@ -87,7 +89,7 @@ struct SentAttachments: View {
                 .buttonStyle(.plain)
                 .disabled(!exists)
                 .opacity(exists ? 1 : 0.5)
-                .help(exists ? "Show in Finder: \(p)" : "File no longer exists: \(p)")
+                .help(exists ? "\(inApp ? "View" : "Show in Finder"): \(p)" : "File no longer exists: \(p)")
             }
         }
     }

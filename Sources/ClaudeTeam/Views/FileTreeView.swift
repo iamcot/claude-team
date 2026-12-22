@@ -284,11 +284,24 @@ private struct FileRow: View {
     }
 }
 
-/// Read-only file viewer for a tab of the right column (Monaco editing comes in T15).
+/// Read-only viewer for a file tab: documents, images and other non-text files with Quick Look, the rest as text.
+/// A preview follows the file: it is read again when the file changes on disk.
 struct FileViewer: View {
     let url: URL
     let projectFolder: String?
     @State private var content: FileTree.Content?
+    @State private var version = 0
+
+    private var isDocument: Bool { FilePreview.handles(url.path) }
+
+    private static func modified(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path))?[.modificationDate] as? Date
+    }
+
+    private func reload() {
+        version += 1
+        if !isDocument { content = FileTree.read(url) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -299,35 +312,56 @@ struct FileViewer: View {
                     .lineLimit(1)
                     .truncationMode(.head)
                 Spacer()
-                Button { content = FileTree.read(url) } label: { Image(systemName: "arrow.clockwise") }
+                Button { reload() } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.plain)
                     .help("Reload from disk")
                 Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }
                     .buttonStyle(.plain)
                     .help("Reveal in Finder")
-                Button {
-                    if let u = URL(string: "vscode://file" + url.path) { NSWorkspace.shared.open(u) }
-                } label: { Image(systemName: "chevron.left.forwardslash.chevron.right") }
-                    .buttonStyle(.plain)
-                    .help("Open in VS Code")
+                if isDocument {
+                    Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.forward.app") }
+                        .buttonStyle(.plain)
+                        .help("Open in the default app")
+                } else {
+                    Button {
+                        if let u = URL(string: "vscode://file" + url.path) { NSWorkspace.shared.open(u) }
+                    } label: { Image(systemName: "chevron.left.forwardslash.chevron.right") }
+                        .buttonStyle(.plain)
+                        .help("Open in VS Code")
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Divider()
-            switch content {
-            case .text(let s)?:
-                CodeTextView(text: s)
-            case .binary?:
-                placeholder("Binary file, not shown.")
-            case .tooLarge(let n)?:
-                placeholder("File is too large to show (\(ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file))).")
-            case .unreadable(let e)?:
-                placeholder("Could not read the file: \(e)")
-            case nil:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            if isDocument {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    QuickLookView(url: url, version: version).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    placeholder("File not found: \(url.path)")
+                }
+            } else {
+                switch content {
+                case .text(let s)?:
+                    CodeTextView(text: s)
+                case .binary?, .tooLarge?:
+                    QuickLookView(url: url, version: version).frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .unreadable(let e)?:
+                    placeholder("Could not read the file: \(e)")
+                case nil:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
-        .onAppear { if content == nil { content = FileTree.read(url) } }
+        .onAppear { if content == nil && !isDocument { content = FileTree.read(url) } }
+        .task(id: url) {
+            guard isDocument else { return }
+            var last = Self.modified(url)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                let now = Self.modified(url)
+                if now != last { last = now; version += 1 }
+            }
+        }
     }
 
     private var relativePath: String {

@@ -552,6 +552,8 @@ async function fillPop(dir) {
 }
 
 async function openFile(path, asDiff = false, deleted = false) {
+  // PDF, Word, images…: the app shows them in their own tab.
+  if (!deleted && await call('preview', { path }).catch(() => false)) return;
   const key = (asDiff ? 'diff:' : 'file:') + path;
   let tab = tabs.find(t => t.key === key);
   if (!tab) {

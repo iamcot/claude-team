@@ -62,6 +62,12 @@ struct CodeOpenRequest: Equatable {
     let token = UUID()
 }
 
+/// Ask to show a file's own tab. `token` makes each click a new request (the canvas scrolls to its window).
+struct FileOpenRequest: Equatable {
+    let url: URL
+    let token = UUID()
+}
+
 /// A Monaco code panel: a folder, and for a thread's worktree the project folder it forked from (diff base).
 struct CodeTarget: Hashable {
     let root: String
@@ -100,6 +106,7 @@ final class AppModel: ObservableObject {
     func closeWeb() { webOpen = false }
     private var jiraThreadsSub: AnyCancellable?
     @Published private(set) var openFiles: [URL] = []
+    @Published private(set) var fileOpenRequest: FileOpenRequest?
     @Published private(set) var openCode: [CodeTarget] = []
     @Published private(set) var codeOpenRequest: CodeOpenRequest?
     /// Changed files of the project folder (git), shown in the sidebar above Files.
@@ -791,6 +798,8 @@ final class AppModel: ObservableObject {
 
     /// Open a file from the explorer in a tab of the right column.
     func openFile(_ url: URL) {
+        // Documents and images have a tab of their own (Quick Look).
+        if FilePreview.handles(url.path) { return showFile(url) }
         // With Monaco installed, files open in the project's Code tab (syntax colours, editing).
         if MonacoAssets.directory != nil, let p = project {
             // Files of linked folders open in the same Code tab as the project's own files.
@@ -802,9 +811,15 @@ final class AppModel: ObservableObject {
                 return
             }
         }
+        showFile(url)
+    }
+
+    /// Shows a file in a tab of its own: documents and images as a preview, anything else as read-only text.
+    func showFile(_ url: URL) {
         if !openFiles.contains(url) { openFiles.append(url) }
         inspectorTab = .file(url)
         showInspector = true
+        fileOpenRequest = FileOpenRequest(url: url)
     }
 
     /// Code editor of the project folder.
@@ -852,6 +867,7 @@ final class AppModel: ObservableObject {
             alert.runModal()
             return
         }
+        if FilePreview.handles(hit.absolute) { return showFile(URL(fileURLWithPath: hit.absolute)) }
         let place = FolderLinks.locate(hit.absolute, root: hit.root) ?? (root: hit.root, relative: hit.relative)
         let root = place.root
         if MonacoAssets.directory != nil {
@@ -860,9 +876,7 @@ final class AppModel: ObservableObject {
             openCode(target)
             codeOpenRequest = CodeOpenRequest(target: target, path: place.relative, line: line)
         } else {
-            if !openFiles.contains(URL(fileURLWithPath: hit.absolute)) { openFiles.append(URL(fileURLWithPath: hit.absolute)) }
-            inspectorTab = .file(URL(fileURLWithPath: hit.absolute))
-            showInspector = true
+            showFile(URL(fileURLWithPath: hit.absolute))
         }
     }
 
@@ -1224,6 +1238,10 @@ final class AppModel: ObservableObject {
     /// Sidebar Changes row: open the file as a diff in the project's Code tab.
     func openChange(_ c: CodeWorkspace.Change) {
         guard let p = project else { return }
+        // A document has no text diff: show what it looks like now.
+        if c.status != "D", FilePreview.handles(c.path) {
+            return showFile(URL(fileURLWithPath: p.folder).appendingPathComponent(c.path))
+        }
         let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
         openCode(target)
         // New files open as plain files (a diff against nothing is one big green block); deleted ones as a diff.

@@ -48,6 +48,15 @@ struct SelectableText: NSViewRepresentable {
 
         deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
+        /// Documents and images open in a tab of the app; other links as usual.
+        override func clicked(onLink link: Any, at charIndex: Int) {
+            if let url = link as? URL, url.isFileURL, FilePreview.handles(url.path), let app = AppModel.current {
+                app.showFile(url)
+            } else {
+                super.clicked(onLink: link, at: charIndex)
+            }
+        }
+
         override func setFrameSize(_ newSize: NSSize) {
             super.setFrameSize(newSize)
             textContainer?.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
@@ -159,7 +168,8 @@ struct SelectableText: NSViewRepresentable {
                   m.attribute(.link, at: match.range.location, effectiveRange: nil) == nil else { continue }
             m.addAttribute(.link, value: url, range: match.range)
         }
-        // Absolute paths of existing files open in their default app (folders in Finder).
+        // Absolute paths of existing files: documents and images open in a tab (`clicked(onLink:)`), others in their
+        // default app (folders in Finder).
         let ns = m.string as NSString
         for path in Attachments.paths(in: m.string) where FileManager.default.fileExists(atPath: path) {
             var search = NSRange(location: 0, length: ns.length)
