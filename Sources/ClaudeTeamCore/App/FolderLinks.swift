@@ -114,7 +114,8 @@ public enum FolderLinks {
         guard isInside(full, base) else {
             let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
             guard let link = list(in: root).first(where: { real != $0.target && isInside(real, $0.target) }) else { return nil }
-            return (root, link.name + "/" + real.dropFirst(link.target.count).drop(while: { $0 == "/" }))
+            let rest = String(real.dropFirst(link.target.count).drop(while: { $0 == "/" }))
+            return (root, link.name + "/" + rest)
         }
         let direct = String(full.dropFirst(base.count).drop(while: { $0 == "/" }))
         if (try? CodeWorkspace(root: root, allowLinks: true).resolve(direct)) != nil { return (root, direct) }
