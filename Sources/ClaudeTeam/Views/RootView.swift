@@ -203,7 +203,6 @@ struct ProjectSidebar: View {
             changeFileRow(c, depth: row.depth, showFolder: false)
         case .folder(let name, let path, _):
             let open = !collapsedChangeFolders.contains(path)
-            HStack(spacing: 2) {
             Button {
                 if open { collapsedChangeFolders.insert(path) } else { collapsedChangeFolders.remove(path) }
             } label: {
@@ -229,9 +228,16 @@ struct ProjectSidebar: View {
             }
             .buttonStyle(SidebarRowButtonStyle())
             .help(path)
-            StageButton(app: app, paths: row.node.filePaths, what: name)
-            }
+            .contextMenu { stageMenu(row.node.filePaths) }
         }
+    }
+
+    /// Right-click menu of a folder and of the Changes header; only files show the + button.
+    @ViewBuilder private func stageMenu(_ paths: [String]) -> some View {
+        Button("Stage All") { app.setStaged(paths, true) }
+            .disabled(paths.allSatisfy(app.projectStaged.contains))
+        Button("Unstage All") { app.setStaged(paths, false) }
+            .disabled(!paths.contains(where: app.projectStaged.contains))
     }
 
     /// A changed file: status letter, name, its folder (list view) and lines added and removed.
@@ -295,8 +301,8 @@ struct ProjectSidebar: View {
                         }
                         .buttonStyle(SidebarRowButtonStyle(leading: 0))
                         .help(changesAsTree ? "View as List" : "View as Tree")
-                        StageButton(app: app, paths: app.projectChanges.map(\.path), what: "all changes")
                     }
+                    .contextMenu { stageMenu(app.projectChanges.map(\.path)) }
                     if changesExpanded {
                         if changesAsTree {
                             ForEach(ChangeTree(app.projectChanges).rows(collapsed: collapsedChangeFolders)) { row in
