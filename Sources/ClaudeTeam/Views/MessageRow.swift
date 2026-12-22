@@ -324,20 +324,33 @@ struct TableLayout: Layout {
 
     private var columns: Int { natural.count }
 
+    /// Never adds up to more than `total` (as long as the table has room for a letter per column): a table wider than
+    /// the chat column would widen the whole message list and cut every message off on both sides.
     private func widths(_ total: CGFloat) -> [CGFloat] {
         guard columns > 0 else { return [] }
         if natural.reduce(0, +) <= total { return natural }
-        var result = minimum
+        let least = (0..<columns).map { min(minimum[$0], natural[$0]) }
+        let sum = least.reduce(0, +)
+        // Many columns: even the longest words do not fit side by side, so all columns shrink and long words break.
+        if sum >= total { return least.map { max(24, ($0 * total / sum).rounded(.down)) } }
+        var result = least
         var open = Set(0..<columns)
         var left = total
         while !open.isEmpty {
             let share = left / CGFloat(open.count)
-            let fits = open.filter { natural[$0] <= share }
-            if fits.isEmpty {
-                for c in open { result[c] = max(minimum[c], share) }
+            // Columns that need less than an equal share keep their natural width; columns whose longest word needs
+            // more get that word's width. The others share what is left.
+            let small = open.filter { natural[$0] <= share }
+            let fixed = small.isEmpty ? open.filter { least[$0] > share } : small
+            if fixed.isEmpty {
+                for c in open { result[c] = share }
                 break
             }
-            for c in fits { result[c] = natural[c]; left -= natural[c]; open.remove(c) }
+            for c in fixed {
+                result[c] = small.isEmpty ? least[c] : natural[c]
+                left -= result[c]
+                open.remove(c)
+            }
         }
         return result
     }
@@ -374,5 +387,21 @@ struct TableLayout: Layout {
             }
             y += h
         }
+    }
+}
+
+/// Always exactly as wide as the space it is given, even when a row inside wants more: the wide row then runs off the
+/// right edge by itself instead of widening the message list (which cut every message off on both sides).
+struct FitWidth: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(proposal)
+        guard let w = proposal.width, w.isFinite else { return size }
+        return CGSize(width: w, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: proposal.height))
     }
 }

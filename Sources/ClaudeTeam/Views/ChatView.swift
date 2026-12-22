@@ -18,24 +18,27 @@ struct ChatView: View {
                     // Plain VStack, not LazyVStack: lazy rows with wrapped text get estimated heights, and when the
                     // pane width changes (thread pane opens/closes) or the chat switches, the estimate leaves a
                     // blank area until the user scrolls. Long chats only render the last `shown` items.
-                    VStack(alignment: .leading, spacing: 16) {
-                        if session.items.count > shown {
-                            Button("Show earlier messages (\(session.items.count - shown) more)") { shown += Self.page }
-                                .buttonStyle(.link)
-                                .frame(maxWidth: .infinity)
+                    // FitWidth: one row that is too wide must not widen (and cut off) all the others.
+                    FitWidth {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if session.items.count > shown {
+                                Button("Show earlier messages (\(session.items.count - shown) more)") { shown += Self.page }
+                                    .buttonStyle(.link)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            if session.items.isEmpty {
+                                Text("Start with a question or a task for this project.")
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, 40)
+                            }
+                            ForEach(session.items.suffix(shown)) { item in
+                                MessageRow(item: item, isLast: item.id == session.items.last?.id,
+                                           onDecide: onDecide, onOpenThread: onOpenThread)
+                                    .id(item.id)
+                            }
+                            Color.clear.frame(height: 1).id(Self.bottomId)
                         }
-                        if session.items.isEmpty {
-                            Text("Start with a question or a task for this project.")
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 40)
-                        }
-                        ForEach(session.items.suffix(shown)) { item in
-                            MessageRow(item: item, isLast: item.id == session.items.last?.id,
-                                       onDecide: onDecide, onOpenThread: onOpenThread)
-                                .id(item.id)
-                        }
-                        Color.clear.frame(height: 1).id(Self.bottomId)
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 16)
