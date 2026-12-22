@@ -33,7 +33,9 @@ final class CanvasModel: ObservableObject {
     @Published var windows: [CanvasWindow] = []
     @Published var maximized: String?
     /// Last window opened: the row scrolls to it.
-    @Published var reveal: String?
+    @Published var reveal: String? { didSet { revealCount += 1 } }
+    /// Changes on every `reveal`, also for the same window again (the user may have scrolled away from it).
+    @Published private(set) var revealCount = 0
     /// Widths the user dragged, by window id (kept between launches). No entry = automatic width.
     @Published var widths: [String: CGFloat] = (UserDefaults.standard.dictionary(forKey: "canvasWidths") as? [String: Double] ?? [:])
         .mapValues { CGFloat($0) }
@@ -56,6 +58,8 @@ final class CanvasModel: ObservableObject {
     /// Opens a window at the right end (or scrolls to it when it is already open).
     func open(_ kind: CanvasKind) {
         if !has(kind) { windows.append(CanvasWindow(kind: kind)) }
+        // Another window fills the screen: leave that, or the opened one stays hidden behind it.
+        if let m = maximized, m != kind.key { maximized = nil }
         reveal = kind.key
     }
 
@@ -156,8 +160,8 @@ struct CanvasView: View {
                         .padding(.trailing, margin)
                     }
                     .scrollIndicators(.automatic)
-                    .onChange(of: model.reveal) { _, id in
-                        guard let id else { return }
+                    .onChange(of: model.revealCount) { _, _ in
+                        guard let id = model.reveal else { return }
                         withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .trailing) }
                     }
                 }

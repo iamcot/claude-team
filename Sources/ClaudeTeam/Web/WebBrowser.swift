@@ -122,7 +122,7 @@ final class WebTab: NSObject, ObservableObject, Identifiable, WKNavigationDelega
     }
 
     /// Forget saved sign-ins (basic auth) and, if `all`, also cookies, cache and local storage.
-    static func clearData(all: Bool, then done: @escaping () -> Void) {
+    static func clearData(all: Bool, then done: @escaping @MainActor @Sendable () -> Void) {
         let storage = URLCredentialStorage.shared
         for (space, creds) in storage.allCredentials { for (_, c) in creds { storage.remove(c, for: space) } }
         let types = all ? WKWebsiteDataStore.allWebsiteDataTypes()

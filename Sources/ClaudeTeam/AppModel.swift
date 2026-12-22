@@ -793,7 +793,7 @@ final class AppModel: ObservableObject {
     func openFile(_ url: URL) {
         // With Monaco installed, files open in the project's Code tab (syntax colours, editing).
         if MonacoAssets.directory != nil, let p = project {
-            // A file of a linked folder opens in that folder's own Code tab.
+            // Files of linked folders open in the same Code tab as the project's own files.
             if let place = FolderLinks.locate(url.path, root: p.folder) {
                 let title = place.root == p.folder ? "Code" : (place.root as NSString).lastPathComponent
                 let target = CodeTarget(root: place.root, title: title, diffAgainst: nil)

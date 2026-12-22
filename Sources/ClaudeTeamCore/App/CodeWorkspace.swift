@@ -3,11 +3,16 @@ import CryptoKit
 
 /// Files of a code panel (project folder or a thread's worktree), for the Monaco editor:
 /// list, open, save with a conflict check, and the changes against a git base. Every path is relative to `root`
-/// and must stay inside it (no `..`, no symlink leading out).
+/// and must stay inside it (no `..`, no symlink leading out, except the folders the user linked with `FolderLinks`
+/// when `allowLinks` is set).
 public struct CodeWorkspace: Sendable {
     public let root: URL
+    /// Follow the links at the top level of `root` (the code editor). Off by default: other users of this type,
+    /// such as the project memory, must never leave their folder.
+    public let allowLinks: Bool
 
-    public init(root: String) {
+    public init(root: String, allowLinks: Bool = false) {
+        self.allowLinks = allowLinks
         self.root = URL(fileURLWithPath: root, isDirectory: true).standardizedFileURL
     }
 
@@ -38,8 +43,11 @@ public struct CodeWorkspace: Sendable {
             probe = probe.deletingLastPathComponent()
         }
         let real = probe.resolvingSymlinksInPath().path
-        guard real == realRoot || real.hasPrefix(realRoot + "/") else { throw Failure.outside(relative) }
-        return url
+        if real == realRoot || real.hasPrefix(realRoot + "/") { return url }
+        if allowLinks, FolderLinks.list(in: root.path).contains(where: { real == $0.target || real.hasPrefix($0.target + "/") }) {
+            return url
+        }
+        throw Failure.outside(relative)
     }
 
     public struct Entry: Equatable, Sendable, Codable {

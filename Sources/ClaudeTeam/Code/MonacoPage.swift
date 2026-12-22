@@ -575,7 +575,13 @@ async function openFile(path, asDiff = false, deleted = false) {
         if (tab === active && tab.preview) renderPreview(tab);
       });
       tabs.push(tab);
-    } catch (err) { status(String(err.message || err)); return; }
+    } catch (err) {
+      const why = String(err.message || err);
+      status(why);
+      // Nothing else is open: say it in the middle of the page, the status line alone is easy to miss.
+      if (!active) $('empty').textContent = 'Could not open ' + path + ': ' + why;
+      return;
+    }
   }
   activate(tab);
 }

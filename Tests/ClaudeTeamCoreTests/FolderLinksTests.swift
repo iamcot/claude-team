@@ -56,9 +56,23 @@ final class FolderLinksTests: XCTestCase {
         XCTAssertEqual(inside.root, project.path)
         XCTAssertEqual(inside.relative, "src/x.txt")
         let linked = try XCTUnwrap(FolderLinks.locate(project.path + "/docs/sub/a.md", root: project.path))
-        XCTAssertEqual(linked.root, other.path)
-        XCTAssertEqual(linked.relative, "sub/a.md")
-        XCTAssertEqual(try CodeWorkspace(root: linked.root).open(linked.relative).content, "hi")
+        XCTAssertEqual(linked.root, project.path)
+        XCTAssertEqual(linked.relative, "docs/sub/a.md")
+        let ws = CodeBridge(root: project.path).workspace
+        let doc = try ws.open(linked.relative)
+        XCTAssertEqual(doc.content, "hi")
+        guard case .saved = try ws.save(linked.relative, content: "v2", baseHash: doc.hash) else { return XCTFail() }
+        XCTAssertEqual(try String(contentsOf: other.appendingPathComponent("sub/a.md"), encoding: .utf8), "v2")
+        // Links are followed only when asked for.
+        XCTAssertThrowsError(try CodeWorkspace(root: project.path).open(linked.relative))
+        // A link deeper down opens from the folder it leads to.
+        let far = base.appendingPathComponent("far")
+        try fm.createDirectory(at: far, withIntermediateDirectories: true)
+        try "f".write(to: far.appendingPathComponent("f.txt"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(atPath: project.path + "/src/deep", withDestinationPath: far.path)
+        let deep = try XCTUnwrap(FolderLinks.locate(project.path + "/src/deep/f.txt", root: project.path))
+        XCTAssertEqual(deep.root, far.path)
+        XCTAssertEqual(deep.relative, "f.txt")
         XCTAssertNil(FolderLinks.locate(other.path + "/sub/a.md", root: project.path))
     }
 

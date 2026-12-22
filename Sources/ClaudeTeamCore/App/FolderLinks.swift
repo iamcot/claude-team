@@ -104,13 +104,15 @@ public enum FolderLinks {
         }
     }
 
-    /// Folder to open `path` (inside `root`) from. A path that goes through links leading out of `root` belongs to
-    /// the linked folder, so the editor's "stay inside the root" check still holds, and git changes are those of
-    /// the linked folder. nil when `path` is not inside `root`.
+    /// Folder to open `path` (inside `root`) from: `root` itself, also for files of the folders linked at its top
+    /// level. A path through any other link leading out (a link deeper down) is opened from the folder it leads to.
+    /// nil when `path` is not inside `root`.
     public static func locate(_ path: String, root: String) -> (root: String, relative: String)? {
         let base = URL(fileURLWithPath: root).standardizedFileURL.path
         let full = URL(fileURLWithPath: path).standardizedFileURL.path
         guard full != base, isInside(full, base) else { return nil }
+        let direct = String(full.dropFirst(base.count).drop(while: { $0 == "/" }))
+        if (try? CodeWorkspace(root: root, allowLinks: true).resolve(direct)) != nil { return (root, direct) }
         let parts = full.dropFirst(base.count).split(separator: "/").map(String.init)
         var current = root, relative: [String] = []
         for part in parts {

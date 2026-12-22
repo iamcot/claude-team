@@ -8,7 +8,7 @@ public struct CodeBridge: Sendable {
     public let diffAgainst: String?
 
     public init(root: String, diffAgainst: String? = nil) {
-        workspace = CodeWorkspace(root: root)
+        workspace = CodeWorkspace(root: root, allowLinks: true)
         self.diffAgainst = diffAgainst
     }
 
