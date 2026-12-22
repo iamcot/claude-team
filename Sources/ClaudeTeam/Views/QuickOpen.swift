@@ -107,8 +107,13 @@ struct QuickOpen: View {
     private func load() {
         let root = root
         DispatchQueue.global(qos: .userInitiated).async {
-            let list = Self.listFiles(root)
-            DispatchQueue.main.async { files = list }
+            let links = FolderLinks.list(in: root)
+            let names = Set(links.map(\.name))
+            // Git lists a linked folder as one file: replace that by the files inside it.
+            var list = Self.listFiles(root).filter { !names.contains($0) }
+            for l in links { list += Self.listFiles(l.target).map { l.name + "/" + $0 } }
+            let all = list
+            DispatchQueue.main.async { files = all }
         }
     }
 

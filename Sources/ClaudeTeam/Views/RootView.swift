@@ -328,7 +328,7 @@ struct ProjectSidebar: View {
                         .menuIndicator(.hidden)
                         .fixedSize()
                         .frame(width: 22)
-                        .help("New file or folder at the top level")
+                        .help("New file or folder at the top level, or link a folder from elsewhere")
                     }
                     if filesExpanded {
                     FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true), actions: fileActions) { url in

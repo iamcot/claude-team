@@ -295,3 +295,10 @@
   - Dòng bấm được trong sidebar dùng `SidebarRowButtonStyle`: vùng bấm phủ cả chiều cao dòng và lề trái, bố cục giữ nguyên.
   - Changes có nút **+** (luôn hiện) **chỉ ở dòng file** (người dùng: "chỉ để dấu cho file thôi, đừng làm cho cả folder rối"; thư mục và header có Stage All / Unstage All trong menu chuột phải): `git add`; đã stage hết thì thành dấu tích xanh, bấm lại là bỏ stage (`git reset`, không đụng file). File sửa tiếp sau khi add thì hiện lại +. Lệnh git chạy lần lượt trên một hàng đợi để không tranh `index.lock`. Commit & Push của thread vẫn `git add -A` như cũ. Cột Changes trong tab Code của thread chưa có nút +.
   - Code viết trên cloud không có Swift toolchain nên chưa build: người dùng build và báo lỗi.
+- (2026-12-22, người dùng: "cho chức năng alias/symlink folders khác trên máy ngoài folder project") Files có **Link Folder…** trong menu + ở header (chọn được nhiều folder):
+  - Là **symlink thật** ở gốc project (`FolderLinks`), không lưu danh sách riêng: claude, terminal, VS Code đều thấy. Symlink tạo tay ở gốc cũng được nhận. Trùng tên thì thêm `-2`; từ chối folder project, folder cha của nó và folder đã nằm trong project.
+  - Symlink chứa đường dẫn riêng của máy nên tự thêm vào `.git/info/exclude`, không hiện trong Changes và không bị commit. Mẫu exclude không có `/` ở cuối vì git coi symlink là file.
+  - Menu của link là **Remove Link** (chỉ xoá link, không đụng folder gốc) thay cho Move to Trash. File và folder bên trong link là đồ thật: xoá, đổi tên là tác động lên folder gốc.
+  - `CodeWorkspace` vẫn từ chối symlink trỏ ra ngoài. File trong link mở ở tab Code riêng có gốc là folder thật (`FolderLinks.locate`), nên diff cũng là của repo đó. ⌘P tìm cả trong folder đã link.
+  - Thread con được báo danh sách link kèm đường dẫn thật trong role (Glob/Grep không đi qua symlink; worktree riêng không có link). "Allow without asking" coi folder đã link là một phần của project, kể cả khi sửa qua đường dẫn thật. Codex vẫn bị sandbox chặn ghi ra ngoài thư mục làm việc.
+  - Viết trên cloud không có Swift toolchain nên chưa build và chưa chạy test.

@@ -793,12 +793,12 @@ final class AppModel: ObservableObject {
     func openFile(_ url: URL) {
         // With Monaco installed, files open in the project's Code tab (syntax colours, editing).
         if MonacoAssets.directory != nil, let p = project {
-            let root = URL(fileURLWithPath: p.folder).standardizedFileURL.path
-            let path = url.standardizedFileURL.path
-            if path.hasPrefix(root + "/") {
-                let target = CodeTarget(root: p.folder, title: "Code", diffAgainst: nil)
+            // A file of a linked folder opens in that folder's own Code tab.
+            if let place = FolderLinks.locate(url.path, root: p.folder) {
+                let title = place.root == p.folder ? "Code" : (place.root as NSString).lastPathComponent
+                let target = CodeTarget(root: place.root, title: title, diffAgainst: nil)
                 openCode(target)
-                codeOpenRequest = CodeOpenRequest(target: target, path: String(path.dropFirst(root.count + 1)))
+                codeOpenRequest = CodeOpenRequest(target: target, path: place.relative)
                 return
             }
         }
@@ -852,12 +852,13 @@ final class AppModel: ObservableObject {
             alert.runModal()
             return
         }
-        let root = hit.root
+        let place = FolderLinks.locate(hit.absolute, root: hit.root) ?? (root: hit.root, relative: hit.relative)
+        let root = place.root
         if MonacoAssets.directory != nil {
             let isProject = project.map { URL(fileURLWithPath: $0.folder).standardizedFileURL.path == root } ?? false
             let target = CodeTarget(root: root, title: isProject ? "Code" : (root as NSString).lastPathComponent, diffAgainst: nil)
             openCode(target)
-            codeOpenRequest = CodeOpenRequest(target: target, path: hit.relative, line: line)
+            codeOpenRequest = CodeOpenRequest(target: target, path: place.relative, line: line)
         } else {
             if !openFiles.contains(URL(fileURLWithPath: hit.absolute)) { openFiles.append(URL(fileURLWithPath: hit.absolute)) }
             inspectorTab = .file(URL(fileURLWithPath: hit.absolute))

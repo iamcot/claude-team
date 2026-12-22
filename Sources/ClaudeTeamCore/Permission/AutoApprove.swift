@@ -24,7 +24,7 @@ public enum AutoApprove {
         return risky.contains { $0.firstMatch(in: command, range: r) != nil }
     }
 
-    /// Whether the call goes through without a card. `folder`: the project folder (thread worktrees are inside it).
+    /// Whether the call goes through without a card. `folder`: the project folder (thread worktrees are inside it), including the folders linked into it.
     public static func allows(toolName: String, input: JSONValue, folder: String?) -> Bool {
         if toolName == "Bash" {
             guard let cmd = input["command"]?.stringValue else { return false }
@@ -34,7 +34,9 @@ public enum AutoApprove {
             guard let folder, let path = input["file_path"]?.stringValue ?? input["notebook_path"]?.stringValue else { return false }
             let root = URL(fileURLWithPath: folder).standardizedFileURL.path
             let file = URL(fileURLWithPath: path).standardizedFileURL.path
-            return file == root || file.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+            func inside(_ dir: String) -> Bool { file == dir || file.hasPrefix(dir.hasSuffix("/") ? dir : dir + "/") }
+            // Folders the user linked into the project count as part of it, also by their real path.
+            return inside(root) || FolderLinks.list(in: root).contains { inside($0.target) }
         }
         return true
     }

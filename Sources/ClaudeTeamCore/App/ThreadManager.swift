@@ -384,7 +384,8 @@ public final class ThreadManager: ObservableObject {
         let folderBranch = t.worktreePath == nil && t.mode == .code && Git.topLevel(project.folder) != nil
             ? (WorktreeOps.baseBranch(repo: project.folder) ?? "HEAD") : nil
         let role = Prompts.threadRole(mode: t.mode, title: t.title, branch: t.worktreePath == nil ? nil : t.branch,
-                                      cwd: cwd, folderBranch: folderBranch, engine: t.engine)
+                                      cwd: cwd, folderBranch: folderBranch,
+                                      linkedFolders: FolderLinks.list(in: project.folder), engine: t.engine)
         let history = t.sessionId.map { CodexTranscriptLoader.history(engine: t.engine, sessionId: $0) } ?? []
         let snapshot = t
         let s = ChatSession(threadId: id, sessionId: t.sessionId, model: t.model, rolePrompt: role, history: history,

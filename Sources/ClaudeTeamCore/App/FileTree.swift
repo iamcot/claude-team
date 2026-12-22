@@ -4,6 +4,8 @@ import Foundation
 public struct FileEntry: Equatable, Hashable, Sendable, Identifiable {
     public let url: URL
     public let isDirectory: Bool
+    /// Real path a symlink points to; nil for a normal file or folder.
+    public var linkTarget: String? = nil
     public var id: String { url.path }
     public var name: String { url.lastPathComponent }
 }
@@ -18,13 +20,19 @@ public enum FileTree {
     /// (`.github`, `.env.example`…) except the ones in `hiddenNames`.
     public static func children(of dir: URL, fileManager: FileManager = .default) -> [FileEntry] {
         let keys: [URLResourceKey] = [.isDirectoryKey]
-        guard let urls = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: []) else {
+        // A linked folder is read at its real place, but its children keep the path through the link.
+        let linked = FolderLinks.destination(of: dir, fileManager: fileManager)
+        let source = linked.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? dir
+        guard let urls = try? fileManager.contentsOfDirectory(at: source, includingPropertiesForKeys: keys, options: []) else {
             return []
         }
         return urls.compactMap { u -> FileEntry? in
             guard !hiddenNames.contains(u.lastPathComponent) else { return nil }
             let isDir = (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            return FileEntry(url: u, isDirectory: isDir)
+            let target = FolderLinks.destination(of: u, fileManager: fileManager)
+            let folder = target.map { FolderLinks.isFolder($0, fileManager) } ?? isDir
+            let url = linked == nil ? u : dir.appendingPathComponent(u.lastPathComponent, isDirectory: folder)
+            return FileEntry(url: url, isDirectory: folder, linkTarget: target)
         }
         .sorted { a, b in
             if a.isDirectory != b.isDirectory { return a.isDirectory }

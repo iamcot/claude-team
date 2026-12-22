@@ -28,7 +28,31 @@ final class FileTreeActions: ObservableObject {
     func rename(_ url: URL) {
         guard let name = Self.ask("Rename", info: url.lastPathComponent, value: url.lastPathComponent) else { return }
         lastTargetDir = nil
-        perform { try FileOps.rename(url, to: name); self.reload() }
+        let isLink = FolderLinks.destination(of: url) != nil
+        perform {
+            let renamed = try FileOps.rename(url, to: name)
+            if isLink { FolderLinks.excludeFromGit(renamed) }
+            self.reload()
+        }
+    }
+
+    /// Shows folders from elsewhere on the machine in `dir` (symlinks).
+    func linkFolders(into dir: URL) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Link"
+        panel.message = "Choose folders to show in this project. They stay where they are."
+        guard panel.runModal() == .OK else { return }
+        lastTargetDir = nil
+        for url in panel.urls { perform { try FolderLinks.add(url, to: dir) } }
+        reload()
+    }
+
+    func removeLink(_ url: URL) {
+        lastTargetDir = nil
+        perform { try FolderLinks.remove(url); self.reload() }
     }
 
     func trash(_ url: URL, isDirectory: Bool) {
@@ -90,17 +114,30 @@ struct RowMenu: View {
     let dir: URL
     let item: URL?
     let isDirectory: Bool
+    /// Real path when `item` is a link.
+    var linkTarget: String? = nil
     @ObservedObject var actions: FileTreeActions
 
     var body: some View {
         Button("New File…") { actions.newFile(in: dir) }
         Button("New Folder…") { actions.newFolder(in: dir) }
+        if item == nil {
+            Divider()
+            Button("Link Folder…") { actions.linkFolders(into: dir) }
+        }
         if let item {
             Divider()
             Button("Rename…") { actions.rename(item) }
-            Button("Move to Trash") { actions.trash(item, isDirectory: isDirectory) }
+            if linkTarget != nil {
+                // Only the link goes away; the original folder is not touched.
+                Button("Remove Link") { actions.removeLink(item) }
+            } else {
+                Button("Move to Trash") { actions.trash(item, isDirectory: isDirectory) }
+            }
             Divider()
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item]) }
+            Button(linkTarget == nil ? "Reveal in Finder" : "Show Original in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([linkTarget.map { URL(fileURLWithPath: $0) } ?? item])
+            }
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.path, forType: .string)
@@ -108,6 +145,15 @@ struct RowMenu: View {
         }
         Divider()
         Button("Refresh") { actions.reload() }
+    }
+}
+
+/// Small arrow after the name of a link.
+private struct LinkBadge: View {
+    var body: some View {
+        Image(systemName: "arrow.up.right")
+            .scaledFont(size: 8, weight: .semibold)
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -179,17 +225,19 @@ private struct FolderRow: View {
                 Image(systemName: "folder")
                     .foregroundStyle(.secondary)
                 Text(entry.name).lineLimit(1)
+                if entry.linkTarget != nil { LinkBadge() }
                 Spacer(minLength: 0)
             }
             .padding(.leading, CGFloat(depth) * 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarRowButtonStyle())
-        RowMoreButton(visible: hovering) { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
+        .help(entry.linkTarget.map { "Link to \($0)" } ?? entry.name)
+        RowMoreButton(visible: hovering) { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, linkTarget: entry.linkTarget, actions: actions) }
         }
         .scaledFont(size: 12)
         .onHover { hovering = $0 }
-        .contextMenu { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
+        .contextMenu { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, linkTarget: entry.linkTarget, actions: actions) }
         // Creating inside a folder opens it so the new item is visible.
         .onChange(of: actions.version) { _, _ in expanded = expanded || actions.lastTargetDir == entry.url }
         if expanded {
@@ -214,21 +262,24 @@ private struct FileRow: View {
                 Image(systemName: "doc.text")
                     .foregroundStyle(.secondary)
                 Text(entry.name).lineLimit(1)
+                if entry.linkTarget != nil { LinkBadge() }
                 Spacer(minLength: 0)
             }
             .padding(.leading, CGFloat(depth) * 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarRowButtonStyle())
-        .help(entry.url.path)
+        .help(entry.linkTarget.map { "Link to \($0)" } ?? entry.url.path)
         RowMoreButton(visible: hovering) {
-            RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
+            RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false,
+                    linkTarget: entry.linkTarget, actions: actions)
         }
         }
         .scaledFont(size: 12)
         .onHover { hovering = $0 }
         .contextMenu {
-            RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)
+            RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false,
+                    linkTarget: entry.linkTarget, actions: actions)
         }
     }
 }

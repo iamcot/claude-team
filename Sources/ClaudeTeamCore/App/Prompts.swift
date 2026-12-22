@@ -100,7 +100,8 @@ public enum Prompts {
     /// `branch`: the thread's own worktree branch. `folderBranch`: no worktree, but the project folder is a git
     /// repository on that branch.
     public static func threadRole(mode: ThreadMode, title: String, branch: String?, cwd: String,
-                                  folderBranch: String? = nil, engine: ThreadEngine = .claude) -> String {
+                                  folderBranch: String? = nil, linkedFolders: [FolderLinks.Link] = [],
+                                  engine: ThreadEngine = .claude) -> String {
         var lines = [
             "Role: child thread \"\(title)\" of this project, started by the orchestrator. "
                 + "Do the task below yourself, completely, in this turn, then stop. Your turn ends when you stop calling tools "
@@ -110,6 +111,12 @@ public enum Prompts {
                 + "The task may be any kind of work (documents, data, research, code); write the report in plain terms.",
             "Working directory: \(cwd).",
         ]
+        if !linkedFolders.isEmpty {
+            lines.append("The user linked these folders from elsewhere on the machine into the project folder: "
+                + linkedFolders.map { "\($0.name) → \($0.target)" }.joined(separator: "; ")
+                + ". They are part of the project's material. Searches (Glob, Grep, rg, find) do not follow links: "
+                + "to search one, give its real path.")
+        }
         switch mode {
         case .code:
             if let branch {
