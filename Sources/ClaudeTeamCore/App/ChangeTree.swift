@@ -29,6 +29,14 @@ public struct ChangeTree: Equatable, Sendable {
             }
         }
 
+        /// Paths of the changed files under this node.
+        public var filePaths: [String] {
+            switch self {
+            case .file(let c): return [c.path]
+            case .folder(_, _, let kids): return kids.flatMap(\.filePaths)
+            }
+        }
+
         public var json: JSONValue {
             switch self {
             case .folder(let name, let path, let kids):

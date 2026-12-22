@@ -132,7 +132,7 @@ public struct CodeWorkspace: Sendable {
     /// Files changed since `base` (committed and not), plus untracked files.
     public func changes(base: String) -> [Change] {
         let cwd = root.path
-        let r = Git.run(["diff", "--relative", "--name-status", "-M", base, "--"], cwd: cwd)
+        let r = Git.run(["-c", "core.quotepath=false", "diff", "--relative", "--name-status", "-M", base, "--"], cwd: cwd)
         var out = Self.parseNameStatus(r.ok ? r.out : "")
         let n = Git.runRaw(["diff", "--relative", "--numstat", "-z", "-M", base, "--"], cwd: cwd)
         if n.ok {
@@ -141,7 +141,7 @@ public struct CodeWorkspace: Sendable {
                 if let c = counts[out[i].path] { out[i].added = c.added; out[i].removed = c.removed }
             }
         }
-        let u = Git.run(["ls-files", "--others", "--exclude-standard"], cwd: cwd)
+        let u = Git.run(["-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"], cwd: cwd)
         if u.ok {
             for line in u.out.split(separator: "\n") where !line.isEmpty {
                 let path = String(line)
@@ -149,6 +149,33 @@ public struct CodeWorkspace: Sendable {
             }
         }
         return out
+    }
+
+    // MARK: - Staging
+
+    /// Files whose changes are all in the index. A file edited again after `git add` is left out, so it can be added again.
+    public func stagedPaths() -> Set<String> {
+        func names(_ extra: [String]) -> Set<String> {
+            let r = Git.runRaw(["diff"] + extra + ["--relative", "--name-only", "-z", "--"], cwd: root.path)
+            return r.ok ? Set(r.out.split(separator: "\0").map(String.init)) : []
+        }
+        let staged = names(["--cached"])
+        return staged.isEmpty ? [] : staged.subtracting(names([]))
+    }
+
+    /// `git add` for these files (new, edited or deleted).
+    public func stage(_ paths: [String]) throws { try onIndex(["add", "-A"], paths) }
+
+    /// Takes these files out of the index; the files on disk are not touched.
+    public func unstage(_ paths: [String]) throws { try onIndex(["reset", "-q"], paths) }
+
+    private func onIndex(_ command: [String], _ paths: [String]) throws {
+        // Literal: names like `[id].tsx` are not patterns. In batches, to stay under the argument size limit.
+        for start in stride(from: 0, to: paths.count, by: 200) {
+            let batch = Array(paths[start..<min(start + 200, paths.count)])
+            let r = Git.run(["--literal-pathspecs"] + command + ["--"] + batch, cwd: root.path)
+            guard r.ok else { throw Failure.io("git \(command[0]) failed: \(r.err.isEmpty ? r.out : r.err)") }
+        }
     }
 
     /// Parses `git diff --numstat -z`: `12\t3\tpath\0`, or `12\t3\t\0old\0new\0` for a rename;

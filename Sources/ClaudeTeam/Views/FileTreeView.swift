@@ -171,8 +171,9 @@ private struct FolderRow: View {
             expanded.toggle()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                Image(systemName: "chevron.right")
                     .scaledFont(size: 9, weight: .semibold)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
                     .frame(width: 10)
                     .foregroundStyle(.secondary)
                 Image(systemName: "folder")
@@ -183,7 +184,7 @@ private struct FolderRow: View {
             .padding(.leading, CGFloat(depth) * 12)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SidebarRowButtonStyle())
         RowMoreButton(visible: hovering) { RowMenu(dir: entry.url, item: entry.url, isDirectory: true, actions: actions) }
         }
         .scaledFont(size: 12)
@@ -218,7 +219,7 @@ private struct FileRow: View {
             .padding(.leading, CGFloat(depth) * 12)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SidebarRowButtonStyle())
         .help(entry.url.path)
         RowMoreButton(visible: hovering) {
             RowMenu(dir: entry.url.deletingLastPathComponent(), item: entry.url, isDirectory: false, actions: actions)

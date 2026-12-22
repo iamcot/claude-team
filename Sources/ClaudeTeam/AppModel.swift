@@ -104,7 +104,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var codeOpenRequest: CodeOpenRequest?
     /// Changed files of the project folder (git), shown in the sidebar above Files.
     @Published private(set) var projectChanges: [CodeWorkspace.Change] = []
+    /// Changed files that are fully staged (`git add`).
+    @Published private(set) var projectStaged: Set<String> = []
     private var changesTimer: Timer?
+    private let changesQueue = DispatchQueue(label: "claudeteam.changes", qos: .userInitiated)
+    private var changesBusy = false
+    /// Goes up with every stage/unstage click, so a read that started before it is dropped.
+    private var stageGeneration = 0
     /// Left column shown (the header leaves room for the window buttons when it is hidden).
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// Child threads of the current project.
@@ -378,6 +384,7 @@ final class AppModel: ObservableObject {
             openFiles = []
             openCode = []
             projectChanges = []
+            projectStaged = []
             usageByThread = [:]
         }
         DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.current?.finishRemoving(id, openNext: shown) } }
@@ -411,6 +418,7 @@ final class AppModel: ObservableObject {
         openCode = []
         // Incident tabs stay: incidents are app-wide.
         projectChanges = []
+        projectStaged = []
         startChangesWatch(folder: p.folder)
         inspectorTab = .threads
         UserDefaults.standard.set(p.id, forKey: Self.lastProjectKey)
@@ -1154,20 +1162,62 @@ final class AppModel: ObservableObject {
     /// Refresh `projectChanges` now and every 3 seconds (git runs off the main thread).
     private func startChangesWatch(folder: String) {
         changesTimer?.invalidate()
-        let refresh = { [weak self] in
-            DispatchQueue.global(qos: .utility).async {
+        refreshChanges(folder: folder, force: true)
+        changesTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshChanges(folder: folder) }
+        }
+    }
+
+    /// Reads changes and staged files. Without `force`, skipped while an earlier read is still running (big repos).
+    private func refreshChanges(folder: String, force: Bool = false) {
+        if changesBusy && !force { return }
+        changesBusy = true
+        let generation = stageGeneration
+        changesQueue.async { [weak self] in
+            let ws = CodeWorkspace(root: folder)
+            let changes = ws.diffBase(against: nil).map { ws.changes(base: $0) } ?? []
+            let staged = changes.isEmpty ? [] : ws.stagedPaths()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.changesBusy = false
+                    // Read before the latest + click: that click starts its own refresh.
+                    guard self.project?.folder == folder, self.stageGeneration == generation else { return }
+                    if self.projectChanges != changes { self.projectChanges = changes }
+                    if self.projectStaged != staged { self.projectStaged = staged }
+                }
+            }
+        }
+    }
+
+    /// + in the sidebar's Changes: `git add` these files, or take them out of the index again.
+    /// The mark changes at once; git runs one command at a time, so quick clicks do not fight over the index lock.
+    func setStaged(_ paths: [String], _ stage: Bool) {
+        guard let folder = project?.folder else { return }
+        let todo = paths.filter { projectStaged.contains($0) != stage }
+        guard !todo.isEmpty else { return }
+        stageGeneration += 1
+        if stage { projectStaged.formUnion(todo) } else { projectStaged.subtract(todo) }
+        changesQueue.async { [weak self] in
+            var problem: String?
+            do {
                 let ws = CodeWorkspace(root: folder)
-                let changes = ws.diffBase(against: nil).map { ws.changes(base: $0) } ?? []
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        guard let self, self.project?.folder == folder, self.projectChanges != changes else { return }
-                        self.projectChanges = changes
+                if stage { try ws.stage(todo) } else { try ws.unstage(todo) }
+            } catch { problem = "\(error)" }
+            let failure = problem
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.project?.folder == folder { self.refreshChanges(folder: folder, force: true) }
+                    if let failure {
+                        let alert = NSAlert()
+                        alert.messageText = stage ? "Could not stage the files" : "Could not unstage the files"
+                        alert.informativeText = failure
+                        alert.runModal()
                     }
                 }
             }
         }
-        refresh()
-        changesTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in refresh() }
     }
 
     /// Sidebar Changes row: open the file as a diff in the project's Code tab.

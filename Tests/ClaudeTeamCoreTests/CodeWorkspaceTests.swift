@@ -113,6 +113,32 @@ final class CodeWorkspaceTests: XCTestCase {
         XCTAssertEqual(d["content"]?.stringValue, "changed\n")
         guard case .failure = bridge.handle(op: "open", args: ["path": "../etc/passwd"]) else { return XCTFail() }
     }
+
+    func testStageAndUnstage() throws {
+        for args in [["init", "-q", "-b", "main"], ["add", "."],
+                     ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]] {
+            let r = Git.run(args, cwd: dir.path)
+            try XCTSkipUnless(r.ok, "git: \(r.err)")
+        }
+        let a = dir.appendingPathComponent("src/a.txt")
+        try "changed\n".write(to: a, atomically: true, encoding: .utf8)
+        try "new\n".write(to: dir.appendingPathComponent("src/[id].txt"), atomically: true, encoding: .utf8)
+        try "new\n".write(to: dir.appendingPathComponent("src/i.txt"), atomically: true, encoding: .utf8)
+        let ws = CodeWorkspace(root: dir.path)
+        XCTAssertEqual(ws.stagedPaths(), [])
+        try ws.stage(["src/a.txt", "src/[id].txt"])
+        XCTAssertEqual(ws.stagedPaths(), ["src/a.txt", "src/[id].txt"])
+        // Edited again after git add: no longer fully staged.
+        try "again\n".write(to: a, atomically: true, encoding: .utf8)
+        XCTAssertEqual(ws.stagedPaths(), ["src/[id].txt"])
+        try ws.unstage(["src/a.txt", "src/[id].txt"])
+        XCTAssertEqual(ws.stagedPaths(), [])
+        XCTAssertEqual(try String(contentsOf: a, encoding: .utf8), "again\n")
+        try FileManager.default.removeItem(at: a)
+        try ws.stage(["src/a.txt"])
+        XCTAssertEqual(ws.stagedPaths(), ["src/a.txt"])
+        XCTAssertThrowsError(try ws.stage(["nope.txt"]))
+    }
 }
 
 final class FileOpsTests: XCTestCase {

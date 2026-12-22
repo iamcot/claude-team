@@ -203,6 +203,7 @@ struct ProjectSidebar: View {
             changeFileRow(c, depth: row.depth, showFolder: false)
         case .folder(let name, let path, _):
             let open = !collapsedChangeFolders.contains(path)
+            HStack(spacing: 2) {
             Button {
                 if open { collapsedChangeFolders.insert(path) } else { collapsedChangeFolders.remove(path) }
             } label: {
@@ -226,15 +227,18 @@ struct ProjectSidebar: View {
                 .padding(.leading, CGFloat(row.depth) * 12)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SidebarRowButtonStyle())
             .help(path)
+            StageButton(app: app, paths: row.node.filePaths, what: name)
+            }
         }
     }
 
     /// A changed file: status letter, name, its folder (list view) and lines added and removed.
     private func changeFileRow(_ c: CodeWorkspace.Change, depth: Int, showFolder: Bool) -> some View {
         let dir = (c.path as NSString).deletingLastPathComponent
-        return Button { app.openChange(c) } label: {
+        return HStack(spacing: 2) {
+        Button { app.openChange(c) } label: {
             HStack(spacing: 6) {
                 Text(c.status)
                     .scaledFont(size: 11, weight: .semibold, design: .monospaced)
@@ -257,8 +261,10 @@ struct ProjectSidebar: View {
             .padding(.leading, depth > 0 ? CGFloat(depth) * 12 + 14 : 0)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SidebarRowButtonStyle())
         .help(c.path)
+        StageButton(app: app, paths: [c.path], what: (c.path as NSString).lastPathComponent)
+        }
     }
 
     var body: some View {
@@ -283,6 +289,14 @@ struct ProjectSidebar: View {
             }
             if app.project != nil && !app.projectChanges.isEmpty {
                 Section {
+                    SidebarHeader(title: "Changes (\(app.projectChanges.count))", expanded: $changesExpanded) {
+                        Button { changesAsTree.toggle() } label: {
+                            Image(systemName: changesAsTree ? "list.bullet" : "list.bullet.indent").frame(width: 22)
+                        }
+                        .buttonStyle(SidebarRowButtonStyle(leading: 0))
+                        .help(changesAsTree ? "View as List" : "View as Tree")
+                        StageButton(app: app, paths: app.projectChanges.map(\.path), what: "all changes")
+                    }
                     if changesExpanded {
                         if changesAsTree {
                             ForEach(ChangeTree(app.projectChanges).rows(collapsed: collapsedChangeFolders)) { row in
@@ -292,30 +306,11 @@ struct ProjectSidebar: View {
                             ForEach(app.projectChanges, id: \.path) { c in changeFileRow(c, depth: 0, showFolder: true) }
                         }
                     }
-                } header: {
-                    HStack(spacing: 4) {
-                        SectionToggle(title: "Changes (\(app.projectChanges.count))", expanded: $changesExpanded)
-                        Button { changesAsTree.toggle() } label: {
-                            Image(systemName: changesAsTree ? "list.bullet" : "list.bullet.indent")
-                        }
-                        .buttonStyle(.plain)
-                        .help(changesAsTree ? "View as List" : "View as Tree")
-                    }
                 }
-                // Our own chevron toggles it; the system hover chevron would push the header's buttons.
-                .collapsible(false)
             }
             if let p = app.project {
                 Section {
-                    if filesExpanded {
-                    FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true), actions: fileActions) { url in
-                        app.openFile(url)
-                    }
-                    .id(p.id)
-                    }
-                } header: {
-                    HStack(spacing: 4) {
-                        SectionToggle(title: "Files", expanded: $filesExpanded)
+                    SidebarHeader(title: "Files", expanded: $filesExpanded) {
                         // Create at the project's top level (rows have their own menus for inside a folder).
                         Menu {
                             RowMenu(dir: URL(fileURLWithPath: p.folder, isDirectory: true), item: nil,
@@ -326,10 +321,16 @@ struct ProjectSidebar: View {
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
                         .fixedSize()
+                        .frame(width: 22)
                         .help("New file or folder at the top level")
                     }
+                    if filesExpanded {
+                    FileTreeView(root: URL(fileURLWithPath: p.folder, isDirectory: true), actions: fileActions) { url in
+                        app.openFile(url)
+                    }
+                    .id(p.id)
+                    }
                 }
-                .collapsible(false)
             }
         }
         .listStyle(.sidebar)
@@ -403,8 +404,62 @@ struct SectionToggle: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SidebarRowButtonStyle())
         .help(expanded ? "Collapse" : "Expand")
+    }
+}
+
+/// Header of a collapsible sidebar section, placed as the section's first row and not in `header:`. macOS adds its
+/// own chevron to a real header on hover, which pushes our buttons aside (also with `.collapsible(false)`).
+struct SidebarHeader<Trailing: View>: View {
+    let title: String
+    @Binding var expanded: Bool
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 2) {
+            SectionToggle(title: title, expanded: $expanded)
+            trailing()
+        }
+        .scaledFont(size: 11, weight: .semibold)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// Plain button that also takes clicks in the empty space around its label (a list row is taller than its text).
+/// Only the clickable area grows; the layout stays the same.
+struct SidebarRowButtonStyle: ButtonStyle {
+    var leading: CGFloat = 8
+    private let vertical: CGFloat = 6
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.vertical, vertical)
+            .padding(.leading, leading)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .padding(.vertical, -vertical)
+            .padding(.leading, -leading)
+    }
+}
+
+/// + = `git add` these files; a green check once they are all staged (click again to unstage).
+/// Always visible, so nothing in the row moves on hover.
+struct StageButton: View {
+    @ObservedObject var app: AppModel
+    let paths: [String]
+    let what: String
+
+    var body: some View {
+        let staged = paths.allSatisfy(app.projectStaged.contains)
+        Button { app.setStaged(paths, !staged) } label: {
+            Image(systemName: staged ? "checkmark" : "plus")
+                .scaledFont(size: 11, weight: .semibold)
+                .foregroundStyle(staged ? Color.green : Color.secondary)
+                .frame(width: 22, height: 16)
+        }
+        .buttonStyle(SidebarRowButtonStyle(leading: 0))
+        .help(staged ? "Staged. Click to unstage \(what)" : "Stage \(what) (git add)")
     }
 }
 
@@ -487,15 +542,7 @@ struct IncidentsSection: View {
     var body: some View {
         if !manager.visible.isEmpty {
             Section {
-                if expanded {
-                    ForEach(rows) { i in IncidentRow(app: app, incident: i) }
-                    if rows.isEmpty {
-                        Text("All solved").scaledFont(size: 11).foregroundStyle(.secondary).padding(.horizontal, 6)
-                    }
-                }
-            } header: {
-                HStack(spacing: 4) {
-                    SectionToggle(title: "Incidents (\(manager.visible.count))", expanded: $expanded)
+                SidebarHeader(title: "Incidents (\(manager.visible.count))", expanded: $expanded) {
                     Menu {
                         Toggle("Hide Solved", isOn: $hideSolved)
                         Divider()
@@ -506,10 +553,16 @@ struct IncidentsSection: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
+                    .frame(width: 22)
                     .help("Filter the list")
                 }
+                if expanded {
+                    ForEach(rows) { i in IncidentRow(app: app, incident: i) }
+                    if rows.isEmpty {
+                        Text("All solved").scaledFont(size: 11).foregroundStyle(.secondary).padding(.horizontal, 6)
+                    }
+                }
             }
-            .collapsible(false)
         }
     }
 }
