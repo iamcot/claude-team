@@ -31,7 +31,8 @@ public enum FileTree {
             let isDir = (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let target = FolderLinks.destination(of: u, fileManager: fileManager)
             let folder = target.map { FolderLinks.isFolder($0, fileManager) } ?? isDir
-            let url = linked == nil ? u : dir.appendingPathComponent(u.lastPathComponent, isDirectory: folder)
+            // Built from `dir`, not `u`: anywhere below a link macOS returns the real path, which is outside the project.
+            let url = dir.appendingPathComponent(u.lastPathComponent, isDirectory: folder)
             return FileEntry(url: url, isDirectory: folder, linkTarget: target)
         }
         .sorted { a, b in

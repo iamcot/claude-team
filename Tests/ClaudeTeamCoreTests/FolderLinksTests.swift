@@ -34,7 +34,8 @@ final class FolderLinksTests: XCTestCase {
         let sub = try XCTUnwrap(FileTree.children(of: entry.url).first)
         XCTAssertEqual(sub.url.path, project.path + "/docs/sub")
         XCTAssertNil(sub.linkTarget)
-        XCTAssertEqual(FileTree.children(of: sub.url).map(\.name), ["a.md"])
+        // Deeper down too, the path stays the one through the link.
+        XCTAssertEqual(FileTree.children(of: sub.url).map(\.url.path), [project.path + "/docs/sub/a.md"])
 
         try FolderLinks.remove(link)
         XCTAssertEqual(FolderLinks.list(in: project.path), [])
@@ -73,7 +74,11 @@ final class FolderLinksTests: XCTestCase {
         let deep = try XCTUnwrap(FolderLinks.locate(project.path + "/src/deep/f.txt", root: project.path))
         XCTAssertEqual(deep.root, far.path)
         XCTAssertEqual(deep.relative, "f.txt")
-        XCTAssertNil(FolderLinks.locate(other.path + "/sub/a.md", root: project.path))
+        // The real path of the same file opens in the same place.
+        let real = try XCTUnwrap(FolderLinks.locate(other.path + "/sub/a.md", root: project.path))
+        XCTAssertEqual(real.root, project.path)
+        XCTAssertEqual(real.relative, "docs/sub/a.md")
+        XCTAssertNil(FolderLinks.locate(base.path + "/elsewhere/b.md", root: project.path))
     }
 
     func testEditsInLinkedFolderNeedNoCard() throws {

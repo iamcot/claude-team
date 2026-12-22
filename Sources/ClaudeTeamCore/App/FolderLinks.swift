@@ -106,11 +106,16 @@ public enum FolderLinks {
 
     /// Folder to open `path` (inside `root`) from: `root` itself, also for files of the folders linked at its top
     /// level. A path through any other link leading out (a link deeper down) is opened from the folder it leads to.
-    /// nil when `path` is not inside `root`.
+    /// The real path of a file in a folder linked at the top level counts as inside too. nil for any other path.
     public static func locate(_ path: String, root: String) -> (root: String, relative: String)? {
         let base = URL(fileURLWithPath: root).standardizedFileURL.path
         let full = URL(fileURLWithPath: path).standardizedFileURL.path
-        guard full != base, isInside(full, base) else { return nil }
+        guard full != base else { return nil }
+        guard isInside(full, base) else {
+            let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            guard let link = list(in: root).first(where: { real != $0.target && isInside(real, $0.target) }) else { return nil }
+            return (root, link.name + "/" + real.dropFirst(link.target.count).drop(while: { $0 == "/" }))
+        }
         let direct = String(full.dropFirst(base.count).drop(while: { $0 == "/" }))
         if (try? CodeWorkspace(root: root, allowLinks: true).resolve(direct)) != nil { return (root, direct) }
         let parts = full.dropFirst(base.count).split(separator: "/").map(String.init)
