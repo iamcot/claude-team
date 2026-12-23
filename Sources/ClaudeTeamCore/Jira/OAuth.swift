@@ -36,8 +36,6 @@ public struct OAuthServerMetadata: Codable, Equatable, Sendable {
     public var tokenEndpoint: String
     public var registrationEndpoint: String?
     public var scopesSupported: [String]?
-    /// How the token endpoint accepts client credentials (`none`, `client_secret_post`…).
-    public var tokenAuthMethods: [String]?
 
     enum CodingKeys: String, CodingKey {
         case issuer
@@ -45,7 +43,6 @@ public struct OAuthServerMetadata: Codable, Equatable, Sendable {
         case tokenEndpoint = "token_endpoint"
         case registrationEndpoint = "registration_endpoint"
         case scopesSupported = "scopes_supported"
-        case tokenAuthMethods = "token_endpoint_auth_methods_supported"
     }
 }
 
@@ -80,8 +77,6 @@ public struct OAuthState: Codable, Equatable, Sendable {
     public var metadata: OAuthServerMetadata
     public var registration: OAuthClientRegistration?
     public var tokens: OAuthTokens?
-    /// Address that answered MCP calls, when it is not `serverURL` itself (EKX: found at sign-in).
-    public var endpoint: String?
 }
 
 /// Stores `OAuthState` in `~/.claudeteam/jira/auth.json` (folder 0700, file 0600).
@@ -264,8 +259,7 @@ public struct OAuthClient: Sendable {
 
     // MARK: Registration (RFC 7591)
 
-    public func register(metadata: OAuthServerMetadata, redirectURI: String, port: UInt16, scope: String?,
-                         authMethod: String = "none") async throws -> OAuthClientRegistration {
+    public func register(metadata: OAuthServerMetadata, redirectURI: String, port: UInt16, scope: String?) async throws -> OAuthClientRegistration {
         guard let s = metadata.registrationEndpoint, let url = URL(string: s) else {
             throw OAuthError.registrationFailed("the server does not offer dynamic client registration")
         }
@@ -274,7 +268,7 @@ public struct OAuthClient: Sendable {
             "redirect_uris": [.string(redirectURI)],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
-            "token_endpoint_auth_method": .string(authMethod),
+            "token_endpoint_auth_method": "none",
             "application_type": "native",
         ]
         if let scope { body["scope"] = .string(scope) }

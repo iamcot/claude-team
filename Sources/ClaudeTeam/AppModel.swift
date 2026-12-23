@@ -242,7 +242,7 @@ final class AppModel: ObservableObject {
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
             if method == "jira_read" { return await AppModel.jiraRead(params) }
             if method == "jira_write" { return await AppModel.jiraWrite(params) }
-            if method == "ekx_read" { return await AppModel.ekxRead(params, threadId: threadId) }
+            if method == "ekx_read" { return await AppModel.ekxRead(params) }
             if method == "terminal" { return await AppModel.terminalTool(params, threadId: threadId, broker: brokerForTools) }
             if method == "browser" { return await AppModel.browserTool(params, threadId: threadId, broker: brokerForTools) }
             return await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
@@ -263,10 +263,10 @@ final class AppModel: ObservableObject {
         notifier.setUp()
         installCloseTabShortcut()
         bindJira()
-        ekxChats.context = { [weak self] in
-            guard let self, let claude = self.claudePath, let mcp = self.mcpBinaryPath, let srv = self.server else { return nil }
-            return LaunchContext(claudePath: claude, mcpBinaryPath: mcp, socketPath: srv.socketPath, token: srv.token)
-        }
+        ekx.claudePath = { [weak self] in self?.claudePath }
+        ekxChats.claudePath = { [weak self] in self?.claudePath }
+        ekx.onSignedIn = { [weak self] in self?.ekxChats.stopIdle() }
+        ekxChats.onMissing = { [weak self] in self?.ekx.lost($0) }
         bootstrap()
     }
 
@@ -1016,17 +1016,17 @@ final class AppModel: ObservableObject {
     }
 
     /// The EKX window (canvas) or tab (classic view).
-    func openEKX() {
+    func openEKX(check: Bool = true) {
         ekxOpen = true
         ekxShown += 1
         inspectorTab = .ekx
         showInspector = true
-        ekx.start()
+        if check { ekx.start() }
     }
 
     func closeEKX() {
         ekxOpen = false
-        ekxChats.stopIfIdle()
+        ekxChats.stopIdle()
         if inspectorTab == .ekx { inspectorTab = fallbackTab }
     }
 
@@ -1417,6 +1417,7 @@ final class AppModel: ObservableObject {
     func shutdown() {
         terminals.closeAll()
         ekxChats.stop()
+        ekx.stop()
         for rt in runtimes.values {
             rt.session.stop()
             rt.threads.stopAll()
@@ -1614,36 +1615,28 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// `ekx_read` from any session: one read tool of the EKX MCP server, called with the EKX window's sign-in.
-    /// `EKXClient` refuses every tool that is not a read. `show` also runs the search in the window.
-    nonisolated static func ekxRead(_ params: JSONValue, threadId: String) async -> Result<JSONValue, AppSocketError> {
-        guard let client = await MainActor.run(body: { AppModel.current?.ekx.client }) else {
+    /// `ekx_read` from any session: a question to the EKX assistant (its own `claude` session, see `EKXChatStore`).
+    nonisolated static func ekxRead(_ params: JSONValue) async -> Result<JSONValue, AppSocketError> {
+        let question = (params["question"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return .failure(AppSocketError("question is empty.")) }
+        guard let app = await MainActor.run(body: { AppModel.current }) else {
             return .failure(AppSocketError("The ClaudeTeam app is not ready."))
         }
-        guard await client.hasToken else {
-            await MainActor.run { AppModel.current?.openEKX() }
+        switch await app.ekx.check() {
+        case .connected: break
+        case .failed(let why): return .failure(AppSocketError("EKX is not available: \(why)"))
+        case .needsSignIn, .notSetUp:
+            await app.openEKX()
             return .failure(AppSocketError("EKX is not signed in. The app now shows its EKX window: ask the user to sign in there, then try again."))
         }
-        let tool = (params["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
-        let args = params["arguments"] ?? .object([:])
-        do {
-            if tool.isEmpty || tool == "list" { return .success(.string(try await client.readTools().compactString())) }
-            if tool == "search_ekx", !ThreadIdentity.isWiki(threadId), params["show"]?.boolValue == true, let q = args["query"]?.stringValue {
-                await MainActor.run {
-                    AppModel.current?.openEKX()
-                    AppModel.current?.ekx.show(query: q, filter: args["fq"]?.stringValue)
-                }
+        let show = params["show"]?.boolValue == true
+        if show {
+            await MainActor.run {
+                app.ekx.mode = .ask
+                app.openEKX(check: false)
             }
-            var text = try await client.callReadTool(tool, arguments: args)
-            let cap = 60_000
-            if text.count > cap { text = String(text.prefix(cap)) + "\n[cut at \(cap) characters: ask for fewer hits or fields]" }
-            return .success(.string(text))
-        } catch EKXError.notSignedIn {
-            await MainActor.run { AppModel.current?.openEKX() }
-            return .failure(AppSocketError("The EKX sign-in has expired. The app now shows its EKX window: ask the user to sign in there, then try again."))
-        } catch {
-            return .failure(AppSocketError(error.localizedDescription))
         }
+        return await app.ekxChats.ask(question, conversation: params["conversation"]?.stringValue, show: show).map { .string($0) }
     }
 
     func openThread(_ id: String) {

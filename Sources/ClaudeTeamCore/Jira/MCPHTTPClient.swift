@@ -27,8 +27,6 @@ public final class MCPHTTPClient: @unchecked Sendable {
     public let session: URLSession
     public static let protocolVersion = "2025-06-18"
 
-    /// What the server tells its clients to know first (`instructions` of `initialize`).
-    public private(set) var instructions: String?
     private var sessionId: String?
     private var negotiatedVersion: String?
     private var nextId = 1
@@ -67,7 +65,6 @@ public final class MCPHTTPClient: @unchecked Sendable {
             "clientInfo": ["name": "claudeteam", "title": "ClaudeTeam", "version": .string(ClaudeTeamCore.version)],
         ]
         let result = try await send("initialize", params: params, token: token)
-        instructions = result["instructions"]?.stringValue
         negotiatedVersion = result["protocolVersion"]?.stringValue ?? Self.protocolVersion
         initialized = true
         _ = try? await post(["jsonrpc": "2.0", "method": "notifications/initialized"], token: token)

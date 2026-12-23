@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import ClaudeTeamCore
 
-/// Conversations of the EKX window: each one is its own `claude` session that can only call `ekx_read`.
+/// Conversations of the EKX window: each one is its own `claude` session with only the reading tools of EKX.
 @MainActor
 final class EKXChatStore: ObservableObject {
     static let listKey = "claudeteam.ekx.conversations"
@@ -11,8 +11,18 @@ final class EKXChatStore: ObservableObject {
     @Published private(set) var conversations: [EKXConversation]
     @Published private(set) var session: ChatSession?
     @Published private(set) var currentId: String?
-    /// Set by the app: what a session needs to start (nil = claude was not found or the app is not ready).
-    var context: () -> LaunchContext? = { nil }
+    /// Entries behind the latest answer, by conversation.
+    @Published private(set) var sources: [String: EKXSources] = [:]
+
+    /// Set by the app: path of `claude` (nil = not found).
+    var claudePath: () -> String? = { nil }
+    /// A session started without EKX (signed out, not set up).
+    var onMissing: (EKXError) -> Void = { _ in }
+
+    /// The open conversation, and others that still work on an answer.
+    private var live: [String: ChatSession] = [:]
+    /// `ekx_read` calls waiting for the answer of a conversation.
+    private var waiting: [String: (Result<String, AppSocketError>) -> Void] = [:]
 
     init() {
         let data = UserDefaults.standard.data(forKey: Self.listKey)
@@ -28,15 +38,66 @@ final class EKXChatStore: ObservableObject {
     func startNew() { open(EKXConversation()) }
 
     func open(_ c: EKXConversation) {
-        guard c.id != currentId, let ctx = context() else { return }
-        session?.stop()
+        guard c.id != currentId, let s = live[c.id] ?? make(c) else { return }
+        let old = currentId
+        session = s
+        currentId = c.id
+        if let old { retire(old) }
+    }
+
+    /// Asks a question for another session (`ekx_read`) and waits for the answer. `show` opens the conversation.
+    func ask(_ question: String, conversation: String?, show: Bool) async -> Result<String, AppSocketError> {
+        let c: EKXConversation
+        if let conversation {
+            guard let found = conversations.first(where: { $0.id == conversation }) else {
+                return .failure(AppSocketError("No EKX conversation with this id. Leave conversation out to start a new one."))
+            }
+            c = found
+        } else {
+            c = EKXConversation()
+        }
+        guard let s = live[c.id] ?? make(c) else { return .failure(AppSocketError("Claude Code was not found.")) }
+        guard !s.isBusy, waiting[c.id] == nil else {
+            return .failure(AppSocketError("This EKX conversation is still answering. Wait, or start a new one."))
+        }
+        if show { open(c) }
+        return await withCheckedContinuation { cont in
+            // Before the app socket's own limit (600 s).
+            let limit = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 570_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.answer(c.id, .failure(AppSocketError("EKX is still working on this. The answer will be in the EKX window (conversation \(c.id)).")))
+            }
+            waiting[c.id] = {
+                limit.cancel()
+                cont.resume(returning: $0)
+            }
+            s.send(question)
+            // No process: the chat already shows why.
+            if s.items.last?.kind == .error { answer(c.id, .failure(AppSocketError(s.items.last?.text ?? "Could not start claude."))) }
+        }
+    }
+
+    private func answer(_ id: String, _ r: Result<String, AppSocketError>) {
+        waiting.removeValue(forKey: id)?(r)
+    }
+
+    private func make(_ c: EKXConversation) -> ChatSession? {
+        guard let claude = claudePath() else { return nil }
         var current = c
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claudeteam/ekx", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let folder = EKXStore.folder()
         let model = UserDefaults.standard.string(forKey: Self.modelKey) ?? ModelChoice.defaultAlias
-        let s = ChatSession(threadId: c.id, sessionId: c.sessionId, model: model, rolePrompt: Prompts.wikiRole,
-                            history: c.sessionId.map { TranscriptLoader.load(sessionId: $0) } ?? []) { model in
-            SessionFactory.wiki(ctx, conversationId: c.id, folder: folder.path, model: model)
+        let transcript = c.sessionId.flatMap { TranscriptLoader.find(sessionId: $0) }.flatMap { try? Data(contentsOf: $0) }
+        let s = ChatSession(threadId: c.id, sessionId: c.sessionId, model: model, rolePrompt: nil,
+                            history: transcript.map { TranscriptLoader.parse(data: $0) } ?? []) { model in
+            SessionFactory.wiki(claudePath: claude, conversationId: c.id, folder: folder, model: model)
+        }
+        sources[c.id] = transcript.map { EKXSources(transcript: $0) } ?? EKXSources()
+        s.onEvent = { [weak self] ev in
+            if case .systemInit(let info) = ev, let e = EKXError.missing(in: info) { self?.onMissing(e) }
+            guard let self, var now = self.sources[c.id] else { return }
+            now.apply(ev)
+            if now != self.sources[c.id] { self.sources[c.id] = now }
         }
         s.onSessionId = { [weak self] sid in
             current.sessionId = sid
@@ -50,28 +111,47 @@ final class EKXChatStore: ObservableObject {
             current.updated = Date()
             self?.save(current)
         }
-        session = s
-        currentId = c.id
+        s.onResult = { [weak self] r, text in
+            self?.answer(c.id, r.isSuccess ? .success(text + "\n\n(EKX conversation: \(c.id))")
+                                           : .failure(AppSocketError("EKX did not finish the answer (\(r.subtype)). \(r.text)")))
+            // The state changes to idle right after this.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.retire(c.id) } }
+        }
+        s.onTurnAborted = { [weak self] in
+            self?.answer(c.id, .failure(AppSocketError("The EKX answer was stopped.")))
+        }
+        live[c.id] = s
+        return s
+    }
+
+    /// A conversation nobody looks at and that is not answering needs no process. Its next question resumes it.
+    private func retire(_ id: String) {
+        guard id != currentId, let s = live[id], !s.isBusy, waiting[id] == nil else { return }
+        s.stop()
+        live[id] = nil
+        sources[id] = nil
     }
 
     /// Removes it from the list (Claude Code keeps its own transcript file).
     func remove(_ id: String) {
-        if id == currentId {
-            session?.stop()
-            session = nil
-            currentId = nil
-        }
+        live.removeValue(forKey: id)?.stop()
+        sources[id] = nil
+        answer(id, .failure(AppSocketError("The user removed this conversation.")))
         conversations.removeAll { $0.id == id }
         persist()
-        openIfNeeded()
+        if id == currentId {
+            session = nil
+            currentId = nil
+            openIfNeeded()
+        }
     }
 
-    /// Window closed: an idle process has nothing left to do. The next question resumes it.
-    func stopIfIdle() {
-        if let s = session, !s.isBusy { s.stop() }
+    /// Window closed, or EKX was signed in again: an idle process has nothing left to do. The next question resumes it.
+    func stopIdle() {
+        for s in live.values where !s.isBusy { s.stop() }
     }
 
-    func stop() { session?.stop() }
+    func stop() { live.values.forEach { $0.stop() } }
 
     private func save(_ c: EKXConversation) {
         conversations = EKXConversation.saving(c, in: conversations)

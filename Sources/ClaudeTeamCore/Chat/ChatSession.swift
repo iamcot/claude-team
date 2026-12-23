@@ -45,6 +45,9 @@ public final class ChatSession: ObservableObject {
     /// A message (user, orchestrator or report) was sent down to claude.
     public var onDeliver: (() -> Void)?
 
+    /// Every event of the running process.
+    public var onEvent: ((StreamEvent) -> Void)?
+
     private var log: ChatLog
     private var host: EngineHost?
     /// Engine of the last started process (`SessionConfig.engine`), for messages.
@@ -271,6 +274,7 @@ public final class ChatSession: ObservableObject {
 
     private func handle(_ ev: StreamEvent, host hid: ObjectIdentifier) {
         guard let h = host, ObjectIdentifier(h) == hid else { return }
+        onEvent?(ev)
         switch ev {
         case .systemInit(let info):
             runningModel = info.model

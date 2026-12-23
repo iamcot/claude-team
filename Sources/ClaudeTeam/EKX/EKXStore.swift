@@ -1,13 +1,13 @@
 import AppKit
+import Combine
 import Foundation
 import ClaudeTeamCore
 
-/// State of the EKX window: sign-in, search, suggestions, recent searches. Read-only.
+/// State of the EKX window: the connection of the user's Claude Code to EKX, search, recent searches. Read-only.
 @MainActor
 final class EKXStore: ObservableObject {
     enum Phase: Equatable {
         case idle
-        case signingIn
         case loading
         case failed(String)
     }
@@ -15,21 +15,19 @@ final class EKXStore: ObservableObject {
     /// Ask: a conversation with Claude over EKX. Search: the plain result list.
     enum Mode: String { case ask, search }
 
-    enum Health { case unknown, ok, down }
-
     static let historyKey = "claudeteam.ekx.history"
-    static let knownTypes = ["Instance", "Derivative Instance"]
-    private static let pageSize = 20
 
     @Published var mode: Mode = .ask
-    @Published private(set) var phase: Phase = .idle
-    @Published private(set) var signedIn = false
-    /// The Keychain was read (until then the window shows neither the sign-in screen nor the search).
-    @Published private(set) var ready = false
-    @Published private(set) var health: Health = .unknown
+    /// nil until the first check is done.
+    @Published private(set) var status: EKXCLI.Status?
+    @Published private(set) var checking = false
+    @Published private(set) var signingIn = false
+    @Published private(set) var signInError: String?
+    /// The sign-in page, for when no browser opened. In memory only: it holds one-time values.
+    @Published private(set) var signInPage: URL?
 
+    @Published private(set) var phase: Phase = .idle
     @Published var query = ""
-    @Published private(set) var suggestions: [String] = []
     @Published private(set) var items: [EKXItem] = []
     @Published private(set) var canLoadMore = false
     /// Server answer that could not be read as a list.
@@ -37,76 +35,121 @@ final class EKXStore: ObservableObject {
     /// The search the list belongs to; nil before the first one.
     @Published private(set) var searched: String?
     @Published var selected: EKXItem?
-    /// Subject type to keep, nil = all. Sent to the server, so paging stays right.
-    @Published private(set) var type: String?
-    /// Newest first. The MCP server has no history of its own, so this is kept on this Mac.
+    /// Newest first, kept on this Mac.
     @Published private(set) var history = UserDefaults.standard.stringArray(forKey: EKXStore.historyKey) ?? []
 
-    let client = EKXClient()
-    private var lastRaw: String?
-    private var nextStart = 0
-    private var task: Task<Void, Never>?
-    private var suggestTask: Task<Void, Never>?
-    /// Text set by the app (a picked suggestion, a search from Claude): no suggestions for it.
-    private var quietQuery: String?
+    /// Set by the app: path of `claude` (nil = not found).
+    var claudePath: () -> String? = { nil }
+    /// EKX was signed in again: running conversations have to start over to get its tools.
+    var onSignedIn: () -> Void = {}
 
-    var serverHost: String { client.server.host ?? client.server.absoluteString }
+    private var lastRaw: String?
+    private var nextOffset = 0
+    private var task: Task<Void, Never>?
+    private var signInTask: Task<Void, Never>?
+
     var hasRaw: Bool { lastRaw != nil }
 
-    /// Window opened: read the saved sign-in and check the server.
+    /// Folder EKX sessions and commands run in: empty, so no project files or notes come along.
+    static func folder() -> String {
+        let f = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claudeteam/ekx", isDirectory: true)
+        try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return f.path
+    }
+
+    private var cli: EKXCLI? { claudePath().map { EKXCLI(claudePath: $0, folder: Self.folder()) } }
+    private static let noClaude = "The claude command was not found. Set its path in Settings."
+
+    // MARK: Connection
+
+    /// Window opened.
     func start() {
-        Task {
-            signedIn = await client.hasToken
-            ready = true
-            if signedIn { checkHealth() }
+        guard !signingIn else { return }
+        Task { await check() }
+    }
+
+    @discardableResult
+    func check() async -> EKXCLI.Status {
+        guard let cli else { status = .failed(Self.noClaude); return .failed(Self.noClaude) }
+        checking = true
+        let s = await cli.status()
+        checking = false
+        if case .failed(let why) = s { DiagLog.shared.log("ekx: status failed: \(why)") }
+        status = s
+        return s
+    }
+
+    /// A session found EKX without its sign-in.
+    func lost(_ e: EKXError) {
+        switch e {
+        case .needsSignIn: status = .needsSignIn
+        case .notSetUp: status = .notSetUp
+        case .server: break
         }
     }
 
-    // MARK: Sign-in
-
-    func signIn() {
-        task?.cancel()
-        phase = .signingIn
-        task = Task { [client] in
+    /// `again`: forget the present sign-in first (when it is stuck).
+    func signIn(again: Bool = false) {
+        guard let cli else { status = .failed(Self.noClaude); return }
+        let add = status == .notSetUp
+        signInTask?.cancel()
+        signingIn = true
+        signInError = nil
+        signInPage = nil
+        signInTask = Task {
             do {
-                try await client.signIn { url in
-                    DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+                if add { try await cli.setUp() }
+                if again { try? await cli.signOut() }
+                try await cli.signIn { [weak self] url in
+                    DispatchQueue.main.async { MainActor.assumeIsolated {
+                        if self?.signingIn == true { self?.signInPage = url }
+                    } }
                 }
                 guard !Task.isCancelled else { return }
-                signedIn = true
-                phase = .idle
+                let s = await check()
+                guard !Task.isCancelled else { return }
+                endSignIn()
+                if s == .connected { onSignedIn() } else { signInError = "The sign-in ended, but EKX is still not connected. Try again." }
                 NSApp.activate(ignoringOtherApps: true)
-                checkHealth()
-                if !query.isEmpty { search() }
             } catch {
                 guard !Task.isCancelled else { return }
-                if (error as? OAuthError) == .cancelled { phase = .idle; return }
-                DiagLog.shared.log("ekx: sign-in failed: \(error.localizedDescription)")
-                phase = .failed(error.localizedDescription)
+                endSignIn()
+                DiagLog.shared.log("ekx: sign-in failed")
+                signInError = error.localizedDescription
+                await check()
             }
         }
     }
 
+    private func endSignIn() {
+        signingIn = false
+        signInPage = nil
+    }
+
     func cancelSignIn() {
-        task?.cancel()
-        phase = .idle
+        signInTask?.cancel()
+        endSignIn()
+        start()
     }
 
     func signOut() {
-        task?.cancel()
-        suggestTask?.cancel()
+        guard let cli else { return }
         Task {
-            await client.signOut()
-            signedIn = false
-            phase = .idle
-            health = .unknown
+            do { try await cli.signOut() } catch { DiagLog.shared.log("ekx: sign-out failed: \(error.localizedDescription)") }
             clearResults()
+            await check()
         }
     }
 
+    func stop() {
+        signInTask?.cancel()
+        task?.cancel()
+    }
+
+    // MARK: Search
+
     private func clearResults() {
         items = []
-        suggestions = []
         searched = nil
         selected = nil
         unreadable = nil
@@ -114,61 +157,14 @@ final class EKXStore: ObservableObject {
         canLoadMore = false
     }
 
-    func checkHealth() {
-        Task {
-            do {
-                health = try await client.health() ? .ok : .down
-            } catch EKXError.notSignedIn {
-                signedIn = false
-                health = .unknown
-            } catch {
-                health = .down
-            }
-        }
-    }
-
-    // MARK: Search
-
-    /// The user typed: ask for suggestions once they pause.
-    func typed() {
-        suggestTask?.cancel()
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard query != quietQuery, term.count >= 2 else { suggestions = []; return }
-        quietQuery = nil
-        suggestTask = Task { [client] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard !Task.isCancelled else { return }
-            // Suggestions are a help only: an error shows none.
-            let found = (try? await client.suggest(term)) ?? []
-            guard !Task.isCancelled else { return }
-            suggestions = found.filter { $0.lowercased() != term.lowercased() }
-        }
-    }
-
     func pick(_ term: String) {
-        quietQuery = term
         query = term
         search()
-    }
-
-    /// A search Claude ran for the user (`ekx_read` with show), with its filter when the window knows it.
-    func show(query q: String, filter: String?) {
-        mode = .search
-        type = filter.flatMap { f in Self.knownTypes.first { f == "type:\"\($0)\"" } }
-        pick(q)
-    }
-
-    func setType(_ t: String?) {
-        guard t != type else { return }
-        type = t
-        if searched != nil { search() }
     }
 
     func search() {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        suggestTask?.cancel()
-        suggestions = []
         selected = nil
         remember(q)
         load(q, more: false)
@@ -179,33 +175,36 @@ final class EKXStore: ObservableObject {
         load(q, more: true)
     }
 
+    func cancelSearch() {
+        task?.cancel()
+        phase = .idle
+    }
+
     private func load(_ q: String, more: Bool) {
         task?.cancel()
+        guard let claude = claudePath() else { phase = .failed(Self.noClaude); return }
         phase = .loading
-        let start = more ? nextStart : 0
-        task = Task { [client, type] in
+        let offset = more ? nextOffset : 0
+        let config = SessionFactory.wikiSearch(claudePath: claude, folder: Self.folder())
+        task = Task {
             do {
-                let page = try await client.search(q, type: type, start: start, hits: Self.pageSize)
+                let page = try await EKXSearch.run(config, query: q, offset: offset)
                 guard !Task.isCancelled else { return }
                 let known = Set(more ? items.map(\.uri) : [])
                 let fresh = page.items.filter { !known.contains($0.uri) }
                 items = more ? items + fresh : fresh
-                nextStart = start + page.items.count
-                // The server sends no total. It may cap `hits`, so a page of 10 can still have a next one.
-                canLoadMore = !fresh.isEmpty && page.items.count >= 10
+                nextOffset = offset + page.received
+                // The server sends no total: a full page can have a next one.
+                canLoadMore = !fresh.isEmpty && page.received >= EKXSearch.pageSize
                 unreadable = page.unreadable && items.isEmpty ? page.raw : nil
                 lastRaw = page.raw
                 searched = q
                 phase = .idle
             } catch {
                 guard !Task.isCancelled else { return }
-                if (error as? EKXError) == .notSignedIn {
-                    signedIn = false
-                    phase = .idle
-                } else {
-                    DiagLog.shared.log("ekx: search failed: \(error.localizedDescription)")
-                    phase = .failed(error.localizedDescription)
-                }
+                if let e = error as? EKXError { lost(e) }
+                DiagLog.shared.log("ekx: search failed: \(error.localizedDescription)")
+                phase = .failed(error.localizedDescription)
             }
         }
     }
@@ -237,12 +236,5 @@ final class EKXStore: ObservableObject {
 
     func copyRaw() {
         if let lastRaw { copy(lastRaw) }
-    }
-
-    /// Instructions, tools and resources of the server (no tokens in it).
-    func copyServerInfo() {
-        Task {
-            do { copy(try await client.serverInfo()) } catch { phase = .failed(error.localizedDescription) }
-        }
     }
 }

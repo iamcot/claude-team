@@ -57,7 +57,7 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
 /// Tóm tắt tham số tool cho một dòng (không chứa nội dung file).
 public enum ToolSummary {
     public static func summarize(name: String, input: JSONValue) -> String {
-        for key in ["command", "file_path", "path", "pattern", "url", "query", "title", "description", "note", "prompt"] {
+        for key in ["command", "file_path", "path", "pattern", "url", "query", "sparql", "title", "description", "note", "prompt"] {
             if let v = input[key]?.stringValue, !v.isEmpty {
                 let one = v.replacingOccurrences(of: "\n", with: " ⏎ ")
                 return one.count > 160 ? String(one.prefix(160)) + "…" : one
@@ -68,6 +68,7 @@ public enum ToolSummary {
 
     /// `mcp__claudeteam__spawn_thread` → `spawn_thread`; tool thường giữ nguyên.
     public static func displayName(_ name: String) -> String {
+        if let ekx = EKXTools.label(name) { return ekx }
         guard name.hasPrefix("mcp__") else { return name }
         let parts = name.components(separatedBy: "__")
         return parts.count >= 3 ? parts[2...].joined(separator: "__") : name

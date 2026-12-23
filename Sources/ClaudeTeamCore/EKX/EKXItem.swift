@@ -1,26 +1,23 @@
 import Foundation
 
-/// One entry of the EKX knowledge graph, as `search_ekx` lists it.
+/// One entry of the EKX knowledge graph, as `ekx_kg_search` lists it.
 public struct EKXItem: Identifiable, Equatable, Sendable {
     public var uri: String
     public var label: String
-    /// Instance, Derivative Instance…
+    /// "6X1"
+    public var identifier: String?
+    /// "Scope Item"
     public var type: String?
-    /// "03.01.01 Business Domain"
+    /// "04.02.03 Solution Process"
     public var stereotype: String?
     public var source: String?
+    public var domain: String?
+    /// Page of the entry on the EKX site, when the server gave it (`ekx_kg_display_targets`).
+    public var page: URL?
     /// Other fields the server sent, by name.
     public var extra: [String: String] = [:]
 
     public var id: String { uri }
-
-    /// The stereotype without its number: "Business Domain".
-    public var stereotypeName: String? {
-        guard let s = stereotype else { return nil }
-        let parts = s.split(separator: " ", maxSplits: 1)
-        guard parts.count == 2, parts[0].allSatisfy({ $0.isNumber || $0 == "." }) else { return s }
-        return String(parts[1])
-    }
 
     /// The URI without scheme and host. Many entries share one label, so this is what tells them apart.
     public var path: String {
@@ -28,79 +25,142 @@ public struct EKXItem: Identifiable, Equatable, Sendable {
         return String(u.path.dropFirst())
     }
 
-    /// Only web addresses can be opened.
-    public var webURL: URL? {
-        guard let u = URL(string: uri), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
-        return u
+    /// The entry on the EKX site.
+    public var webURL: URL? { page ?? Self.pageURL(uri) }
+
+    static func pageURL(_ uri: String) -> URL? {
+        var ok = CharacterSet.alphanumerics
+        ok.insert(charactersIn: "-._~")
+        guard !uri.isEmpty, let e = uri.addingPercentEncoding(withAllowedCharacters: ok) else { return nil }
+        return URL(string: "https://ekx.cloud.sap/tools/search/detail?uri=" + e)
     }
 }
 
 public struct EKXSearchPage: Equatable, Sendable {
     public var items: [EKXItem]
+    /// Entries the server sent, before double ones were dropped (the next offset).
+    public var received: Int
     /// The server's whole answer, for "Copy Raw Response".
     public var raw: String
     /// The answer could not be read as a list: show `raw` instead.
     public var unreadable: Bool
 }
 
+/// Reads tool results of the EKX server: `{"schema_version":1,"ok":true,"data":{…}}` as text.
 public enum EKXParser {
-    public static func page(_ result: JSONValue) -> EKXSearchPage {
-        let list = list(in: result)
-        var seen = Set<String>()
-        let items = (list ?? []).compactMap(item).filter { seen.insert($0.uri).inserted }
-        let raw = result["structuredContent"].flatMap { $0.isNull ? nil : $0.compactString() }
-            ?? MCPHTTPClient.text(of: result) ?? result.compactString()
-        // A tool without output has no content at all: that is an empty list.
-        let blank = (result["content"]?.arrayValue ?? []).isEmpty && result["structuredContent"]?.objectValue == nil
-        return EKXSearchPage(items: items, raw: raw, unreadable: items.isEmpty && !blank && list?.isEmpty != true)
-    }
-
-    public static func item(_ v: JSONValue) -> EKXItem? {
-        guard let o = v.objectValue, let uri = text(o["uri"]), !uri.isEmpty else { return nil }
-        let known: Set<String> = ["uri", "label", "subject_type", "stereotype_label", "source_label"]
-        var extra: [String: String] = [:]
-        for (k, v) in o where !known.contains(k) { extra[k] = text(v) }
-        return EKXItem(uri: uri, label: text(o["label"]) ?? uri, type: text(o["subject_type"]),
-                       stereotype: text(o["stereotype_label"]), source: text(o["source_label"]), extra: extra)
-    }
-
-    /// Suggested terms: plain strings, or objects with a label.
-    public static func suggestions(_ result: JSONValue, max: Int = 8) -> [String] {
-        var seen = Set<String>()
-        let all = (list(in: result) ?? []).compactMap { v -> String? in
-            let t = v.stringValue ?? ["label", "term", "suggestion", "text", "value"].lazy.compactMap { v[$0]?.stringValue }.first
-            let s = t?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return s.isEmpty || !seen.insert(s.lowercased()).inserted ? nil : s
+    /// `data` of the answer. Throws the server's message when `ok` is false; nil when it is not such an answer.
+    static func data(_ text: String) throws -> JSONValue? {
+        guard var v = object(text) else { return nil }
+        // Claude Code may pass on structured content: the same text inside {"result": "…"}.
+        if v["ok"] == nil, let inner = v["result"]?.stringValue, let o = object(inner) { v = o }
+        if v["ok"]?.boolValue == false {
+            let e = v["error"]
+            throw EKXError.server(e?["message"]?.stringValue ?? e?.stringValue ?? v["message"]?.stringValue ?? "EKX returned an error.")
         }
-        return Array(all.prefix(max))
+        return v["ok"]?.boolValue == true ? v["data"] : nil
     }
 
-    /// The list a tool returned. The EKX server sends `structuredContent: {"result": [...]}`; the same data as text
-    /// may be one JSON document or one text block per entry.
-    static func list(in result: JSONValue) -> [JSONValue]? {
-        if let s = result["structuredContent"], let l = unwrap(s) { return l }
-        let blocks = (result["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }
-        if blocks.count == 1, let v = JSONValue.parse(blocks[0]), let l = unwrap(v) { return l }
-        let parsed = blocks.compactMap { JSONValue.parse($0) }.filter { $0.objectValue != nil }
-        if !parsed.isEmpty { return parsed }
-        return blocks.count > 1 ? blocks.map { .string($0) } : nil
-    }
-
-    private static func unwrap(_ v: JSONValue, depth: Int = 0) -> [JSONValue]? {
-        if let a = v.arrayValue { return a }
-        if let s = v.stringValue, depth > 0 { return JSONValue.parse(s).flatMap { $0.stringValue == nil ? unwrap($0, depth: depth + 1) : nil } }
-        guard let o = v.objectValue, depth < 4 else { return nil }
-        if o["uri"] != nil { return [v] }
-        for k in ["result", "results", "items", "docs", "response", "suggestions", "data"] {
-            if let inner = o[k], let l = unwrap(inner, depth: depth + 1) { return l }
+    /// The JSON object in `text`: all of it, or the part after the resource links of `ekx_kg_display_targets`.
+    private static func object(_ text: String) -> JSONValue? {
+        if let v = JSONValue.parse(text), v.objectValue != nil { return v }
+        var from = text.startIndex
+        while let r = text.range(of: "\n{", range: from..<text.endIndex) {
+            if let v = JSONValue.parse(String(text[text.index(after: r.lowerBound)...])), v.objectValue != nil { return v }
+            from = r.upperBound
         }
         return nil
     }
 
+    public static func page(_ text: String) throws -> EKXSearchPage {
+        let hits = try data(text)?["hits"]?.arrayValue
+        var seen = Set<String>()
+        let items = (hits ?? []).compactMap(item).filter { seen.insert($0.uri).inserted }
+        return EKXSearchPage(items: items, received: hits?.count ?? 0, raw: text, unreadable: hits == nil)
+    }
+
+    public static func item(_ v: JSONValue) -> EKXItem? {
+        guard let o = v.objectValue, let uri = o["uri"]?.stringValue, !uri.isEmpty else { return nil }
+        let known: Set<String> = ["uri", "label", "identifier", "type_label", "stereotype_label", "source_label", "domain_label"]
+        var extra: [String: String] = [:]
+        for (k, v) in o where !known.contains(k) { extra[k] = text(v) }
+        return EKXItem(uri: uri, label: text(o["label"]) ?? text(o["unique_name"]) ?? uri, identifier: text(o["identifier"]),
+                       type: text(o["type_label"]), stereotype: text(o["stereotype_label"]), source: text(o["source_label"]),
+                       domain: text(o["domain_label"]), extra: extra)
+    }
+
+    /// Entry pages by URI, from `ekx_kg_display_targets`. Web addresses only.
+    static func pages(_ text: String) -> [(uri: String, page: URL)] {
+        let links = (try? data(text))?["entity_links"]?.arrayValue ?? []
+        return links.compactMap { l in
+            guard let uri = l["subjecturi"]?.stringValue, let s = l["url"]?.stringValue, let url = URL(string: s),
+                  url.scheme?.lowercased() == "https" else { return nil }
+            return (uri, url)
+        }
+    }
+
     private static func text(_ v: JSONValue?) -> String? {
         guard let v, !v.isNull else { return nil }
-        if let s = v.stringValue { return s }
-        if let a = v.arrayValue { return a.compactMap { text($0) }.joined(separator: ", ") }
-        return v.compactString()
+        let s: String
+        if let str = v.stringValue { s = withoutHTML(str) }
+        else if let a = v.arrayValue { s = a.compactMap { text($0) }.joined(separator: ", ") }
+        else { s = v.compactString() }
+        return s.isEmpty ? nil : s
+    }
+
+    /// EKX texts may hold HTML: only the words are shown, never the markup.
+    static func withoutHTML(_ s: String) -> String {
+        guard s.contains("<") || s.contains("&") else { return s }
+        var t = s.replacingOccurrences(of: "(?is)<(script|style)\\b.*?</\\1\\s*>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?i)<(li|br|p|div|tr)\\b[^>]*>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "</?[A-Za-z!][^>]*>", with: "", options: .regularExpression)
+        for (a, b) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+            t = t.replacingOccurrences(of: a, with: b)
+        }
+        return t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}
+
+/// The EKX entries behind the latest answer of a conversation, read from its events (or its transcript lines).
+public struct EKXSources: Equatable, Sendable {
+    private var hits: [EKXItem] = []
+    private var pages: [String: URL] = [:]
+    private var linked: [String] = []
+    private var tools: [String: String] = [:]
+
+    public init() {}
+
+    public init(transcript: Data) {
+        for line in String(decoding: transcript, as: UTF8.self).split(separator: "\n") {
+            if let ev = StreamEvent.parse(line: String(line)) { apply(ev) }
+        }
+    }
+
+    /// The entries Claude linked, in its order; without links, the first search hits.
+    public var items: [EKXItem] {
+        guard !linked.isEmpty else { return Array(hits.prefix(12)) }
+        return linked.map { uri in
+            var i = hits.first { $0.uri == uri } ?? EKXItem(uri: uri, label: uri)
+            i.page = pages[uri]
+            return i
+        }
+    }
+
+    public mutating func apply(_ ev: StreamEvent) {
+        switch ev {
+        case .assistant(let m):
+            for case .toolUse(let id, let name, _) in m.content { tools[id] = name }
+        case .user(let m):
+            // A new question: its answer has its own sources.
+            if m.content.contains(where: { if case .text = $0 { return true } else { return false } }) { self = EKXSources() }
+            for case .toolResult(let id, let text, false) in m.content {
+                if tools[id] == EKXTools.search {
+                    let known = Set(hits.map(\.uri))
+                    hits += ((try? EKXParser.page(text))?.items ?? []).filter { !known.contains($0.uri) }
+                } else if tools[id] == EKXTools.displayTargets {
+                    for p in EKXParser.pages(text) where pages.updateValue(p.page, forKey: p.uri) == nil { linked.append(p.uri) }
+                }
+            }
+        default: break
+        }
     }
 }

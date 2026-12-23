@@ -8,13 +8,10 @@ public enum ThreadIdentity {
 
     public static func isOrchestrator(_ threadId: String) -> Bool { threadId.hasPrefix(orchestratorPrefix) }
 
-    /// Conversations of the EKX window (`ekx:<uuid>`): no project, and only the wiki tool.
+    /// Conversations of the EKX window (`ekx:<uuid>`): no project and no app tools (`SessionFactory.wiki`).
     public static let wikiPrefix = "ekx:"
 
     public static func isWiki(_ threadId: String) -> Bool { threadId.hasPrefix(wikiPrefix) }
-
-    /// App tools a wiki conversation may call.
-    public static let wikiTools: Set<String> = ["ekx_read", "permission_prompt", "ping_app"]
 
     /// Project của orchestrator; nil nếu không phải orchestrator.
     public static func projectId(ofOrchestrator threadId: String) -> String? {
@@ -34,9 +31,6 @@ public enum ThreadIdentity {
 
     /// Chính sách theo vai trò cho `PermissionBroker`.
     public static func rolePolicy(threadId: String, toolName: String, input: JSONValue = [:]) -> String? {
-        if isWiki(threadId) {
-            return "This conversation only looks things up in EKX with ekx_read; \(toolName) is not available here. Tell the user what you cannot do."
-        }
         guard isOrchestrator(threadId) else { return nil }
         if fileEditTools.contains(toolName) {
             return "The orchestrator does not edit files. Delegate the change to a child thread with spawn_thread, or tell the user what needs to change."

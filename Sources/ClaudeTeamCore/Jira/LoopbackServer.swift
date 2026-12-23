@@ -1,20 +1,15 @@
 import Foundation
 
 /// One-shot HTTP listener on 127.0.0.1 for the OAuth redirect (RFC 8252 loopback redirect).
-/// Answers `GET <path>?…` (`/callback` unless told otherwise) with a short page and returns the query; other paths get 404 (favicon…).
+/// Answers `GET /callback?…` with a short page and returns the query; other paths get 404 (favicon…).
 public final class LoopbackServer: @unchecked Sendable {
     public let port: UInt16
-    private let path: String
-    /// Name on the page the browser shows at the end ("Signed in to Jira").
-    private let service: String
     private var fd: Int32
     private let lock = NSLock()
     private var cancelled = false
 
     /// `port` 0 picks a free port.
-    public init(port: UInt16, path: String = "/callback", service: String = "Jira") throws {
-        self.path = path
-        self.service = service
+    public init(port: UInt16) throws {
         let s = socket(AF_INET, SOCK_STREAM, 0)
         guard s >= 0 else { throw OAuthError.loopback("socket() failed (\(errno))") }
         var yes: Int32 = 1
@@ -51,7 +46,7 @@ public final class LoopbackServer: @unchecked Sendable {
 
     private var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
 
-    /// Waits for the browser to hit `path`. Throws `.cancelled` after `stop()`, `.timedOut` after `timeout`.
+    /// Waits for the browser to hit `/callback`. Throws `.cancelled` after `stop()`, `.timedOut` after `timeout`.
     public func waitForCallback(timeout: TimeInterval = 300) async throws -> [String: String] {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[String: String], Error>) in
@@ -91,7 +86,7 @@ public final class LoopbackServer: @unchecked Sendable {
             let parts = firstLine.split(separator: " ")
             guard parts.count >= 2, parts[0] == "GET",
                   let comps = URLComponents(string: "http://127.0.0.1" + parts[1]),
-                  comps.path == path else {
+                  comps.path == "/callback" else {
                 respond(c, status: "404 Not Found", body: "Not found")
                 continue
             }
@@ -99,7 +94,7 @@ public final class LoopbackServer: @unchecked Sendable {
             for item in comps.queryItems ?? [] { query[item.name] = item.value ?? "" }
             let ok = query["error"] == nil
             respond(c, status: "200 OK", body: ok
-                ? "<h2>Signed in to \(service)</h2><p>You can close this tab and go back to ClaudeTeam.</p>"
+                ? "<h2>Signed in to Jira</h2><p>You can close this tab and go back to ClaudeTeam.</p>"
                 : "<h2>Sign-in was not completed</h2><p>Go back to ClaudeTeam and try again.</p>")
             return query
         }

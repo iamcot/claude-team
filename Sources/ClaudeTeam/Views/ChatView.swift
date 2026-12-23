@@ -6,6 +6,8 @@ struct ChatView: View {
     let placeholder: String
     var emptyText = "Start with a question or a task for this project."
     let onDecide: (String, PermissionChoice) -> Void
+    /// Shown above the input.
+    var accessory: AnyView? = nil
     var onOpenThread: ((String) -> Void)? = nil
     @State private var draft = ""
     @State private var attachments: [URL] = []
@@ -63,12 +65,12 @@ struct ChatView: View {
                 }
             }
             VStack(spacing: 6) {
+                accessory
                 CommandHints(draft: $draft)
                 Composer(text: $draft, attachments: $attachments, placeholder: placeholder, busy: session.isBusy,
                          onSend: send, onStop: { session.interrupt() })
-                ComposerFooter(session: session) {
-                    for url in chooseAttachments() where !attachments.contains(url) { attachments.append(url) }
-                }
+                // An EKX conversation cannot read files.
+                ComposerFooter(session: session, onAttach: ThreadIdentity.isWiki(session.threadId) ? nil : attach)
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
@@ -80,12 +82,18 @@ struct ChatView: View {
 
     private static let bottomId = "chat-bottom"
 
+    private func attach() {
+        for url in chooseAttachments() where !attachments.contains(url) { attachments.append(url) }
+    }
+
     private func send() {
         let t = draft
         guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return }
         if let query = EKXSkill.query(in: t), attachments.isEmpty {
             draft = ""
             if query.isEmpty { AppModel.current?.openEKX() }
+            // In an EKX conversation the question is all that is needed.
+            else if ThreadIdentity.isWiki(session.threadId) { session.send(query) }
             else { session.send(EKXSkill.prompt(query), display: t.trimmingCharacters(in: .whitespacesAndNewlines)) }
             return
         }

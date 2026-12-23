@@ -52,6 +52,8 @@ struct SelectableText: NSViewRepresentable {
         override func clicked(onLink link: Any, at charIndex: Int) {
             if let url = link as? URL, url.isFileURL, FilePreview.handles(url.path), let app = AppModel.current {
                 app.showFile(url)
+            } else if let url = link as? URL, url.host == "ekx.cloud.sap", let app = AppModel.current {
+                app.openWebPage(url)
             } else {
                 super.clicked(onLink: link, at: charIndex)
             }

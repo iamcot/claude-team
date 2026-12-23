@@ -1,0 +1,98 @@
+import Foundation
+
+public enum EKXError: Error, Equatable, LocalizedError {
+    case needsSignIn
+    case notSetUp
+    case server(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .needsSignIn: return "EKX is not signed in."
+        case .notSetUp: return "Claude Code has no EKX server yet."
+        case .server(let s): return s
+        }
+    }
+
+    /// Why a session has no EKX tools, from its `system/init`; nil when the server is there.
+    public static func missing(in info: SystemInit) -> EKXError? {
+        guard let s = info.mcpServers.first(where: { $0.name == EKXCLI.serverName }) else { return .notSetUp }
+        return s.status == "needs-auth" ? .needsSignIn : nil
+    }
+}
+
+/// The plain result list: only `claude` can reach the server, so a short session makes one `ekx_kg_search` call. Its
+/// raw result is the list; the process is stopped before the model writes anything about it.
+public enum EKXSearch {
+    public static let pageSize = 20
+
+    static func prompt(_ query: String, offset: Int, limit: Int) -> String {
+        let args: JSONValue = ["query": .string(query), "limit": .number(Double(limit)), "offset": .number(Double(offset))]
+        return "Call \(EKXTools.search) once, with exactly these arguments, then stop:\n" + args.compactString()
+    }
+
+    public static func run(_ config: SessionConfig, query: String, offset: Int = 0, limit: Int = pageSize,
+                           timeout: TimeInterval = 120) async throws -> EKXSearchPage {
+        let host = SessionHost(config: config)
+        let answer = Answer()
+        host.onEvent = { ev in
+            switch ev {
+            case .systemInit(let info):
+                if let e = EKXError.missing(in: info) { answer.set(.failure(e)) }
+            case .assistant(let m):
+                for case .toolUse(let id, EKXTools.search, _) in m.content { answer.calls.insert(id) }
+            case .user(let m):
+                for case .toolResult(let id, let text, let isError) in m.content where answer.calls.contains(id) {
+                    answer.set(isError ? .failure(EKXError.server(String(text.prefix(500)))) : Result { try EKXParser.page(text) })
+                }
+            case .result(let r):
+                answer.set(.failure(EKXError.server(r.isError && !r.text.isEmpty ? r.text : "Claude did not run the search. Try again.")))
+            default: break
+            }
+        }
+        host.onStateChange = { s in
+            if case .failed(let f) = s {
+                if case .exited(let code, let tail) = f {
+                    answer.set(.failure(EKXError.server("claude exited (code \(code)). \(tail)")))
+                } else {
+                    answer.set(.failure(EKXError.server("Could not start claude.")))
+                }
+            }
+        }
+        defer { host.stop(grace: 0) }
+        try host.start()
+        try host.send(prompt(query, offset: offset, limit: limit))
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { answer.set(.failure(EKXCLI.Failure.timedOut)) }
+        return try await withTaskCancellationHandler {
+            try await answer.value()
+        } onCancel: {
+            answer.set(.failure(CancellationError()))
+        }
+    }
+
+    /// The first result wins. `calls` is only used on the host's callback queue.
+    private final class Answer: @unchecked Sendable {
+        var calls = Set<String>()
+        private let lock = NSLock()
+        private var result: Result<EKXSearchPage, Error>?
+        private var waiter: CheckedContinuation<EKXSearchPage, Error>?
+
+        func set(_ r: Result<EKXSearchPage, Error>) {
+            lock.lock()
+            guard result == nil else { lock.unlock(); return }
+            result = r
+            let w = waiter
+            waiter = nil
+            lock.unlock()
+            w?.resume(with: r)
+        }
+
+        func value() async throws -> EKXSearchPage {
+            try await withCheckedThrowingContinuation { c in
+                lock.lock()
+                if let result { lock.unlock(); c.resume(with: result); return }
+                waiter = c
+                lock.unlock()
+            }
+        }
+    }
+}

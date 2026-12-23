@@ -1,8 +1,9 @@
+import AppKit
 import SwiftUI
 import ClaudeTeamCore
 
-/// The EKX window: sign in to the company knowledge graph, then ask Claude about it (Ask) or search it (Search).
-/// Read-only.
+/// The EKX window: ask Claude about the company knowledge graph (Ask) or search it (Search). The connection is the
+/// `ekx` MCP server of the user's own Claude Code. Read-only.
 struct EKXPanel: View {
     @ObservedObject var store: EKXStore
     @ObservedObject var chats: EKXChatStore
@@ -11,9 +12,9 @@ struct EKXPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !store.ready {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if store.signedIn && store.phase != .signingIn {
+            if store.signingIn {
+                signInScreen
+            } else if store.status == .connected {
                 topBar
                 Divider()
                 switch store.mode {
@@ -27,14 +28,11 @@ struct EKXPanel: View {
                 signInScreen
             }
         }
-        .onAppear { if !store.ready { store.start() } }
+        .onAppear { if store.status == nil { store.start() } }
     }
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            Circle().fill(healthColor).frame(width: 8, height: 8)
-                .help(healthText)
-                .onTapGesture { store.checkHealth() }
             Picker("", selection: $store.mode) {
                 Text("Ask").tag(EKXStore.Mode.ask)
                 Text("Search").tag(EKXStore.Mode.search)
@@ -43,6 +41,7 @@ struct EKXPanel: View {
             .labelsHidden()
             .fixedSize()
             Spacer(minLength: 0)
+            if store.checking { ProgressView().controlSize(.small).help("Checking the EKX connection") }
             if store.mode == .ask {
                 conversationList
                 Button { chats.startNew() } label: { Image(systemName: "square.and.pencil") }
@@ -63,8 +62,14 @@ struct EKXPanel: View {
         if let s = chats.session {
             ChatView(session: s, placeholder: "Ask about a term, product or component…",
                      emptyText: "Ask anything about the company wiki. Claude looks it up in EKX and answers here.",
-                     onDecide: { _, _ in })
+                     onDecide: { _, _ in },
+                     accessory: sources.isEmpty ? nil : AnyView(EKXSourceList(items: sources, openURL: openURL)))
                 .id(chats.currentId)
+                // Links of an answer open inside the app.
+                .environment(\.openURL, OpenURLAction { url in
+                    openURL(url)
+                    return .handled
+                })
         } else {
             MessageScreen(icon: "books.vertical", title: "Ask EKX",
                           detail: "Claude Code is not ready. Check the claude path in Settings, then try again.") {
@@ -73,6 +78,8 @@ struct EKXPanel: View {
             .onAppear { chats.openIfNeeded() }
         }
     }
+
+    private var sources: [EKXItem] { chats.currentId.flatMap { chats.sources[$0]?.items } ?? [] }
 
     private var conversationList: some View {
         Menu {
@@ -98,28 +105,14 @@ struct EKXPanel: View {
     // MARK: Search bar
 
     private var searchBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                TextField("Search the company wiki", text: $store.query)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($searching)
-                    .onSubmit { store.search() }
-                    .onChange(of: store.query) { _, _ in store.typed() }
-                if store.phase == .loading { ProgressView().controlSize(.small) }
-            }
-            Picker("", selection: Binding(get: { store.type }, set: { store.setType($0) })) {
-                Text("All types").tag(String?.none)
-                ForEach(EKXStore.knownTypes, id: \.self) { Text($0).tag(String?.some($0)) }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .frame(maxWidth: 190)
-            if searching && !store.suggestions.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(store.suggestions, id: \.self) { s in
-                        row(s, icon: "magnifyingglass") { store.pick(s) }
-                    }
-                }
+        HStack(spacing: 8) {
+            TextField("Search the company wiki", text: $store.query)
+                .textFieldStyle(.roundedBorder)
+                .focused($searching)
+                .onSubmit { store.search() }
+            if store.phase == .loading {
+                ProgressView().controlSize(.small)
+                Button("Stop") { store.cancelSearch() }
             }
         }
         .padding(.horizontal, 14)
@@ -130,33 +123,16 @@ struct EKXPanel: View {
     private var menu: some View {
         Menu {
             Button("Copy Raw Response") { store.copyRaw() }.disabled(!store.hasRaw)
-            Button("Copy Server Info (Tools and Instructions)") { store.copyServerInfo() }
-            Divider()
             Button("Clear Recent Searches") { store.clearHistory() }.disabled(store.history.isEmpty)
             Divider()
-            Button("Sign Out of EKX") { store.signOut() }
+            Button("Check Connection") { store.start() }
+            Button("Sign In Again") { store.signIn(again: true) }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-    }
-
-    private var healthColor: Color {
-        switch store.health {
-        case .unknown: return .gray
-        case .ok: return .green
-        case .down: return .red
-        }
-    }
-
-    private var healthText: String {
-        switch store.health {
-        case .unknown: return "Checking EKX. Click to check again."
-        case .ok: return "EKX is up. Click to check again."
-        case .down: return "EKX does not answer. Click to check again."
-        }
     }
 
     private func row(_ text: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -214,7 +190,7 @@ struct EKXPanel: View {
             recent
         } else if store.items.isEmpty && store.phase != .loading {
             MessageScreen(icon: "magnifyingglass", title: "Nothing found",
-                          detail: "No entry matches “\(store.searched ?? "")”. Try another word, or All types.") { EmptyView() }
+                          detail: "No entry matches “\(store.searched ?? "")”. Try another word.") { EmptyView() }
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -265,23 +241,71 @@ struct EKXPanel: View {
 
     @ViewBuilder
     private var signInScreen: some View {
-        switch store.phase {
-        case .signingIn:
+        if store.signingIn {
             MessageScreen(icon: "person.badge.key", title: "Waiting for the browser…",
-                          detail: "Sign in to EKX in the browser window that opened. This page updates when you are done.") {
+                          detail: "Choose Allow Access in the browser window that opened, then sign in with your company account. This page updates when you are done.") {
+                if let page = store.signInPage { Button("Open the Sign-In Page Again") { NSWorkspace.shared.open(page) } }
                 Button("Cancel") { store.cancelSignIn() }
             }
-        case .failed(let msg):
+        } else if let msg = store.signInError {
             MessageScreen(icon: "exclamationmark.triangle", title: "Could not sign in", detail: msg) {
-                Button("Sign In Again") { store.signIn() }.buttonStyle(.borderedProminent)
+                Button("Sign In Again") { store.signIn(again: true) }.buttonStyle(.borderedProminent)
             }
-        default:
-            MessageScreen(icon: "books.vertical", title: "Company wiki (EKX)",
-                          detail: "Sign in to search the SAP EKX knowledge graph. Your browser opens the company sign-in. ClaudeTeam only reads from EKX.") {
-                Button("Sign In to EKX") { store.signIn() }.buttonStyle(.borderedProminent)
-                Text(store.serverHost).scaledFont(size: 10).foregroundStyle(.tertiary)
+        } else {
+            switch store.status {
+            case nil, .connected:
+                ProgressView("Checking the EKX connection…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .failed(let msg):
+                MessageScreen(icon: "exclamationmark.triangle", title: "EKX is not connected", detail: msg) {
+                    Button("Try Again") { store.start() }.buttonStyle(.borderedProminent).disabled(store.checking)
+                    Button("Sign In Again") { store.signIn(again: true) }
+                }
+            case .needsSignIn:
+                MessageScreen(icon: "books.vertical", title: "Company wiki (EKX)",
+                              detail: "Sign in to ask and search the SAP EKX knowledge graph. Your browser opens the company sign-in. Claude Code keeps the sign-in; ClaudeTeam only reads from EKX.") {
+                    Button("Sign In") { store.signIn() }.buttonStyle(.borderedProminent)
+                }
+            case .notSetUp:
+                MessageScreen(icon: "books.vertical", title: "Company wiki (EKX)",
+                              detail: "Claude Code on this Mac does not know EKX yet. This adds the server \(EKXCLI.defaultServer) to your Claude Code, then opens the company sign-in in your browser.") {
+                    Button("Set Up and Sign In") { store.signIn() }.buttonStyle(.borderedProminent)
+                }
             }
         }
+    }
+}
+
+/// The entries the latest answer rests on, above the input. Closed until the user opens it.
+private struct EKXSourceList: View {
+    let items: [EKXItem]
+    let openURL: (URL) -> Void
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: open ? "chevron.down" : "chevron.right").scaledFont(size: 9)
+                Text("Sources (\(items.count))").scaledFont(size: 11, weight: .semibold)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+            .onTapGesture { open.toggle() }
+            if open {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items) { item in
+                            EKXRow(item: item, selected: false)
+                                .onTapGesture { if let url = item.webURL { openURL(url) } }
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxHeight: 200)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -293,7 +317,7 @@ private struct EKXRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.label).scaledFont(size: 13, weight: .semibold).lineLimit(2)
-            Text([item.stereotype, item.source, item.type].compactMap { $0 }.joined(separator: " · "))
+            Text([item.identifier, item.type, item.stereotype, item.source].compactMap { $0 }.joined(separator: " · "))
                 .scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(2)
             Text(item.path).scaledFont(size: 10).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
         }
@@ -321,13 +345,15 @@ private struct EKXDetail: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 Text(item.label).scaledFont(size: 17, weight: .semibold).textSelection(.enabled)
+                field("Identifier", item.identifier)
                 field("Type", item.type)
                 field("Stereotype", item.stereotype)
                 field("Source", item.source)
+                field("Domain", item.domain)
                 field("URI", item.uri)
                 ForEach(item.extra.keys.sorted(), id: \.self) { k in field(k, item.extra[k]) }
                 HStack(spacing: 8) {
-                    if let url = item.webURL { Button("Open") { openURL(url) } }
+                    if let url = item.webURL { Button("Open in EKX") { openURL(url) } }
                     Button("Copy URI") { store.copy(item.uri) }
                 }
             }
@@ -348,22 +374,39 @@ private struct EKXDetail: View {
     }
 }
 
-/// Settings ▸ EKX: server and sign-out.
+/// Settings ▸ EKX: the connection of Claude Code to EKX.
 struct EKXSettings: View {
     @ObservedObject var store: EKXStore
-    @AppStorage(EKXClient.serverKey) private var server = ""
 
     var body: some View {
         Form {
-            Section("Server") {
-                TextField("EKX MCP server", text: $server, prompt: Text(EKXClient.defaultServer.absoluteString))
-                Text("Leave empty for the company server. A new server takes effect after you reopen ClaudeTeam.")
+            Section("Connection") {
+                LabeledContent("Status") { Text(status).foregroundStyle(.secondary) }
+                HStack {
+                    Button("Check Again") { store.start() }.disabled(store.checking || store.signingIn)
+                    if store.signingIn {
+                        Button("Cancel Sign-In") { store.cancelSignIn() }
+                    } else {
+                        Button(store.status == .connected ? "Sign In Again" : "Sign In") { store.signIn(again: store.status == .connected) }
+                        if store.status == .connected { Button("Sign Out") { store.signOut() } }
+                    }
+                }
+                Text("EKX uses the server “ekx” of your Claude Code. Signing out here also signs out Claude Code in the terminal.")
                     .scaledFont(size: 10).foregroundStyle(.secondary)
-                LabeledContent("Signed in") { Text(store.signedIn ? "Yes" : "No").foregroundStyle(.secondary) }
-                if store.signedIn { Button("Sign Out of EKX") { store.signOut() } }
             }
         }
         .formStyle(.grouped)
         .onAppear { store.start() }
+    }
+
+    private var status: String {
+        if store.signingIn { return "Waiting for the browser…" }
+        switch store.status {
+        case nil: return "Checking…"
+        case .connected: return "Connected"
+        case .needsSignIn: return "Not signed in"
+        case .notSetUp: return "Not set up in Claude Code"
+        case .failed(let why): return why
+        }
     }
 }

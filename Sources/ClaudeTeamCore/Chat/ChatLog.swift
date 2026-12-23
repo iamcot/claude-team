@@ -127,6 +127,8 @@ public struct ChatLog: Sendable {
                 let detail = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if r.subtype == "error_during_execution" && detail.isEmpty {
                     items.append(ChatItem(kind: .info, text: "Turn stopped."))
+                } else if r.subtype == "error_max_turns" {
+                    items.append(ChatItem(kind: .info, text: "Stopped: this took too many steps. Send “continue” to go on, or ask something narrower."))
                 } else {
                     items.append(ChatItem(kind: .error, text: detail.isEmpty ? "Turn ended with an error: \(r.subtype)" : detail))
                 }

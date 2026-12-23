@@ -2,7 +2,7 @@ import Foundation
 
 /// One conversation of the EKX window. Only what the list shows is kept; the messages are in Claude Code's transcript.
 public struct EKXConversation: Codable, Identifiable, Equatable, Sendable {
-    /// Also the `CLAUDETEAM_THREAD_ID` of its session.
+    /// Also the thread id of its session.
     public var id: String
     public var sessionId: String?
     public var title: String

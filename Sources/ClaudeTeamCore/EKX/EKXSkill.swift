@@ -32,12 +32,9 @@ public enum EKXSkill {
 
     public static func prompt(_ query: String) -> String {
         lead + query + marker + """
-        Call the app's ekx_read tool yourself (no thread needed) with tool search_ekx, arguments \
-        {"query": the key words, "hits": 10} and show=true, which also opens the results in the app's EKX window. If the \
-        request is a question, search its key terms; EKX labels are mostly English, so translate them, and try another \
-        term when nothing fits. Reply with a short answer in the user's language, then a table of the best matches (at \
-        most 5): #, Label, Stereotype, Source, URI. Say only what the results show; an entry's label alone is not an \
-        explanation of the subject.
+        Call the app's ekx_read tool yourself (no thread needed) with this as the question and show=true, which also \
+        opens the answer in the app's EKX window. Then give the answer in short, in the user's language, and keep its \
+        source links. Say only what it returned.
         """
     }
 }
