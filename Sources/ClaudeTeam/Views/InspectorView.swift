@@ -42,6 +42,17 @@ struct InspectorView: View {
                             .help("Close tab")
                         }
                     }
+                    if app.ekxOpen {
+                        HStack(spacing: 4) {
+                            tabButton(.ekx, "EKX", "books.vertical")
+                            Button { app.closeEKX() } label: {
+                                Image(systemName: "xmark").scaledFont(size: 9, weight: .semibold)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("Close tab")
+                        }
+                    }
                     ForEach(app.openIncidents, id: \.self) { id in
                         HStack(spacing: 4) {
                             tabButton(.incident(id), app.incidentManager?.incident(id)?.shortName ?? "Incident", "stethoscope")
@@ -98,6 +109,7 @@ struct InspectorView: View {
                 case .threads: ThreadsPanel(app: app)
                 case .context: ContextTab(app: app)
                 case .jira: JiraPanel(store: app.jira)
+                case .ekx: EKXPanel(store: app.ekx, chats: app.ekxChats, openURL: { app.openWebPage($0) })
                 case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
                 case .code: Color.clear
                 case .incident(let id):

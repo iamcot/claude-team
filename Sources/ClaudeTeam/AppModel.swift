@@ -48,6 +48,8 @@ enum InspectorTab: Hashable {
     case code(CodeTarget)
     /// Jira issues assigned to the user (company Jira MCP server, read-only).
     case jira
+    /// The company wiki (SAP EKX knowledge graph).
+    case ekx
     /// One incident (root-cause investigation) of the open project, by id.
     case incident(String)
 }
@@ -104,6 +106,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var webOpen = false
     func openWeb() { webOpen = true }
     func closeWeb() { webOpen = false }
+    /// Company wiki search (SAP EKX). Global like Jira: stays open when the project changes.
+    let ekx = EKXStore()
+    let ekxChats = EKXChatStore()
+    @Published private(set) var ekxOpen = false
+    /// Goes up with every request to show the window, so the canvas scrolls to it when it is already open.
+    @Published private(set) var ekxShown = 0
     private var jiraThreadsSub: AnyCancellable?
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var fileOpenRequest: FileOpenRequest?
@@ -234,6 +242,7 @@ final class AppModel: ObservableObject {
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
             if method == "jira_read" { return await AppModel.jiraRead(params) }
             if method == "jira_write" { return await AppModel.jiraWrite(params) }
+            if method == "ekx_read" { return await AppModel.ekxRead(params, threadId: threadId) }
             if method == "terminal" { return await AppModel.terminalTool(params, threadId: threadId, broker: brokerForTools) }
             if method == "browser" { return await AppModel.browserTool(params, threadId: threadId, broker: brokerForTools) }
             return await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
@@ -254,6 +263,10 @@ final class AppModel: ObservableObject {
         notifier.setUp()
         installCloseTabShortcut()
         bindJira()
+        ekxChats.context = { [weak self] in
+            guard let self, let claude = self.claudePath, let mcp = self.mcpBinaryPath, let srv = self.server else { return nil }
+            return LaunchContext(claudePath: claude, mcpBinaryPath: mcp, socketPath: srv.socketPath, token: srv.token)
+        }
         bootstrap()
     }
 
@@ -987,6 +1000,7 @@ final class AppModel: ObservableObject {
         case .code(let t): NotificationCenter.default.post(name: Self.closeTabNotification, object: t)
         case .file(let url): closeFile(url)
         case .jira: closeJira()
+        case .ekx: closeEKX()
         case .incident(let id): closeIncident(id)
         case .threads, .context: break
         }
@@ -999,6 +1013,31 @@ final class AppModel: ObservableObject {
         inspectorTab = .jira
         showInspector = true
         jira.loadIfNeeded()
+    }
+
+    /// The EKX window (canvas) or tab (classic view).
+    func openEKX() {
+        ekxOpen = true
+        ekxShown += 1
+        inspectorTab = .ekx
+        showInspector = true
+        ekx.start()
+    }
+
+    func closeEKX() {
+        ekxOpen = false
+        ekxChats.stopIfIdle()
+        if inspectorTab == .ekx { inspectorTab = fallbackTab }
+    }
+
+    /// The built-in browser only has a window in the canvas view; the classic view uses the default browser.
+    func openWebPage(_ url: URL) {
+        if UserDefaults.standard.bool(forKey: Self.glassCanvasKey) {
+            web.add(url.absoluteString)
+            openWeb()
+        } else {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Jira tab → orchestrator of the open project: questions and "Work on this" go to its chat; threads whose
@@ -1377,6 +1416,7 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         terminals.closeAll()
+        ekxChats.stop()
         for rt in runtimes.values {
             rt.session.stop()
             rt.threads.stopAll()
@@ -1569,6 +1609,38 @@ final class AppModel: ObservableObject {
         do {
             if tool.isEmpty || tool == "list" { return .success(.string(try await client.writeTools().compactString())) }
             return .success(.string(try await client.callWriteTool(tool, arguments: params["arguments"] ?? .object([:]))))
+        } catch {
+            return .failure(AppSocketError(error.localizedDescription))
+        }
+    }
+
+    /// `ekx_read` from any session: one read tool of the EKX MCP server, called with the EKX window's sign-in.
+    /// `EKXClient` refuses every tool that is not a read. `show` also runs the search in the window.
+    nonisolated static func ekxRead(_ params: JSONValue, threadId: String) async -> Result<JSONValue, AppSocketError> {
+        guard let client = await MainActor.run(body: { AppModel.current?.ekx.client }) else {
+            return .failure(AppSocketError("The ClaudeTeam app is not ready."))
+        }
+        guard await client.hasToken else {
+            await MainActor.run { AppModel.current?.openEKX() }
+            return .failure(AppSocketError("EKX is not signed in. The app now shows its EKX window: ask the user to sign in there, then try again."))
+        }
+        let tool = (params["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+        let args = params["arguments"] ?? .object([:])
+        do {
+            if tool.isEmpty || tool == "list" { return .success(.string(try await client.readTools().compactString())) }
+            if tool == "search_ekx", !ThreadIdentity.isWiki(threadId), params["show"]?.boolValue == true, let q = args["query"]?.stringValue {
+                await MainActor.run {
+                    AppModel.current?.openEKX()
+                    AppModel.current?.ekx.show(query: q, filter: args["fq"]?.stringValue)
+                }
+            }
+            var text = try await client.callReadTool(tool, arguments: args)
+            let cap = 60_000
+            if text.count > cap { text = String(text.prefix(cap)) + "\n[cut at \(cap) characters: ask for fewer hits or fields]" }
+            return .success(.string(text))
+        } catch EKXError.notSignedIn {
+            await MainActor.run { AppModel.current?.openEKX() }
+            return .failure(AppSocketError("The EKX sign-in has expired. The app now shows its EKX window: ask the user to sign in there, then try again."))
         } catch {
             return .failure(AppSocketError(error.localizedDescription))
         }

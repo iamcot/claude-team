@@ -146,6 +146,8 @@ public final class ChatSession: ObservableObject {
         guard !trimmed.isEmpty else { return }
         log.appendUser(display)
         items = log.items
+        // During a handoff the message waits for the new session, like a typed one.
+        if interceptSend?(trimmed) == true { return }
         deliver(trimmed)
     }
 

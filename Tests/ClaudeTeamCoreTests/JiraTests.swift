@@ -18,7 +18,7 @@ final class JiraTests: XCTestCase {
     }
 
     func testPKCEChallengeMatchesRFC7636Example() {
-        XCTAssertEqual(PKCE.challenge("dBjftJeZ4CVP-mJ92K9ZhWsl8jNoO0Bt3d_Y0rHG1dQ"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        XCTAssertEqual(PKCE.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
     }
 
     func testSSEMessages() {

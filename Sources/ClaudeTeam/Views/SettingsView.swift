@@ -13,6 +13,8 @@ struct SettingsView: View {
                 .tabItem { Label("Usage", systemImage: "dollarsign.circle") }
             JiraSettings(store: app.jira)
                 .tabItem { Label("Jira", systemImage: "checklist") }
+            EKXSettings(store: app.ekx)
+                .tabItem { Label("EKX", systemImage: "books.vertical") }
             DiagnosticsSettings(app: app)
                 .tabItem { Label("Diagnostics", systemImage: "stethoscope") }
         }

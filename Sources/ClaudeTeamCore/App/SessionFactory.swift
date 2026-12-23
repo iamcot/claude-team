@@ -129,6 +129,19 @@ public enum SessionFactory {
     }
 }
 
+extension SessionFactory {
+    /// A conversation of the EKX window: runs in an empty folder of the app and may only call `ekx_read`. Everything
+    /// else goes to `permission_prompt`, where `ThreadIdentity.rolePolicy` refuses it.
+    public static func wiki(_ ctx: LaunchContext, conversationId: String, folder: String, model: String?) -> SessionConfig {
+        var plain = ctx
+        plain.chrome = nil
+        var c = base(plain, cwd: folder, threadId: conversationId, model: model)
+        c.permissionMode = "default"
+        c.allowedTools = ["mcp__claudeteam__ekx_read"]
+        return c
+    }
+}
+
 /// Model chọn được trên badge (alias của `claude --model`).
 public struct ModelChoice: Equatable, Sendable, Identifiable {
     public let alias: String

@@ -132,7 +132,7 @@ public enum TranscriptLoader {
             return TranscriptEntry(role: .handoff, text: body.trimmingCharacters(in: .whitespacesAndNewlines),
                                    timestamp: timestamp)
         }
-        return TranscriptEntry(role: .user, text: trimmed, timestamp: timestamp)
+        return TranscriptEntry(role: .user, text: EKXSkill.display(trimmed), timestamp: timestamp)
     }
 
     /// Text của tin người dùng; `nil` nếu là tool_result hoặc không có text.

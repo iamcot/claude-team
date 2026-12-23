@@ -34,6 +34,10 @@ public final class AppRouter: @unchecked Sendable {
         if Self.orchestratorOnly.contains(method) && !isOrch { return .failure(AppSocketError("not_allowed_for_role")) }
         if Self.childOnly.contains(method) && isOrch { return .failure(AppSocketError("not_allowed_for_role")) }
 
+        if ThreadIdentity.isWiki(threadId) && !ThreadIdentity.wikiTools.contains(method) {
+            return .failure(AppSocketError("not_allowed_for_role"))
+        }
+
         switch method {
         case "ping_app":
             return .success(.string("pong from app: \(params["note"]?.stringValue ?? "")"))

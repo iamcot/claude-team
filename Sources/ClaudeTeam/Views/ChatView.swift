@@ -4,6 +4,7 @@ import ClaudeTeamCore
 struct ChatView: View {
     @ObservedObject var session: ChatSession
     let placeholder: String
+    var emptyText = "Start with a question or a task for this project."
     let onDecide: (String, PermissionChoice) -> Void
     var onOpenThread: ((String) -> Void)? = nil
     @State private var draft = ""
@@ -27,7 +28,8 @@ struct ChatView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             if session.items.isEmpty {
-                                Text("Start with a question or a task for this project.")
+                                Text(emptyText)
+                                    .multilineTextAlignment(.center)
                                     .foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.top, 40)
@@ -61,6 +63,7 @@ struct ChatView: View {
                 }
             }
             VStack(spacing: 6) {
+                CommandHints(draft: $draft)
                 Composer(text: $draft, attachments: $attachments, placeholder: placeholder, busy: session.isBusy,
                          onSend: send, onStop: { session.interrupt() })
                 ComposerFooter(session: session) {
@@ -80,10 +83,35 @@ struct ChatView: View {
     private func send() {
         let t = draft
         guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return }
+        if let query = EKXSkill.query(in: t), attachments.isEmpty {
+            draft = ""
+            if query.isEmpty { AppModel.current?.openEKX() }
+            else { session.send(EKXSkill.prompt(query), display: t.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            return
+        }
         let paths = Attachments.stash(attachments, store: attachmentStore)
         draft = ""
         attachments = []
         session.send(Attachments.compose(t, paths: paths))
+    }
+}
+
+/// Commands of the app that fit what is being typed (`/ekx`, `/wiki`), above the input. A click fills it in.
+struct CommandHints: View {
+    @Binding var draft: String
+
+    var body: some View {
+        let found = EKXSkill.matches(draft)
+        if !found.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(found, id: \.self) { c in
+                    Button { draft = c + " " } label: { Text(c).scaledFont(size: 12, weight: .semibold) }
+                        .buttonStyle(.bordered)
+                }
+                Text(EKXSkill.summary).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
     }
 }
 

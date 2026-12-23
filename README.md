@@ -28,6 +28,10 @@ Everything runs on your Mac with your own `claude` CLI, so a company proxy or ga
 - **Jira**: the sidebar's "My Issues" row opens a Jira tab listing the issues assigned to you, read from the company
   Jira MCP server (`https://mcp.jira.tools.sap/mcp`). Sign in once in the browser (OAuth); the token is refreshed
   automatically and kept in `~/.claudeteam/jira/auth.json`. Read-only: the app never changes issues.
+- **Company wiki (EKX)**: the books icon next to the web browser opens the SAP EKX window. Ask questions in a
+  conversation (Claude looks things up and answers with its sources; earlier conversations are kept), or switch to
+  Search for the plain result list. In any chat, type `/ekx` or `/wiki` and what you look for. Sign in once in the
+  browser; the sign-in is kept in the macOS Keychain. Read-only.
 - **Usage**: estimated cost per project and per thread, with the cache hit rate and a warning when caching stops working.
 - **Diagnostics**: a system check (claude, sign-in and proxy, git, app data) and a diagnostic bundle to share.
 

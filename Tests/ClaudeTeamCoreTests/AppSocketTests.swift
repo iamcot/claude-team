@@ -109,7 +109,7 @@ final class AppSocketTests: XCTestCase {
         XCTAssertEqual(names, ["ping_app", "permission_prompt", "spawn_thread", "list_threads", "message_thread",
                                "read_thread", "close_thread", "report", "jira_read", "jira_write", "memory_read", "memory_write",
                                "incident_open", "incident_update", "incident_step", "incident_hypothesis", "incident_read",
-                               "review_checks", "request_review"])
+                               "browser", "terminal", "review_checks", "request_review", "ekx_read"])
 
         let call = send(mcp, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ping_app","arguments":{"note":"hi"}}}"#)
         XCTAssertEqual(call?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue, "pong hi")
