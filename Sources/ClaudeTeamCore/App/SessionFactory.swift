@@ -151,14 +151,14 @@ extension SessionFactory {
         return c
     }
 
-    /// One search for the result list (`EKXSearch`): the cheapest model, one tool, nothing saved.
+    /// One search for the result list (`EKXSearch`): the cheapest model, only the tools a search needs, nothing saved.
     public static func wikiSearch(claudePath: String, folder: String) -> SessionConfig {
         var c = wiki(claudePath: claudePath, conversationId: ThreadIdentity.wikiPrefix + "search", folder: folder, model: "haiku")
-        c.allowedTools = [EKXTools.search]
+        c.allowedTools = [EKXTools.newSession, EKXTools.search]
         c.appendSystemPrompt = nil
         c.includePartialMessages = false
         c.promptCacheTTL = "5m"
-        c.extraArguments = ["--tools", "", "--max-turns", "3", "--no-session-persistence"]
+        c.extraArguments = ["--tools", "", "--max-turns", "6", "--no-session-persistence"]
         return c
     }
 }

@@ -5,6 +5,7 @@ import Foundation
 public enum EKXTools {
     static let prefix = "mcp__\(EKXCLI.serverName)__"
     public static let search = prefix + "ekx_kg_search"
+    static let newSession = prefix + "ekx_new_session"
     static let displayTargets = prefix + "ekx_kg_display_targets"
 
     public static let allowed = ["ekx_new_session", "ekx_kg_search", "ekx_kg_sparql", "ekx_kg_display_targets",

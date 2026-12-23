@@ -162,6 +162,26 @@ final class EKXTests: XCTestCase {
         XCTAssertTrue(asked.contains("20"))
     }
 
+    /// The server locks its tools until `ekx_new_session`: a refused call is not the end when a later one works.
+    func testSearchAfterARefusedCall() async throws {
+        let locked = "This tool is locked: call ekx_new_session first, then pass the returned session_id on every tool call."
+        func call(_ id: String) -> String {
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"\#(id)","name":"mcp__ekx__ekx_kg_search","input":{}}]}}"#
+        }
+        func result(_ id: String, _ text: String, error: Bool) -> String {
+            let v: JSONValue = ["type": "user", "message": ["content": [["type": "tool_result", "tool_use_id": .string(id), "content": .string(text), "is_error": .bool(error)]]]]
+            return v.compactString()
+        }
+        let refused = [call("a"), result("a", locked, error: true)]
+        let good = try await EKXSearch.run(try searchConfig(refused + [call("b"), result("b", Self.hits, error: false)]), query: "x", timeout: 10)
+        XCTAssertEqual(good.items.count, 2)
+        let end = #"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#
+        do { _ = try await EKXSearch.run(try searchConfig(refused + [end]), query: "x", timeout: 10); XCTFail("should fail") } catch {
+            XCTAssertEqual(error as? EKXError, .server(locked))
+        }
+        XCTAssertTrue(EKXSearch.prompt("x", offset: 0, limit: 5).contains("ekx_new_session"))
+    }
+
     func testSearchWithoutSignIn() async throws {
         let c = try searchConfig([#"{"type":"system","subtype":"init","mcp_servers":[{"name":"ekx","status":"needs-auth"}]}"#])
         do { _ = try await EKXSearch.run(c, query: "x", timeout: 10); XCTFail("should fail") } catch {

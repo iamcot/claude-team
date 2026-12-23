@@ -20,14 +20,16 @@ public enum EKXError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The plain result list: only `claude` can reach the server, so a short session makes one `ekx_kg_search` call. Its
+/// The plain result list: only `claude` can reach the server, so a short session opens an EKX session (the server locks
+/// its other tools until then) and makes one `ekx_kg_search` call. Its
 /// raw result is the list; the process is stopped before the model writes anything about it.
 public enum EKXSearch {
     public static let pageSize = 20
 
     static func prompt(_ query: String, offset: Int, limit: Int) -> String {
         let args: JSONValue = ["query": .string(query), "limit": .number(Double(limit)), "offset": .number(Double(offset))]
-        return "Call \(EKXTools.search) once, with exactly these arguments, then stop:\n" + args.compactString()
+        return "First call \(EKXTools.newSession). Then call \(EKXTools.search) once, with the session_id it returned and "
+            + "exactly these arguments, then stop:\n" + args.compactString()
     }
 
     public static func run(_ config: SessionConfig, query: String, offset: Int = 0, limit: Int = pageSize,
@@ -42,10 +44,14 @@ public enum EKXSearch {
                 for case .toolUse(let id, EKXTools.search, _) in m.content { answer.calls.insert(id) }
             case .user(let m):
                 for case .toolResult(let id, let text, let isError) in m.content where answer.calls.contains(id) {
-                    answer.set(isError ? .failure(EKXError.server(String(text.prefix(500)))) : Result { try EKXParser.page(text) })
+                    // After a refused call Claude may correct it and call again: the error only counts at the end.
+                    do {
+                        if isError { throw EKXError.server(String(text.prefix(500))) }
+                        answer.set(.success(try EKXParser.page(text)))
+                    } catch { answer.refused = error }
                 }
             case .result(let r):
-                answer.set(.failure(EKXError.server(r.isError && !r.text.isEmpty ? r.text : "Claude did not run the search. Try again.")))
+                answer.set(.failure(answer.refused ?? EKXError.server(r.isError && !r.text.isEmpty ? r.text : "Claude did not run the search. Try again.")))
             default: break
             }
         }
@@ -69,9 +75,10 @@ public enum EKXSearch {
         }
     }
 
-    /// The first result wins. `calls` is only used on the host's callback queue.
+    /// The first result wins. `calls` and `refused` are only used on the host's callback queue.
     private final class Answer: @unchecked Sendable {
         var calls = Set<String>()
+        var refused: Error?
         private let lock = NSLock()
         private var result: Result<EKXSearchPage, Error>?
         private var waiter: CheckedContinuation<EKXSearchPage, Error>?
