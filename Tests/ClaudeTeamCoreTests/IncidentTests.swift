@@ -6,7 +6,7 @@ final class IncidentTests: XCTestCase {
     private func makeManager() throws -> (IncidentManager, IncidentStore, Project) {
         let db = try Database(path: ":memory:")
         try db.migrate(Schema.migrations)
-        let p = Project(name: "SDF", folder: "/tmp/sdf")
+        let p = Project(name: "Orders", folder: "/tmp/orders")
         try ProjectStore(db: db).insert(p)
         let store = IncidentStore(db: db)
         return (IncidentManager(projectId: p.id, store: store), store, p)
@@ -14,7 +14,7 @@ final class IncidentTests: XCTestCase {
 
     func testOpenReopensSameKeyWithFindings() throws {
         let (m, store, _) = try makeManager()
-        let first = m.open(jiraKey: "SDF-1932", title: "Sending to SCT fails", source: "ServiceNow INC1")
+        let first = m.open(jiraKey: "ABC-19", title: "Sending to Billing fails", source: "ServiceNow INC1")
         XCTAssertFalse(first.reopened)
         _ = m.handle(method: "incident_update", params: ["incident_id": .string(first.incident.id), "root_cause": "Date format", "confidence": 80],
                      caller: "orch:x")
@@ -22,7 +22,7 @@ final class IncidentTests: XCTestCase {
         m.setStatus(first.incident.id, .solved)
         XCTAssertTrue(m.visible.isEmpty)
 
-        let again = m.open(jiraKey: "sdf-1932", title: "Other title")
+        let again = m.open(jiraKey: "abc-19", title: "Other title")
         XCTAssertTrue(again.reopened)
         XCTAssertEqual(again.incident.id, first.incident.id)
         XCTAssertFalse(again.incident.hidden)
@@ -34,30 +34,30 @@ final class IncidentTests: XCTestCase {
 
     func testStartFreshKeepsOldAsHidden() throws {
         let (m, _, _) = try makeManager()
-        let old = m.open(jiraKey: "SDF-1", title: "A").incident
-        let new = m.startFresh(jiraKey: "SDF-1", title: "A")
+        let old = m.open(jiraKey: "ABC-1", title: "A").incident
+        let new = m.startFresh(jiraKey: "ABC-1", title: "A")
         XCTAssertNotEqual(old.id, new.id)
         XCTAssertEqual(m.incidents.count, 2)
         XCTAssertEqual(m.visible.map(\.id), [new.id])
-        XCTAssertEqual(m.existing(jiraKey: "SDF-1")?.id, new.id)
+        XCTAssertEqual(m.existing(jiraKey: "ABC-1")?.id, new.id)
     }
 
     func testDeleteRemovesForGood() throws {
         let (m, store, _) = try makeManager()
-        let i = m.open(jiraKey: "SDF-2", title: "B").incident
+        let i = m.open(jiraKey: "ABC-2", title: "B").incident
         m.delete(i.id)
         XCTAssertNil(try store.get(id: i.id))
-        XCTAssertFalse(m.open(jiraKey: "SDF-2", title: "B").reopened)
+        XCTAssertFalse(m.open(jiraKey: "ABC-2", title: "B").reopened)
     }
 
     func testStepsUpsertSortAndAttachments() throws {
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDF-3", title: "C").incident
+        let i = m.open(jiraKey: "ABC-3", title: "C").incident
         m.link(threadId: "t1", incidentId: i.id)
         // A linked thread may leave incident_id out.
         let r = m.handle(method: "incident_step", params: [
-            "order": 3, "title": "Call SCT", "status": "failed", "result": "400",
-            "attachments": [["kind": "log", "source": "sdf-api", "lines": ["→ POST /v3/customers", "← 400"]],
+            "order": 3, "title": "Call Billing", "status": "failed", "result": "400",
+            "attachments": [["kind": "log", "source": "orders-api", "lines": ["→ POST /v3/customers", "← 400"]],
                             ["kind": "code", "file": "src/CustomerMapper.java", "line": 42, "lines": ["x"], "url": "javascript:alert(1)"]],
         ], caller: "t1")
         guard case .success? = r else { return XCTFail("\(String(describing: r))") }
@@ -65,7 +65,7 @@ final class IncidentTests: XCTestCase {
         _ = m.handle(method: "incident_step", params: ["order": 3, "status": "not found"], caller: "t1")
         let steps = m.incident(i.id)!.data.steps
         XCTAssertEqual(steps.map(\.order), [1, 3])
-        XCTAssertEqual(steps[1].title, "Call SCT")
+        XCTAssertEqual(steps[1].title, "Call Billing")
         XCTAssertEqual(steps[1].status, .notFound)
         XCTAssertEqual(steps[1].attachments.count, 2)
         XCTAssertEqual(steps[1].attachments[1].line, 42)
@@ -77,9 +77,9 @@ final class IncidentTests: XCTestCase {
 
     func testHypothesisLabelsAndThreadLink() throws {
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDF-4", title: "D").incident
+        let i = m.open(jiraKey: "ABC-4", title: "D").incident
         m.link(threadId: "t2", incidentId: i.id)
-        _ = m.handle(method: "incident_hypothesis", params: ["label": "H2", "title": "SCT changed validation", "confidence": 30], caller: "t2")
+        _ = m.handle(method: "incident_hypothesis", params: ["label": "H2", "title": "Billing changed validation", "confidence": 30], caller: "t2")
         _ = m.handle(method: "incident_hypothesis", params: ["label": "Guess 2", "status": "ruled_out", "confidence": 150], caller: "t2")
         _ = m.handle(method: "incident_hypothesis", params: ["incident_id": .string(i.id), "label": "1", "title": "Our mapper"], caller: "orch:p")
         let hs = m.incident(i.id)!.data.hypotheses
@@ -100,7 +100,7 @@ final class IncidentTests: XCTestCase {
             "payload_diff": ["good_label": "09:12", "bad_label": "10:41",
                              "fields": [["field": "dob", "good": "1985-04-02", "bad": "16/12/1990", "key": true],
                                         ["field": "channel", "good": .null, "bad": 5]]],
-            "missing": [["source": "SCT logs", "why": "see validation", "request": "Please check 9b2e41c7"]],
+            "missing": [["source": "Billing logs", "why": "see validation", "request": "Please check 9b2e41c7"]],
         ], caller: "orch:p")
         let d = try XCTUnwrap(try store.get(id: i.id)).data
         XCTAssertEqual(d.reproduced, true)
@@ -125,7 +125,7 @@ final class IncidentTests: XCTestCase {
 
     func testOpenToolAndReadReturnFindings() throws {
         let (m, _, _) = try makeManager()
-        let r = m.handle(method: "incident_open", params: ["jira_key": "SDF-5", "title": "E", "correlation_id": "9b2e"], caller: "orch:p")
+        let r = m.handle(method: "incident_open", params: ["jira_key": "ABC-5", "title": "E", "correlation_id": "9b2e"], caller: "orch:p")
         guard case .success(let v)? = r, let id = v["incident_id"]?.stringValue else { return XCTFail() }
         XCTAssertEqual(v["reopened"]?.boolValue, false)
         guard case .success(let read)? = m.handle(method: "incident_read", params: ["incident_id": .string(id)], caller: "orch:p") else {
@@ -150,31 +150,31 @@ final class IncidentTests: XCTestCase {
 
     func testCluesAreSavedAndSentToClaude() throws {
         let (m, store, _) = try makeManager()
-        let i = m.open(jiraKey: "SDF-7", title: "Sync misses rows").incident
+        let i = m.open(jiraKey: "ABC-7", title: "Sync misses rows").incident
         XCTAssertNil(m.addClue(i.id, kind: .note, title: nil, source: nil, text: "   "))
-        let c = try XCTUnwrap(m.addClue(i.id, kind: .reply, title: "validationResults", source: "SCT team", text: "status FAILED, errorCount 3"))
+        let c = try XCTUnwrap(m.addClue(i.id, kind: .reply, title: "validationResults", source: "Billing team", text: "status FAILED, errorCount 3"))
         XCTAssertEqual(try store.get(id: i.id)?.data.clues.first?.text, "status FAILED, errorCount 3")
         XCTAssertEqual(try store.get(id: i.id)?.data.clues.first?.kind, .reply)
         let prompt = IncidentPrompts.newClue(m.incident(i.id)!, c)
         XCTAssertTrue(prompt.contains("errorCount 3"))
-        XCTAssertTrue(prompt.contains("from SCT team"))
+        XCTAssertTrue(prompt.contains("from Billing team"))
         m.removeClue(i.id, clueId: c.id)
         XCTAssertTrue(m.incident(i.id)!.data.clues.isEmpty)
     }
 
     func testClueOnPathInsertsAndRemovesSteps() throws {
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDFENG-6269", title: "Edit recipients fails").incident
+        let i = m.open(jiraKey: "ABC-102", title: "Edit address fails").incident
         for n in 1...3 {
             _ = m.handle(method: "incident_step", params: ["incident_id": .string(i.id), "order": .number(Double(n)), "title": .string("Step \(n)")], caller: "orch:x")
         }
         _ = m.handle(method: "incident_update", params: ["incident_id": .string(i.id), "chain": [["kind": "log", "text": "a", "step": 3]]], caller: "orch:x")
-        let c = try XCTUnwrap(m.addClue(i.id, kind: .reply, title: "Task cancelled", source: "SBPA team", text: "cleanup job cancelled it"))
+        let c = try XCTUnwrap(m.addClue(i.id, kind: .reply, title: "Task cancelled", source: "Workflow team", text: "cleanup job cancelled it"))
         XCTAssertEqual(m.addClueToPath(i.id, clueId: c.id, after: 2), 3)
         var d = m.incident(i.id)!.data
         XCTAssertEqual(d.steps.map(\.title), ["Step 1", "Step 2", "Task cancelled", "Step 3"])
         XCTAssertEqual(d.steps.map(\.order), [1, 2, 3, 4])
-        XCTAssertEqual(d.steps[2].team, "SBPA team")
+        XCTAssertEqual(d.steps[2].team, "Workflow team")
         XCTAssertTrue(d.steps[2].isExternal)
         XCTAssertEqual(d.chain.first?.step, 4)
         // Adding again keeps one step.
@@ -190,7 +190,7 @@ final class IncidentTests: XCTestCase {
                                                        "clue_id": .string(c.id), "label": "Cancelled", "status": "failed"], caller: "orch:x")
         d = m.incident(i.id)!.data
         XCTAssertEqual(d.steps.first?.title, "Task cancelled")
-        XCTAssertEqual(d.steps.first?.team, "SBPA team")
+        XCTAssertEqual(d.steps.first?.team, "Workflow team")
         XCTAssertEqual(d.steps.count, 4)
         m.removeClue(i.id, clueId: c.id)
         XCTAssertEqual(m.incident(i.id)!.data.steps.map(\.title), ["Step 1", "Step 2", "Step 3"])
@@ -198,8 +198,8 @@ final class IncidentTests: XCTestCase {
 
     func testIncidentsAreListedForEveryProject() throws {
         let (m, store, p) = try makeManager()
-        let a = m.open(jiraKey: "SDF-1", title: "A").incident
-        let b = m.open(jiraKey: "SDF-2", title: "B", projectId: "other").incident
+        let a = m.open(jiraKey: "ABC-1", title: "A").incident
+        let b = m.open(jiraKey: "ABC-2", title: "B", projectId: "other").incident
         XCTAssertEqual(a.projectId, p.id)
         XCTAssertEqual(b.projectId, "other")
         // A new manager (another project's view) sees both.
@@ -214,9 +214,9 @@ final class IncidentTests: XCTestCase {
 
     func testRawLogsAndIdsAreKept() throws {
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDF-9", title: "Raw").incident
+        let i = m.open(jiraKey: "ABC-9", title: "Raw").incident
         _ = m.handle(method: "incident_step", params: [
-            "incident_id": .string(i.id), "order": 1, "title": "SBPA tasks",
+            "incident_id": .string(i.id), "order": 1, "title": "Workflow tasks",
             "attachments": [["kind": "log", "lines": ["getAllTasks → 0 tasks"],
                              "raw": [#"{"msg":"getAllTasks","correlation_id":"c-1","tenant":"t1"}"#],
                              "ids": ["trace_id": "tr-1"]]],
@@ -231,24 +231,24 @@ final class IncidentTests: XCTestCase {
 
     func testToggleStepKeepsTimeAndBadge() throws {
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDFENG-6269", title: "Toggle").incident
+        let i = m.open(jiraKey: "ABC-102", title: "Toggle").incident
         for n in 1...2 {
             _ = m.handle(method: "incident_step", params: ["incident_id": .string(i.id), "order": .number(Double(n)), "title": .string("Step \(n)"),
                                                            "started_at": .string("2026-12-15T08:4\(n):00Z")], caller: "orch:x")
         }
         _ = m.handle(method: "incident_step", params: [
-            "incident_id": .string(i.id), "order": 2, "insert": true, "title": "ft_bug_gcr switched OFF in eu20", "status": "warning",
-            "toggle": ["name": "ft_bug_gcr", "value": "OFF", "previous": "ON", "scope": "eu20 / all tenants",
+            "incident_id": .string(i.id), "order": 2, "insert": true, "title": "new_pricing switched OFF in eu1", "status": "warning",
+            "toggle": ["name": "new_pricing", "value": "OFF", "previous": "ON", "scope": "eu1 / all tenants",
                        "repo": "landscape-config", "commit": "a1b2c3d", "at": "2026-12-15T08:40:30Z"],
         ], caller: "orch:x")
         let d = m.incident(i.id)!.data
         XCTAssertEqual(d.steps.map(\.order), [1, 2, 3])
         let t = try XCTUnwrap(d.steps[1].toggle)
-        XCTAssertEqual(t.name, "ft_bug_gcr")
+        XCTAssertEqual(t.name, "new_pricing")
         XCTAssertEqual(t.isOn, false)
         XCTAssertEqual(t.badge, "OFF")
         XCTAssertEqual(d.steps[1].startedAt, "2026-12-15T08:40:30Z")
-        XCTAssertEqual(d.steps[1].label, "ft_bug_gcr OFF")
+        XCTAssertEqual(d.steps[1].label, "new_pricing OFF")
         // The timeline places it between the two steps.
         let bars = IncidentTimeline.bars(d.steps)
         XCTAssertEqual(bars.map(\.order), [1, 2, 3])
@@ -259,34 +259,34 @@ final class IncidentTests: XCTestCase {
 
     func testSchemeLabelsAndCSV() throws {
         let scheme = IncidentScheme(text: IncidentScheme.defaultText + "\n# comment: x\nbroken line")
-        XCTAssertEqual(scheme.fields.map(\.name), ["zeros-src", "zeros-silent", "zeros-det", "zeros-cause", "zeros-left"])
+        XCTAssertEqual(scheme.fields.map(\.name), ["incident-src", "incident-silent", "incident-det", "incident-cause", "incident-left"])
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDFENG-6262", title: "Approve, form Failed").incident
+        let i = m.open(jiraKey: "ABC-101", title: "Approve, order Failed").incident
         _ = m.handle(method: "incident_update", params: [
             "incident_id": .string(i.id), "status": "solved",
-            "classification": ["zeros-src": "sct-submit", "zeros-cause": "3rdparty", "zeros-left": "made-up"],
-            "note_path": "docs/firefighter/SDFENG-6262-sct-failed.md",
+            "classification": ["incident-src": "partner", "incident-cause": "3rdparty", "incident-left": "made-up"],
+            "note_path": "docs/firefighter/ABC-101-billing-failed.md",
         ], caller: "orch:x")
-        m.setLabel(i.id, field: "zeros-det", value: "customer")
+        m.setLabel(i.id, field: "incident-det", value: "customer")
         let now = m.incident(i.id)!
         XCTAssertNotNil(now.data.solvedAt)
         XCTAssertEqual(scheme.labels(now.data.classification),
-                       ["zeros-src-sct-submit", "zeros-det-customer", "zeros-cause-3rdparty"])
+                       ["incident-src-partner", "incident-det-customer", "incident-cause-3rdparty"])
         let csv = scheme.csv([now])
         XCTAssertTrue(csv.hasPrefix("jira_key,title,status,created,solved"))
-        XCTAssertTrue(csv.contains("SDFENG-6262,\"Approve, form Failed\",solved"))
-        XCTAssertTrue(csv.contains(",sct-submit,,customer,3rdparty,made-up,"))
-        XCTAssertTrue(IncidentPrompts.closeOut(now, scheme: scheme, notesFolder: "/n").contains("zeros-src (Where it broke): sbpa = SBPA workflow or inbox | sct-submit"))
+        XCTAssertTrue(csv.contains("ABC-101,\"Approve, order Failed\",solved"))
+        XCTAssertTrue(csv.contains(",partner,,customer,3rdparty,made-up,"))
+        XCTAssertTrue(IncidentPrompts.closeOut(now, scheme: scheme, notesFolder: "/n").contains("incident-src (Where it broke): app = App screen | api"))
         XCTAssertEqual(scheme.fields[1].meaning("s3"), "User was told it worked")
         XCTAssertEqual(IncidentScheme(text: "x: a, b").fields[0].displayTitle, "x")
     }
 
     func testCompareTimesAndChecksAreKept() throws {
         let (m, _, _) = try makeManager()
-        let i = m.open(jiraKey: "SDF-12", title: "Compare").incident
+        let i = m.open(jiraKey: "ABC-12", title: "Compare").incident
         m.link(threadId: "t1", incidentId: i.id)
         _ = m.handle(method: "incident_step", params: [
-            "order": 2, "title": "Call SCT", "status": "failed", "started_at": "2026-12-15T08:00:00Z",
+            "order": 2, "title": "Call Billing", "status": "failed", "started_at": "2026-12-15T08:00:00Z",
             "compare": ["good_label": "10:12 tenant B", "good": ["a", "b"], "bad": "a\nc", "note": "parts at c"],
         ], caller: "t1")
         var s = try XCTUnwrap(m.incident(i.id)?.data.steps.first)
@@ -304,7 +304,7 @@ final class IncidentTests: XCTestCase {
         _ = m.handle(method: "incident_update", params: [
             "checks": [["claim": "Good request with the same empty field", "verdict": "holds", "evidence": "none found"],
                        ["claim": "All 37 tenants explained", "verdict": "failed"],
-                       ["claim": "SCT change in the same week"],
+                       ["claim": "Billing change in the same week"],
                        ["verdict": "holds"]],
         ], caller: "t1")
         let checks = try XCTUnwrap(m.incident(i.id)?.data.checks)
@@ -319,9 +319,9 @@ final class IncidentTests: XCTestCase {
     }
 
     func testPromptsMentionIncident() {
-        var i = Incident(projectId: "p", jiraKey: "SDF-9", title: "T")
+        var i = Incident(projectId: "p", jiraKey: "ABC-9", title: "T")
         i.data.steps = [IncidentStep(order: 1, title: "Call", status: .failed, result: "400")]
-        XCTAssertTrue(IncidentPrompts.fixIt(i).contains("[incident id=\(i.id) jira=SDF-9]"))
+        XCTAssertTrue(IncidentPrompts.fixIt(i).contains("[incident id=\(i.id) jira=ABC-9]"))
         XCTAssertTrue(IncidentPrompts.summary(i).contains("Step 1 [failed] Call → 400"))
         XCTAssertTrue(IncidentPrompts.threadBrief(incidentId: "abc").contains("[incident abc]"))
     }

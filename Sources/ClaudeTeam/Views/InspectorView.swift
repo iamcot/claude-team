@@ -42,10 +42,10 @@ struct InspectorView: View {
                             .help("Close tab")
                         }
                     }
-                    if app.ekxOpen {
+                    if app.wikiOpen {
                         HStack(spacing: 4) {
-                            tabButton(.ekx, "EKX", "books.vertical")
-                            Button { app.closeEKX() } label: {
+                            tabButton(.wiki, "Wiki", "books.vertical")
+                            Button { app.closeWiki() } label: {
                                 Image(systemName: "xmark").scaledFont(size: 9, weight: .semibold)
                             }
                             .buttonStyle(.plain)
@@ -109,7 +109,7 @@ struct InspectorView: View {
                 case .threads: ThreadsPanel(app: app)
                 case .context: ContextTab(app: app)
                 case .jira: JiraPanel(store: app.jira)
-                case .ekx: EKXPanel(store: app.ekx, chats: app.ekxChats, openURL: { app.openWebPage($0) })
+                case .wiki: WikiPanel(store: app.wiki, chats: app.wikiChats, openURL: { app.openWebPage($0) })
                 case .file(let url): FileViewer(url: url, projectFolder: app.project?.folder).id(url)
                 case .code: Color.clear
                 case .incident(let id):

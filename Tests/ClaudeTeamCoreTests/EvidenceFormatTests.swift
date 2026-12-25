@@ -44,11 +44,11 @@ final class EvidenceFormatTests: XCTestCase {
 
     func testLogIdsFromJsonAndText() {
         let ids = LogIds.extract([
-            #"2026-12-15T08:42:35Z {"level":"error","msg":"x","correlation_id":"abc-123","tenant":"sa-prd","req":{"x-vcap-request-id":"r-9876"}}"#,
+            #"2026-12-15T08:42:35Z {"level":"error","msg":"x","correlation_id":"abc-123","tenant":"t-prd","req":{"x-vcap-request-id":"r-9876"}}"#,
             "08:42:36 INFO done traceId=t0ff1ce workflowId=1bfe6060",
         ])
         XCTAssertEqual(ids["correlation_id"], "abc-123")
-        XCTAssertEqual(ids["tenant"], "sa-prd")
+        XCTAssertEqual(ids["tenant"], "t-prd")
         XCTAssertEqual(ids["request_id"], "r-9876")
         XCTAssertEqual(ids["trace_id"], "t0ff1ce")
         XCTAssertNil(ids["workflowId"])

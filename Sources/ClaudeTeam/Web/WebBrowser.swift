@@ -189,7 +189,7 @@ final class WebBrowserStore: ObservableObject {
 
 /// Holds the WKWebView and tells the page when its size changed. A page that was loaded while the view was still
 /// 0 pt high (tabs restored at launch, or a window that was resized) otherwise keeps its first layout: tables that
-/// size themselves to the window (SAP UI5) then show only 3 rows. A `resize` event makes them measure again.
+/// size themselves to the window (some UI frameworks) then show only 3 rows. A `resize` event makes them measure again.
 private final class WebHostView: NSView {
     weak var tab: WebTab?
     private var last: NSSize = .zero

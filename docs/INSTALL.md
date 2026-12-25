@@ -35,6 +35,14 @@ ClaudeTeam gọi `claude` của bạn, nên dùng đúng cấu hình của Claud
 Dùng gateway riêng thì thêm `"ANTHROPIC_BASE_URL": "https://…"` (và khoá nếu gateway yêu cầu) theo hướng dẫn nội bộ.
 Kiểm tra bằng `claude -p "hi"` trong Terminal trước.
 
+## Jira và wiki công ty (tuỳ chọn)
+
+App không kèm sẵn địa chỉ nội bộ nào. Hỏi team để lấy, rồi nhập một lần:
+
+- **Settings → Jira**: địa chỉ Jira MCP server, bấm Save, rồi đăng nhập ở tab Jira.
+- **Settings → Wiki**: tên server wiki trong Claude Code (và địa chỉ, nếu Claude Code chưa có server đó), bấm Save.
+- **Settings → General → Incident labels**: bộ nhãn của team, nếu có.
+
 ## Kiểm tra khi có lỗi
 
 **Settings (⌘,) → Diagnostics → Check System**: kiểm tra `claude`, đăng nhập + proxy (một lượt ngắn), git,

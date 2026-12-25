@@ -17,6 +17,26 @@ final class JiraTests: XCTestCase {
         XCTAssertEqual(root?.absoluteString, "https://auth.example/.well-known/oauth-authorization-server")
     }
 
+    func testServerIsNeverBuiltIn() throws {
+        let saved = UserDefaults.standard.string(forKey: JiraClient.serverKey)
+        UserDefaults.standard.removeObject(forKey: JiraClient.serverKey)
+        defer { UserDefaults.standard.set(saved, forKey: JiraClient.serverKey) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let f = OAuthStateFile(url: dir.appendingPathComponent("jira/auth.json"))
+        XCTAssertNil(JiraClient.configuredServer(file: f))
+        XCTAssertFalse(JiraClient(serverURL: nil, file: f).isConfigured)
+        XCTAssertNil(JiraClient(serverURL: nil, file: f).webBase)
+        // A sign-in of an earlier version keeps its server.
+        let m = OAuthServerMetadata(issuer: nil, authorizationEndpoint: "https://a/authorize", tokenEndpoint: "https://a/token",
+                                    registrationEndpoint: nil, scopesSupported: nil)
+        f.save(OAuthState(serverURL: "https://mcp.jira.example/mcp", resource: nil, scope: nil, metadata: m, registration: nil, tokens: nil))
+        let url = JiraClient.configuredServer(file: f)
+        XCTAssertEqual(url?.absoluteString, "https://mcp.jira.example/mcp")
+        XCTAssertEqual(JiraClient(serverURL: url, file: f).webBase?.absoluteString, "https://jira.example")
+        XCTAssertNil(JiraClient.parseServer("jira"))
+    }
+
     func testPKCEChallengeMatchesRFC7636Example() {
         XCTAssertEqual(PKCE.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
     }
@@ -83,7 +103,7 @@ final class JiraTests: XCTestCase {
     }
 
     func testParseBoardsAndSprints() {
-        let boards = JiraAgileParser.boards(JSONValue.parse(#"[{"id": "42", "name": "SDFENG board", "type": "scrum"}, {"id": 7, "name": "Other"}]"#))
+        let boards = JiraAgileParser.boards(JSONValue.parse(#"[{"id": "42", "name": "ABC board", "type": "scrum"}, {"id": 7, "name": "Other"}]"#))
         XCTAssertEqual(boards.map(\.id), ["42", "7"])
         let sprints = JiraAgileParser.sprints(JSONValue.parse(#"{"values": [{"id": 9, "name": "Sprint 12", "state": "ACTIVE", "startDate": "2026-12-01T08:00:00.000Z", "endDate": "2026-12-14T08:00:00.000Z", "goal": ""}]}"#))
         XCTAssertEqual(sprints.first?.id, "9")
@@ -196,14 +216,14 @@ final class JiraTests: XCTestCase {
 
     func testCleanJiraMarkdown() {
         XCTAssertEqual(JiraMarkdown.clean(#"\*\*Background:\*\*"#), "**Background:**")
-        XCTAssertEqual(JiraMarkdown.clean(#"{\*\*}DPP Docs{\*\*}:"#), "**DPP Docs**:")
+        XCTAssertEqual(JiraMarkdown.clean(#"{\*\*}Team Docs{\*\*}:"#), "**Team Docs**:")
         XCTAssertEqual(JiraMarkdown.clean(#"\* value help"#), "- value help")
         XCTAssertEqual(JiraMarkdown.clean(#"\*\*\*\* configure"#), "  - configure")
         XCTAssertEqual(JiraMarkdown.clean("|Performance| ** | ** |"), "|Performance|  |  |")
     }
 
     func testPromptsAndKeys() {
-        XCTAssertEqual(JiraPrompts.issueKeys(in: "SDFENG-6167: fix sort, see AB_C-2"), ["SDFENG-6167", "AB_C-2"])
+        XCTAssertEqual(JiraPrompts.issueKeys(in: "ABC-103: fix sort, see AB_C-2"), ["ABC-103", "AB_C-2"])
         let i = JiraIssue(key: "A-1", summary: "Fix it", status: "Open", assignee: "Me")
         let p = JiraPrompts.workOn(i, detail: nil)
         XCTAssertTrue(p.contains("A-1: Fix it"))

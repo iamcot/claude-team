@@ -68,7 +68,7 @@ public enum ToolSummary {
 
     /// `mcp__claudeteam__spawn_thread` → `spawn_thread`; tool thường giữ nguyên.
     public static func displayName(_ name: String) -> String {
-        if let ekx = EKXTools.label(name) { return ekx }
+        if let wiki = WikiTools.label(name) { return wiki }
         guard name.hasPrefix("mcp__") else { return name }
         let parts = name.components(separatedBy: "__")
         return parts.count >= 3 ? parts[2...].joined(separator: "__") : name

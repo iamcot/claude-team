@@ -44,7 +44,7 @@ public struct JiraSearchResult: Equatable, Sendable {
 }
 
 public enum JiraIssueParser {
-    /// `webBase` (e.g. `https://jira.tools.sap`) builds `…/browse/KEY` when an issue carries no link.
+    /// `webBase` (e.g. `https://jira.example.com`) builds `…/browse/KEY` when an issue carries no link.
     public static func parse(toolResult: JSONValue, webBase: URL?) -> JiraSearchResult {
         var roots: [JSONValue] = []
         if let s = toolResult["structuredContent"], !s.isNull { roots.append(s) }

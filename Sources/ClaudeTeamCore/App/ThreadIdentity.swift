@@ -8,8 +8,8 @@ public enum ThreadIdentity {
 
     public static func isOrchestrator(_ threadId: String) -> Bool { threadId.hasPrefix(orchestratorPrefix) }
 
-    /// Conversations of the EKX window (`ekx:<uuid>`): no project and no app tools (`SessionFactory.wiki`).
-    public static let wikiPrefix = "ekx:"
+    /// Conversations of the wiki window (`wiki:<uuid>`): no project and no app tools (`SessionFactory.wiki`).
+    public static let wikiPrefix = "wiki:"
 
     public static func isWiki(_ threadId: String) -> Bool { threadId.hasPrefix(wikiPrefix) }
 

@@ -25,13 +25,13 @@ Everything runs on your Mac with your own `claude` CLI, so a company proxy or ga
   to a fresh session when its context grows large.
 - **Attachments**: attach or drop any file. Images and files Claude mentions show up as thumbnails and chips.
 - **Git**: commit & push a thread's branch, and remove its worktree when you are done.
-- **Jira**: the sidebar's "My Issues" row opens a Jira tab listing the issues assigned to you, read from the company
-  Jira MCP server (`https://mcp.jira.tools.sap/mcp`). Sign in once in the browser (OAuth); the token is refreshed
+- **Jira**: the sidebar's "My Issues" row opens a Jira tab listing the issues assigned to you, read from your
+  company's Jira MCP server (enter its address in Settings ▸ Jira). Sign in once in the browser (OAuth); the token is refreshed
   automatically and kept in `~/.claudeteam/jira/auth.json`. Read-only: the app never changes issues.
-- **Company wiki (EKX)**: the books icon next to the web browser opens the SAP EKX window. Ask questions in a
+- **Company wiki**: the books icon next to the web browser opens the wiki window. Ask questions in a
   conversation (Claude looks things up and answers with links to its sources; earlier conversations are kept), or
-  switch to Search for the plain result list. In any chat, type `/ekx` or `/wiki` and what you look for. It uses the
-  `ekx` MCP server of your own Claude Code; the window sets it up and signs in when needed. Read-only.
+  switch to Search for the plain result list. In any chat, type `/wiki` and what you look for. It uses
+  a wiki MCP server of your own Claude Code (name and address in Settings ▸ Wiki). Read-only.
 - **Usage**: estimated cost per project and per thread, with the cache hit rate and a warning when caching stops working.
 - **Diagnostics**: a system check (claude, sign-in and proxy, git, app data) and a diagnostic bundle to share.
 

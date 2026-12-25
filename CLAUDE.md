@@ -20,3 +20,4 @@ App macOS (SwiftUI) tái tạo trải nghiệm "project" của Claude Code cloud
 - Push thẳng lên `main` (người dùng đã đồng ý). Commit nhỏ, message tiếng Việt, mô tả việc đã làm.
 - Làm từng mốc (M1, M2…), xong mốc thì dừng cho người dùng test trên máy thật.
 - Mọi chữ hiển thị trong app (UI, thông báo, lỗi) và prompt gửi cho claude bằng **tiếng Anh** (người dùng quyết định 2026-12-07), dùng từ đơn giản dễ hiểu. Nội dung AI tạo cho người dùng đọc theo ngôn ngữ người dùng (2026-12-16). Tài liệu và commit message vẫn tiếng Việt.
+- Repo **public**: không đưa thông tin công ty vào code, test, tài liệu, commit message (địa chỉ nội bộ, tên hệ thống, mã ticket, tên team). Giá trị riêng nhập ở Settings, ví dụ thì dùng `example.com` và `ABC-1`. Xem mục cuối `docs/DECISIONS.md`.

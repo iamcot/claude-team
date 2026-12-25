@@ -118,7 +118,7 @@ public enum ReviewLens: String, Codable, CaseIterable, Sendable {
         let lower = path.lowercased()
         let ext = (lower as NSString).pathExtension
         if uiExtensions.contains(ext) { return true }
-        // SAPUI5 views and fragments.
+        // XML views and fragments.
         if lower.hasSuffix(".view.xml") || lower.hasSuffix(".fragment.xml") { return true }
         guard isCode(path) else { return false }
         let parts = (lower as NSString).pathComponents.dropLast()
@@ -435,7 +435,7 @@ public enum ReviewPlan {
         return out
     }
 
-    /// Jira keys like SDF-1234 in a text, in order, without duplicates (at most 3).
+    /// Jira keys like ABC-1234 in a text, in order, without duplicates (at most 3).
     public static func jiraKeys(_ text: String) -> [String] {
         guard let re = try? NSRegularExpression(pattern: "\\b[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}\\b") else { return [] }
         let ns = text as NSString

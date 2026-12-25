@@ -33,7 +33,7 @@ enum ProjectPrefs {
     }
     static func setThreadEngine(_ id: String, _ v: ThreadEngine) { UserDefaults.standard.set(v.rawValue, forKey: key(id, "threadEngine")) }
 
-    /// Folders with the code of other systems (partner services…), one per line like "SCT: ~/code/sct". Given to
+    /// Folders with the code of other systems (partner services…), one per line like "Billing: ~/code/billing". Given to
     /// incident investigations so threads read that code instead of guessing.
     static func otherCode(_ id: String) -> String { UserDefaults.standard.string(forKey: key(id, "otherCode")) ?? "" }
 
@@ -127,7 +127,7 @@ struct ProjectSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Section("Incidents") {
-                    TextField("Firefighter notes folder", text: $notesFolder, prompt: Text("e.g. ~/code/sdf/docs/firefighter"))
+                    TextField("Firefighter notes folder", text: $notesFolder, prompt: Text("e.g. ~/code/orders/docs/firefighter"))
                     Text("Past incidents, one Markdown file each. Investigations read them first; Close Out writes a new one there.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
@@ -136,7 +136,7 @@ struct ProjectSettingsView: View {
                     TextEditor(text: $otherCode)
                         .font(.system(size: 12, design: .monospaced))
                         .frame(minHeight: 60)
-                    Text("Only for this project, added to the list in Settings ▸ General. One per line, for example “SCT: ~/code/sct”.")
+                    Text("Only for this project, added to the list in Settings ▸ General. One per line, for example “Billing: ~/code/billing”.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }

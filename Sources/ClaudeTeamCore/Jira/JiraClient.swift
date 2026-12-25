@@ -2,6 +2,7 @@ import Foundation
 
 public enum JiraError: Error, LocalizedError, Equatable {
     case notSignedIn
+    case noServer
     case noTool(String)
     case notReadTool(String)
     case notWriteTool(String)
@@ -9,6 +10,7 @@ public enum JiraError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notSignedIn: return "Sign in to Jira to see your issues."
+        case .noServer: return "Enter your company's Jira MCP server in Settings ▸ Jira first."
         case .noTool(let t): return "The Jira server has no \(t) tool."
         case .notReadTool(let t): return "\(t) is not a read tool: call it with jira_write."
         case .notWriteTool(let t): return "\(t) cannot be called with jira_write (reads go through jira_read; deletes are done by the user in Jira)."
@@ -20,7 +22,8 @@ public enum JiraError: Error, LocalizedError, Equatable {
 /// keep and refresh the token, search issues with `jira_search`. The tab only reads; threads may write through
 /// `jira_write` (no deletes).
 public actor JiraClient {
-    public static let defaultServer = URL(string: "https://mcp.jira.tools.sap/mcp")!
+    /// Stands in until the user enters a server in Settings ▸ Jira; `.invalid` never resolves.
+    private static let noServer = URL(string: "https://jira.invalid/mcp")!
     public static let serverKey = "claudeteam.jiraServerURL"
 
     public let serverURL: URL
@@ -35,8 +38,9 @@ public actor JiraClient {
     private var avatarCache: [URL: Data] = [:]
     private var avatarLogged = false
 
-    public init(serverURL: URL = JiraClient.configuredServer(), file: OAuthStateFile = OAuthStateFile(),
+    public init(serverURL: URL? = JiraClient.configuredServer(), file: OAuthStateFile = OAuthStateFile(),
                 session: URLSession = .shared) {
+        let serverURL = serverURL ?? Self.noServer
         self.serverURL = serverURL
         self.file = file
         oauth = OAuthClient(session: session)
@@ -45,19 +49,30 @@ public actor JiraClient {
         state = saved?.serverURL == serverURL.absoluteString ? saved : nil
     }
 
-    /// `UserDefaults` `claudeteam.jiraServerURL` overrides the default server.
-    public static func configuredServer() -> URL {
-        UserDefaults.standard.string(forKey: serverKey).flatMap { URL(string: $0) } ?? defaultServer
+    /// The server from Settings ▸ Jira (`claudeteam.jiraServerURL`); nil = none yet. Earlier versions had one built in:
+    /// a Mac that signed in then keeps the server of that sign-in.
+    public static func configuredServer(file: OAuthStateFile = OAuthStateFile()) -> URL? {
+        (UserDefaults.standard.string(forKey: serverKey) ?? file.load()?.serverURL).flatMap(parseServer)
     }
+
+    /// A complete web address, or nil.
+    public static func parseServer(_ text: String) -> URL? {
+        guard let u = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), let scheme = u.scheme?.lowercased(),
+              ["https", "http"].contains(scheme), let host = u.host, !host.isEmpty else { return nil }
+        return u
+    }
+
+    /// A server was entered in Settings.
+    public nonisolated var isConfigured: Bool { serverURL != Self.noServer }
 
     public var hasToken: Bool { state?.tokens != nil }
 
     /// `serverURL` for callers in other modules (no await needed).
     public nonisolated var server: URL { serverURL }
 
-    /// Jira's web site for issue links: the MCP host without a leading `mcp.` (mcp.jira.tools.sap → jira.tools.sap).
+    /// Jira's web site for issue links: the MCP host without a leading `mcp.` (mcp.jira.example.com → jira.example.com).
     public nonisolated var webBase: URL? {
-        guard var host = serverURL.host else { return nil }
+        guard isConfigured, var host = serverURL.host else { return nil }
         if host.hasPrefix("mcp.") { host.removeFirst(4) }
         var c = URLComponents()
         c.scheme = "https"
@@ -69,6 +84,7 @@ public actor JiraClient {
 
     /// Opens the browser (through `openBrowser`) and waits for the redirect. Cancel the task to stop waiting.
     public func signIn(openBrowser: @escaping @Sendable (URL) -> Void) async throws {
+        guard isConfigured else { throw JiraError.noServer }
         // 1. Ask the server without a token: its 401 names the protected-resource metadata.
         var challenge: String?
         mcp.reset()
@@ -219,7 +235,7 @@ public actor JiraClient {
         return JiraSearchResult(issues: Array(all.prefix(max)), total: total, rawText: raw)
     }
 
-    /// Boards by project key (`SDFENG`) or by name.
+    /// Boards by project key (`ABC`) or by name.
     public func boards(matching query: String) async throws -> [JiraBoard] {
         let q = query.trimmingCharacters(in: .whitespaces)
         let isKey = !q.isEmpty && q.allSatisfy { $0.isUppercase || $0.isNumber || $0 == "_" }

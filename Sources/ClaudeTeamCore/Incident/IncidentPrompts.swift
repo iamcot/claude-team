@@ -5,13 +5,13 @@ import Foundation
 public enum IncidentPrompts {
     /// Jira "Investigate": open (or continue) the incident and start the investigating threads.
     /// `ticket`: the issue as `JiraPrompts.issueContext` writes it.
-    /// Project Settings "Code of other systems" (free text, e.g. "SCT: ~/code/sct"), as a prompt paragraph.
+    /// Project Settings "Code of other systems" (free text, e.g. "Billing: ~/code/billing"), as a prompt paragraph.
     public static func otherCode(_ text: String) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else {
             return "Code of other systems: none set. If the evidence points into code that is not in the project folder (e.g. the partner system), ask the user (through the orchestrator) for a local path or a repository URL to clone instead of guessing how it behaves."
         }
-        return "Code of other systems (read it, and its git log, when the evidence points there; a repository URL is cloned (git clone --depth 200) into ~/.claudeteam/repos/<name> when first needed, or pulled if already there; a line may also be a folder holding many repositories or an organization/group URL, one repository per service: pick the one named like the service in the logs (e.g. sct-sourcing-service), listing the folder or the organization's repositories to find it; ask the user for a path or a repository URL if one you need is missing):\n\(t)"
+        return "Code of other systems (read it, and its git log, when the evidence points there; a repository URL is cloned (git clone --depth 200) into ~/.claudeteam/repos/<name> when first needed, or pulled if already there; a line may also be a folder holding many repositories or an organization/group URL, one repository per service: pick the one named like the service in the logs (e.g. billing-invoice-service), listing the folder or the organization's repositories to find it; ask the user for a path or a repository URL if one you need is missing):\n\(t)"
     }
 
     /// Feature toggles and config changes as the key moments of an incident.

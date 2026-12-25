@@ -490,7 +490,7 @@ private struct ClueSheet: View {
                 ForEach(IncidentClueKind.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             TextField("Title", text: $draft.title, prompt: Text("e.g. form_instance rows for the 3 forms"))
-            TextField("From", text: $draft.source, prompt: Text("e.g. prod DB, SCT team"))
+            TextField("From", text: $draft.source, prompt: Text("e.g. prod DB, Billing team"))
             Text("Paste it here").scaledFont(size: 11).foregroundStyle(.secondary)
             TextEditor(text: $draft.text)
                 .font(.system(size: 12, design: .monospaced))

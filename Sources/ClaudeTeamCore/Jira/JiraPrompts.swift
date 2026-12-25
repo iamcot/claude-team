@@ -5,7 +5,7 @@ import Foundation
 public enum JiraPrompts {
     static let readOnlyNote = "Do not change anything in Jira (no transitions, comments, edits or links) unless I ask for it explicitly; when I do, use the jira_write tool."
 
-    /// Issue keys in a text (`SDFENG-6167`), for linking threads to issues by their title.
+    /// Issue keys in a text (`ABC-103`), for linking threads to issues by their title.
     public static func issueKeys(in text: String) -> [String] {
         guard let re = try? NSRegularExpression(pattern: #"\b[A-Z][A-Z0-9_]+-\d+\b"#) else { return [] }
         return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {

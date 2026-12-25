@@ -114,7 +114,7 @@ public enum SessionFactory {
             ("mcp_servers.claudeteam.env.CLAUDETEAM_TOKEN", TOML.string(ctx.token)),
             ("mcp_servers.claudeteam.env.CLAUDETEAM_THREAD_ID", TOML.string(thread.id)),
             ("mcp_servers.claudeteam.default_tools_approval_mode", TOML.string("approve")),
-            // An EKX answer (ekx_read) can take minutes; codex gives a tool one minute otherwise.
+            // A wiki answer (wiki_read) can take minutes; codex gives a tool one minute otherwise.
             ("mcp_servers.claudeteam.tool_timeout_sec", "600"),
         ]
         if thread.mode == .code { o.append(("sandbox_workspace_write.network_access", "true")) }
@@ -135,7 +135,7 @@ extension SessionFactory {
     /// Steps one question may take before claude stops (an answer with many lookups took 15).
     static let wikiMaxTurns = 40
 
-    /// A conversation of the EKX window. It uses the `ekx` server of the user's own Claude Code (so no strict MCP
+    /// A conversation of the wiki window. It uses the wiki server (`WikiConfig`) of the user's own Claude Code (so no strict MCP
     /// config) and only its reading tools: no built-in tools, the sandbox tools are taken out, and with no permission
     /// tool `claude -p` refuses every other call.
     public static func wiki(claudePath: String, conversationId: String, folder: String, model: String?) -> SessionConfig {
@@ -143,18 +143,18 @@ extension SessionFactory {
         c.pidTag = conversationId
         c.model = model
         c.permissionMode = "default"
-        c.allowedTools = EKXTools.allowed
-        c.disallowedTools = EKXTools.blocked
+        c.allowedTools = WikiTools.allowed
+        c.disallowedTools = WikiTools.blocked
         c.appendSystemPrompt = Prompts.wikiRole
         c.sendWhileBusy = true
         c.extraArguments = ["--tools", "", "--max-turns", "\(wikiMaxTurns)"]
         return c
     }
 
-    /// One search for the result list (`EKXSearch`): the cheapest model, only the tools a search needs, nothing saved.
+    /// One search for the result list (`WikiSearch`): the cheapest model, only the tools a search needs, nothing saved.
     public static func wikiSearch(claudePath: String, folder: String) -> SessionConfig {
         var c = wiki(claudePath: claudePath, conversationId: ThreadIdentity.wikiPrefix + "search", folder: folder, model: "haiku")
-        c.allowedTools = [EKXTools.newSession, EKXTools.search]
+        c.allowedTools = [WikiTools.newSession, WikiTools.search]
         c.appendSystemPrompt = nil
         c.includePartialMessages = false
         c.promptCacheTTL = "5m"

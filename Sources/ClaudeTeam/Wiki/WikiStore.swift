@@ -3,23 +3,28 @@ import Combine
 import Foundation
 import ClaudeTeamCore
 
-/// State of the EKX window: the connection of the user's Claude Code to EKX, search, recent searches. Read-only.
+/// State of the wiki window: the connection of the user's Claude Code to the wiki, search, recent searches. Read-only.
 @MainActor
-final class EKXStore: ObservableObject {
+final class WikiStore: ObservableObject {
     enum Phase: Equatable {
         case idle
         case loading
         case failed(String)
     }
 
-    /// Ask: a conversation with Claude over EKX. Search: the plain result list.
+    /// Ask: a conversation with Claude over the wiki. Search: the plain result list.
     enum Mode: String { case ask, search }
 
-    static let historyKey = "claudeteam.ekx.history"
+    static var historyKey: String { key("history") }
+
+    /// Settings of the wiki are kept per server name.
+    static func key(_ what: String) -> String { "claudeteam.\(WikiConfig.current.name).\(what)" }
+
+    @Published private(set) var server = WikiConfig.current
 
     @Published var mode: Mode = .ask
     /// nil until the first check is done.
-    @Published private(set) var status: EKXCLI.Status?
+    @Published private(set) var status: WikiCLI.Status?
     @Published private(set) var checking = false
     @Published private(set) var signingIn = false
     @Published private(set) var signInError: String?
@@ -28,20 +33,22 @@ final class EKXStore: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published var query = ""
-    @Published private(set) var items: [EKXItem] = []
+    @Published private(set) var items: [WikiItem] = []
     @Published private(set) var canLoadMore = false
     /// Server answer that could not be read as a list.
     @Published private(set) var unreadable: String?
     /// The search the list belongs to; nil before the first one.
     @Published private(set) var searched: String?
-    @Published var selected: EKXItem?
+    @Published var selected: WikiItem?
     /// Newest first, kept on this Mac.
-    @Published private(set) var history = UserDefaults.standard.stringArray(forKey: EKXStore.historyKey) ?? []
+    @Published private(set) var history = UserDefaults.standard.stringArray(forKey: WikiStore.historyKey) ?? []
 
     /// Set by the app: path of `claude` (nil = not found).
     var claudePath: () -> String? = { nil }
-    /// EKX was signed in again: running conversations have to start over to get its tools.
+    /// The wiki was signed in again: running conversations have to start over to get its tools.
     var onSignedIn: () -> Void = {}
+    /// Another wiki was set in Settings.
+    var onServerChange: () -> Void = {}
 
     private var lastRaw: String?
     private var nextOffset = 0
@@ -50,17 +57,46 @@ final class EKXStore: ObservableObject {
 
     var hasRaw: Bool { lastRaw != nil }
 
-    /// Folder EKX sessions and commands run in: empty, so no project files or notes come along.
+    /// Folder wiki sessions and commands run in: empty, so no project files or notes come along.
     static func folder() -> String {
-        let f = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claudeteam/ekx", isDirectory: true)
+        let name = WikiConfig.current.name
+        let f = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claudeteam/\(name.isEmpty ? "wiki" : name)", isDirectory: true)
         try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return f.path
     }
 
-    private var cli: EKXCLI? { claudePath().map { EKXCLI(claudePath: $0, folder: Self.folder()) } }
+    private var cli: WikiCLI? { claudePath().map { WikiCLI(claudePath: $0, folder: Self.folder()) } }
     private static let noClaude = "The claude command was not found. Set its path in Settings."
 
     // MARK: Connection
+
+    /// Settings ▸ Wiki ▸ Save.
+    func setServer(name: String, url: String) {
+        let new = WikiConfig(name: name, url: url)
+        guard new != server else { return start() }
+        let other = new.name != server.name
+        stop()
+        endSignIn()
+        signInError = nil
+        new.save()
+        server = new
+        if other {
+            clearResults()
+            phase = .idle
+            query = ""
+            history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
+            onServerChange()
+        }
+        status = nil
+        start()
+    }
+
+    /// Claude Code already knows the server: its address does not have to be typed.
+    private func learn(_ url: String) {
+        guard server.url.isEmpty else { return }
+        server.url = url
+        server.save()
+    }
 
     /// Window opened.
     func start() {
@@ -69,18 +105,22 @@ final class EKXStore: ObservableObject {
     }
 
     @discardableResult
-    func check() async -> EKXCLI.Status {
+    func check() async -> WikiCLI.Status {
         guard let cli else { status = .failed(Self.noClaude); return .failed(Self.noClaude) }
         checking = true
-        let s = await cli.status()
+        let asked = server
+        let (s, found) = await cli.status()
         checking = false
-        if case .failed(let why) = s { DiagLog.shared.log("ekx: status failed: \(why)") }
+        // Changed in Settings meanwhile: that check gives the answer.
+        guard asked.name == server.name else { return status ?? s }
+        if let found { learn(found) }
+        if case .failed(let why) = s { DiagLog.shared.log("wiki: status failed: \(why)") }
         status = s
         return s
     }
 
-    /// A session found EKX without its sign-in.
-    func lost(_ e: EKXError) {
+    /// A session found the wiki without its sign-in.
+    func lost(_ e: WikiError) {
         switch e {
         case .needsSignIn: status = .needsSignIn
         case .notSetUp: status = .notSetUp
@@ -109,12 +149,12 @@ final class EKXStore: ObservableObject {
                 let s = await check()
                 guard !Task.isCancelled else { return }
                 endSignIn()
-                if s == .connected { onSignedIn() } else { signInError = "The sign-in ended, but EKX is still not connected. Try again." }
+                if s == .connected { onSignedIn() } else { signInError = "The sign-in ended, but the wiki is still not connected. Try again." }
                 NSApp.activate(ignoringOtherApps: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 endSignIn()
-                DiagLog.shared.log("ekx: sign-in failed")
+                DiagLog.shared.log("wiki: sign-in failed")
                 signInError = error.localizedDescription
                 await check()
             }
@@ -135,7 +175,7 @@ final class EKXStore: ObservableObject {
     func signOut() {
         guard let cli else { return }
         Task {
-            do { try await cli.signOut() } catch { DiagLog.shared.log("ekx: sign-out failed: \(error.localizedDescription)") }
+            do { try await cli.signOut() } catch { DiagLog.shared.log("wiki: sign-out failed: \(error.localizedDescription)") }
             clearResults()
             await check()
         }
@@ -188,22 +228,22 @@ final class EKXStore: ObservableObject {
         let config = SessionFactory.wikiSearch(claudePath: claude, folder: Self.folder())
         task = Task {
             do {
-                let page = try await EKXSearch.run(config, query: q, offset: offset)
+                let page = try await WikiSearch.run(config, query: q, offset: offset)
                 guard !Task.isCancelled else { return }
                 let known = Set(more ? items.map(\.uri) : [])
                 let fresh = page.items.filter { !known.contains($0.uri) }
                 items = more ? items + fresh : fresh
                 nextOffset = offset + page.received
                 // The server sends no total: a full page can have a next one.
-                canLoadMore = !fresh.isEmpty && page.received >= EKXSearch.pageSize
+                canLoadMore = !fresh.isEmpty && page.received >= WikiSearch.pageSize
                 unreadable = page.unreadable && items.isEmpty ? page.raw : nil
                 lastRaw = page.raw
                 searched = q
                 phase = .idle
             } catch {
                 guard !Task.isCancelled else { return }
-                if let e = error as? EKXError { lost(e) }
-                DiagLog.shared.log("ekx: search failed: \(error.localizedDescription)")
+                if let e = error as? WikiError { lost(e) }
+                DiagLog.shared.log("wiki: search failed: \(error.localizedDescription)")
                 phase = .failed(error.localizedDescription)
             }
         }

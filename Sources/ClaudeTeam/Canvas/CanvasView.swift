@@ -6,7 +6,7 @@ import ClaudeTeamCore
 enum CanvasKind: Hashable {
     case thread(String)
     case jira
-    case ekx
+    case wiki
     case web
     case incident(String)
     /// A code editor (a file a thread pointed to from the Incident tab, or Open in Editor).
@@ -18,7 +18,7 @@ enum CanvasKind: Hashable {
         switch self {
         case .thread(let id): return "thread:\(id)"
         case .jira: return "jira"
-        case .ekx: return "ekx"
+        case .wiki: return "wiki"
         case .web: return "web"
         case .incident(let id): return "incident:\(id)"
         case .code(let t): return "code:\(t.root)"
@@ -89,7 +89,7 @@ final class CanvasModel: ObservableObject {
     func toggleMaximize(_ id: String) { maximized = maximized == id ? nil : id }
 }
 
-/// Keeps the canvas's file and EKX windows in step with the app. Apart from `CanvasView.body`, whose chain of
+/// Keeps the canvas's file and wiki windows in step with the app. Apart from `CanvasView.body`, whose chain of
 /// modifiers is already long for the type checker.
 private struct FileAndWikiWindows: ViewModifier {
     @ObservedObject var app: AppModel
@@ -103,11 +103,11 @@ private struct FileAndWikiWindows: ViewModifier {
             .onChange(of: app.openFiles) { _, open in
                 for w in model.windows { if case .file(let url) = w.kind, !open.contains(url) { model.close(w.id) } }
             }
-            .onChange(of: app.ekxShown, initial: true) { _, _ in
-                if app.ekxOpen { model.open(.ekx) }
+            .onChange(of: app.wikiShown, initial: true) { _, _ in
+                if app.wikiOpen { model.open(.wiki) }
             }
-            .onChange(of: app.ekxOpen) { _, open in
-                if !open { model.close(CanvasKind.ekx.key) }
+            .onChange(of: app.wikiOpen) { _, open in
+                if !open { model.close(CanvasKind.wiki.key) }
             }
     }
 }
@@ -214,7 +214,7 @@ struct CanvasView: View {
                 // Incidents are app-wide: their windows stay.
                 for id in app.openIncidents { model.open(.incident(id)) }
                 if app.jiraOpen { model.open(.jira) }
-                if app.ekxOpen { model.open(.ekx) }
+                if app.wikiOpen { model.open(.wiki) }
                 if app.webOpen { model.open(.web) }
             }
             .onChange(of: app.codeOpenRequest?.token) { _, _ in
@@ -246,7 +246,7 @@ struct CanvasView: View {
         switch kind {
         case .thread(let id): return (manager.thread(id)?.title ?? "Thread", "bubble.left.and.bubble.right")
         case .jira: return ("Jira", "checklist")
-        case .ekx: return ("EKX", "books.vertical")
+        case .wiki: return ("Wiki", "books.vertical")
         case .web: return ("Web", "globe")
         case .incident(let id): return (app.incidentManager?.incident(id)?.shortName ?? "Incident", "stethoscope")
         case .code(let t): return (t.title == "Code" ? "Code" : "Code · \(t.title)", "chevron.left.forwardslash.chevron.right")
@@ -258,7 +258,7 @@ struct CanvasView: View {
         switch w.kind {
         case .thread: model.close(w.id)
         case .jira: app.closeJira()
-        case .ekx: app.closeEKX()
+        case .wiki: app.closeWiki()
         case .web: app.closeWeb()
         case .incident(let id): app.closeIncident(id)
         case .code(let t): app.closeCode(t)
@@ -321,7 +321,7 @@ struct CanvasView: View {
                 switch w.kind {
                 case .thread(let id): ThreadWindowBody(app: app, manager: manager, id: id) { model.toggleMaximize(w.id) }.id(id)
                 case .jira: JiraPanel(store: app.jira)
-                case .ekx: EKXPanel(store: app.ekx, chats: app.ekxChats, openURL: { app.openWebPage($0) })
+                case .wiki: WikiPanel(store: app.wiki, chats: app.wikiChats, openURL: { app.openWebPage($0) })
                 case .web: WebPanel(store: app.web)
                 case .incident(let id):
                     if let m = app.incidentManager { IncidentView(app: app, manager: m, incidentId: id).id(id) }
@@ -410,7 +410,7 @@ struct CanvasView: View {
             }
             railButton("checklist", "Open Jira") { app.openJira(.mine) }
             railButton("globe", "Open the web browser (test your web app)") { app.openWeb() }
-            railButton("books.vertical", "Search the company wiki (EKX)") { app.openEKX() }
+            railButton("books.vertical", "Search the company wiki") { app.openWiki() }
             railButton("circle.lefthalf.filled", "Change the glass color (graphite, slate, light)") {
                 tone = Glass.next(tone)
             }

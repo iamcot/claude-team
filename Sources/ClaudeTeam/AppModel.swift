@@ -48,8 +48,8 @@ enum InspectorTab: Hashable {
     case code(CodeTarget)
     /// Jira issues assigned to the user (company Jira MCP server, read-only).
     case jira
-    /// The company wiki (SAP EKX knowledge graph).
-    case ekx
+    /// The company wiki.
+    case wiki
     /// One incident (root-cause investigation) of the open project, by id.
     case incident(String)
 }
@@ -106,12 +106,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var webOpen = false
     func openWeb() { webOpen = true }
     func closeWeb() { webOpen = false }
-    /// Company wiki search (SAP EKX). Global like Jira: stays open when the project changes.
-    let ekx = EKXStore()
-    let ekxChats = EKXChatStore()
-    @Published private(set) var ekxOpen = false
+    /// Company wiki search. Global like Jira: stays open when the project changes.
+    let wiki = WikiStore()
+    let wikiChats = WikiChatStore()
+    @Published private(set) var wikiOpen = false
     /// Goes up with every request to show the window, so the canvas scrolls to it when it is already open.
-    @Published private(set) var ekxShown = 0
+    @Published private(set) var wikiShown = 0
     private var jiraThreadsSub: AnyCancellable?
     @Published private(set) var openFiles: [URL] = []
     @Published private(set) var fileOpenRequest: FileOpenRequest?
@@ -178,7 +178,7 @@ final class AppModel: ObservableObject {
     /// How threads reach Chrome: `claude` (Chrome just for Claude, started by the app, default), `mine` (my running
     /// Chrome via `--autoConnect`, Chrome asks each time) or `url` (the Browser URL setting).
     nonisolated static let chromeModeKey = "claudeteam.chromeMode"
-    /// Every team's repositories, one per line ("SCT: ~/code/sct" or a repository URL), for incident investigations.
+    /// Every team's repositories, one per line ("Billing: ~/code/billing" or a repository URL), for incident investigations.
     nonisolated static let otherCodeKey = "claudeteam.otherCode"
     /// Labels for classifying incidents (KPI), one field per line; see `IncidentScheme`.
     /// Glass canvas view (threads as cards on a dark canvas) instead of the classic three columns.
@@ -242,7 +242,7 @@ final class AppModel: ObservableObject {
         router = AppRouter(broker: broker, threadTools: { method, params, threadId in
             if method == "jira_read" { return await AppModel.jiraRead(params) }
             if method == "jira_write" { return await AppModel.jiraWrite(params) }
-            if method == "ekx_read" { return await AppModel.ekxRead(params) }
+            if method == "wiki_read" { return await AppModel.wikiRead(params) }
             if method == "terminal" { return await AppModel.terminalTool(params, threadId: threadId, broker: brokerForTools) }
             if method == "browser" { return await AppModel.browserTool(params, threadId: threadId, broker: brokerForTools) }
             return await MainActor.run { AppModel.current?.handleThreadTool(method, params, threadId) }
@@ -263,10 +263,11 @@ final class AppModel: ObservableObject {
         notifier.setUp()
         installCloseTabShortcut()
         bindJira()
-        ekx.claudePath = { [weak self] in self?.claudePath }
-        ekxChats.claudePath = { [weak self] in self?.claudePath }
-        ekx.onSignedIn = { [weak self] in self?.ekxChats.stopIdle() }
-        ekxChats.onMissing = { [weak self] in self?.ekx.lost($0) }
+        wiki.claudePath = { [weak self] in self?.claudePath }
+        wikiChats.claudePath = { [weak self] in self?.claudePath }
+        wiki.onSignedIn = { [weak self] in self?.wikiChats.stopIdle() }
+        wiki.onServerChange = { [weak self] in self?.wikiChats.reload() }
+        wikiChats.onMissing = { [weak self] in self?.wiki.lost($0) }
         bootstrap()
     }
 
@@ -906,7 +907,7 @@ final class AppModel: ObservableObject {
             .filter { seen.insert($0).inserted }
     }
 
-    /// Local folders in "Code of other teams" lines ("SCT: ~/code/sct", "~/code/sct", a repository URL → its clone in
+    /// Local folders in "Code of other teams" lines ("Billing: ~/code/billing", "~/code/billing", a repository URL → its clone in
     /// ~/.claudeteam/repos/<name>).
     static func otherCodeFolders(_ text: String) -> [String] {
         text.split(separator: "\n").compactMap { raw in
@@ -1000,7 +1001,7 @@ final class AppModel: ObservableObject {
         case .code(let t): NotificationCenter.default.post(name: Self.closeTabNotification, object: t)
         case .file(let url): closeFile(url)
         case .jira: closeJira()
-        case .ekx: closeEKX()
+        case .wiki: closeWiki()
         case .incident(let id): closeIncident(id)
         case .threads, .context: break
         }
@@ -1015,19 +1016,19 @@ final class AppModel: ObservableObject {
         jira.loadIfNeeded()
     }
 
-    /// The EKX window (canvas) or tab (classic view).
-    func openEKX(check: Bool = true) {
-        ekxOpen = true
-        ekxShown += 1
-        inspectorTab = .ekx
+    /// The wiki window (canvas) or tab (classic view).
+    func openWiki(check: Bool = true) {
+        wikiOpen = true
+        wikiShown += 1
+        inspectorTab = .wiki
         showInspector = true
-        if check { ekx.start() }
+        if check { wiki.start() }
     }
 
-    func closeEKX() {
-        ekxOpen = false
-        ekxChats.stopIdle()
-        if inspectorTab == .ekx { inspectorTab = fallbackTab }
+    func closeWiki() {
+        wikiOpen = false
+        wikiChats.stopIdle()
+        if inspectorTab == .wiki { inspectorTab = fallbackTab }
     }
 
     /// The built-in browser only has a window in the canvas view; the classic view uses the default browser.
@@ -1416,8 +1417,8 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         terminals.closeAll()
-        ekxChats.stop()
-        ekx.stop()
+        wikiChats.stop()
+        wiki.stop()
         for rt in runtimes.values {
             rt.session.stop()
             rt.threads.stopAll()
@@ -1615,28 +1616,31 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// `ekx_read` from any session: a question to the EKX assistant (its own `claude` session, see `EKXChatStore`).
-    nonisolated static func ekxRead(_ params: JSONValue) async -> Result<JSONValue, AppSocketError> {
+    /// `wiki_read` from any session: a question to the wiki assistant (its own `claude` session, see `WikiChatStore`).
+    nonisolated static func wikiRead(_ params: JSONValue) async -> Result<JSONValue, AppSocketError> {
         let question = (params["question"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return .failure(AppSocketError("question is empty.")) }
         guard let app = await MainActor.run(body: { AppModel.current }) else {
             return .failure(AppSocketError("The ClaudeTeam app is not ready."))
         }
-        switch await app.ekx.check() {
+        switch await app.wiki.check() {
         case .connected: break
-        case .failed(let why): return .failure(AppSocketError("EKX is not available: \(why)"))
+        case .failed(let why): return .failure(AppSocketError("The wiki is not available: \(why)"))
+        case .noServer:
+            await app.openWiki()
+            return .failure(AppSocketError("No company wiki is set up in the app. Ask the user to enter their wiki server in Settings ▸ Wiki."))
         case .needsSignIn, .notSetUp:
-            await app.openEKX()
-            return .failure(AppSocketError("EKX is not signed in. The app now shows its EKX window: ask the user to sign in there, then try again."))
+            await app.openWiki()
+            return .failure(AppSocketError("The wiki is not signed in. The app now shows its wiki window: ask the user to sign in there, then try again."))
         }
         let show = params["show"]?.boolValue == true
         if show {
             await MainActor.run {
-                app.ekx.mode = .ask
-                app.openEKX(check: false)
+                app.wiki.mode = .ask
+                app.openWiki(check: false)
             }
         }
-        return await app.ekxChats.ask(question, conversation: params["conversation"]?.stringValue, show: show).map { .string($0) }
+        return await app.wikiChats.ask(question, conversation: params["conversation"]?.stringValue, show: show).map { .string($0) }
     }
 
     func openThread(_ id: String) {

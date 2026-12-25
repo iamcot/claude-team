@@ -3,12 +3,12 @@ import Foundation
 /// Pid files of the `claude` processes the app started (`~/.claudeteam/run/pids/<pid>`), so that processes left
 /// running when the app quit or crashed (they are re-parented and keep editing files while the app shows the thread
 /// as failed) are stopped: at quit, and at the next launch. A pid is only killed when its command line still looks
-/// like one of ours (`stream-json` and the app's permission tool or the EKX search tool), in case the pid was reused.
+/// like one of ours (`stream-json` and the app's permission tool or the wiki search tool), in case the pid was reused.
 public enum ProcessRegistry {
     /// nil (tests, `swift run` tools): nothing is recorded.
     nonisolated(unsafe) public static var directory: URL?
     private static let lock = NSLock()
-    static let signatures = [["stream-json", "mcp__claudeteam__permission_prompt"], ["stream-json", EKXTools.search]]
+    static let signatures = [["stream-json", "mcp__claudeteam__permission_prompt"], ["stream-json", "_kg_search"]]
 
     public static func record(pid: Int32, tag: String) {
         guard let dir = directory, pid > 0 else { return }

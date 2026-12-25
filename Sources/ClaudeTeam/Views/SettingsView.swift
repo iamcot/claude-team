@@ -13,8 +13,8 @@ struct SettingsView: View {
                 .tabItem { Label("Usage", systemImage: "dollarsign.circle") }
             JiraSettings(store: app.jira)
                 .tabItem { Label("Jira", systemImage: "checklist") }
-            EKXSettings(store: app.ekx)
-                .tabItem { Label("EKX", systemImage: "books.vertical") }
+            WikiSettings(store: app.wiki)
+                .tabItem { Label("Wiki", systemImage: "books.vertical") }
             DiagnosticsSettings(app: app)
                 .tabItem { Label("Diagnostics", systemImage: "stethoscope") }
         }
@@ -144,9 +144,9 @@ struct GeneralSettings: View {
                 TextEditor(text: $otherCode)
                     .font(.system(size: 12, design: .monospaced))
                     .frame(minHeight: 70)
-                Text("One per line: a repository folder or URL (“SDF: ~/code/sdf”), or for a system with many repositories the folder "
-                     + "that holds them or its organization URL (“SCT: ~/code/sct-all” or “SCT: https://github.tools.sap/sct”). "
-                     + "Investigations pick the repository named like the service in the logs (e.g. sct-sourcing-service); a URL is cloned when needed. "
+                Text("One per line: a repository folder or URL (“Orders: ~/code/orders”), or for a system with many repositories the folder "
+                     + "that holds them or its organization URL (“Billing: ~/code/billing-all” or “Billing: https://github.example.com/billing”). "
+                     + "Investigations pick the repository named like the service in the logs (e.g. billing-invoice-service); a URL is cloned when needed. "
                      + "Missing one? Threads ask you. Projects can add their own in Project Settings.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
@@ -155,11 +155,11 @@ struct GeneralSettings: View {
                 TextEditor(text: $incidentScheme)
                     .font(.system(size: 12, design: .monospaced))
                     .frame(minHeight: 90)
-                Text("One group per line: “label-prefix (Plain title): value = what it means, value = what it means”. Close Out picks one value per group; the Jira label is prefix-value (e.g. zeros-src-sct-submit). "
+                Text("One group per line: “label-prefix (Plain title): value = what it means, value = what it means”. Close Out picks one value per group; the Jira label is prefix-value (e.g. incident-src-partner). "
                      + "Sidebar ▸ Incidents ▸ Export for KPI writes a CSV with these columns.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
-                Button("Reset to ZeroS Labels") { incidentScheme = IncidentScheme.defaultText }
+                Button("Reset to Default Labels") { incidentScheme = IncidentScheme.defaultText }
             }
             Section("New projects") {
                 Picker("Default model", selection: $defaultModel) {
@@ -356,7 +356,8 @@ struct DiagnosticsSettings: View {
 /// Jira: server, team filter for the sprint board, sign-out. Each team sets its own values.
 struct JiraSettings: View {
     @ObservedObject var store: JiraStore
-    @AppStorage(JiraClient.serverKey) private var server = ""
+    @State private var server = ""
+    @State private var serverError: String?
     @State private var teamFilter = ""
     @AppStorage(JiraStore.pointsFieldKey) private var pointsField = ""
     @AppStorage(JiraStore.byPointsKey) private var byPoints = true
@@ -365,9 +366,15 @@ struct JiraSettings: View {
     var body: some View {
         Form {
             Section("Server") {
-                TextField("Jira MCP server", text: $server, prompt: Text(JiraClient.defaultServer.absoluteString))
-                Text("Empty = \(JiraClient.defaultServer.absoluteString). A new server takes effect after you reopen ClaudeTeam.")
-                    .scaledFont(size: 10).foregroundStyle(.secondary)
+                TextField("Jira MCP server", text: $server, prompt: Text("https://mcp.jira.example.com/mcp"))
+                    .onSubmit { saveServer() }
+                HStack {
+                    Text(serverError ?? "The address of your company's Jira MCP server. Ask your team for it.")
+                        .scaledFont(size: 10).foregroundStyle(serverError == nil ? Color.secondary : Color.red)
+                    Spacer()
+                    Button("Save") { saveServer() }
+                        .disabled(server.trimmingCharacters(in: .whitespacesAndNewlines) == store.serverAddress)
+                }
                 LabeledContent("Signed in") { Text(store.signedIn ? "Yes" : "No").foregroundStyle(.secondary) }
                 if store.signedIn { Button("Sign Out of Jira") { store.signOut() } }
                 LabeledContent("Jira web (avatars)") {
@@ -381,7 +388,7 @@ struct JiraSettings: View {
                     .scaledFont(size: 10).foregroundStyle(.secondary)
             }
             Section("Sprint board") {
-                TextField("Team filter (JQL)", text: $teamFilter, prompt: Text("component in (SDF_Team_VN)"))
+                TextField("Team filter (JQL)", text: $teamFilter, prompt: Text("component in (Team_A)"))
                     .font(.system(size: 12, design: .monospaced))
                     .onSubmit { store.setBoardJQL(teamFilter) }
                 HStack {
@@ -412,6 +419,14 @@ struct JiraSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { teamFilter = store.boardJQL }
+        .onAppear {
+            teamFilter = store.boardJQL
+            server = store.serverAddress
+        }
+    }
+
+    private func saveServer() {
+        serverError = store.setServer(server) ? nil : "This is not a web address. It starts with https://."
+        if serverError == nil { server = store.serverAddress }
     }
 }

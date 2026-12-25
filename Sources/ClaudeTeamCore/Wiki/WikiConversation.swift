@@ -1,7 +1,7 @@
 import Foundation
 
-/// One conversation of the EKX window. Only what the list shows is kept; the messages are in Claude Code's transcript.
-public struct EKXConversation: Codable, Identifiable, Equatable, Sendable {
+/// One conversation of the wiki window. Only what the list shows is kept; the messages are in Claude Code's transcript.
+public struct WikiConversation: Codable, Identifiable, Equatable, Sendable {
     /// Also the thread id of its session.
     public var id: String
     public var sessionId: String?
@@ -20,7 +20,7 @@ public struct EKXConversation: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// `list` with `c` on top, at most `max` long. Conversations nobody wrote in are not kept.
-    public static func saving(_ c: EKXConversation, in list: [EKXConversation], max: Int = 50) -> [EKXConversation] {
+    public static func saving(_ c: WikiConversation, in list: [WikiConversation], max: Int = 50) -> [WikiConversation] {
         let rest = list.filter { $0.id != c.id }
         return c.title.isEmpty ? rest : Array(([c] + rest).prefix(max))
     }

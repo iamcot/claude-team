@@ -1,10 +1,10 @@
 import Foundation
 
 /// The team's labels for classifying incidents (KPI tracking), from Settings, one field per line:
-/// `zeros-src: sbpa, sct-submit, rule, formgen, sync, ui, user, other`. A Jira label is `<field>-<value>`.
+/// `incident-src: app, api, partner, workflow, sync, user, other`. A Jira label is `<field>-<value>`.
 public struct IncidentScheme: Equatable, Sendable {
     public struct Field: Equatable, Sendable {
-        /// Jira label prefix, e.g. zeros-src.
+        /// Jira label prefix, e.g. incident-src.
         public var name: String
         /// Plain title shown in the app, e.g. "Where it broke"; nil = the name.
         public var title: String?
@@ -18,13 +18,13 @@ public struct IncidentScheme: Equatable, Sendable {
 
     public var fields: [Field]
 
-    /// ZeroS labels (user's strategy doc, 2026-12-16, section 4.4), with plain meanings.
+    /// Labels to start from. A team puts its own in Settings ▸ General ▸ Incident labels.
     public static let defaultText = """
-    zeros-src (Where it broke): sbpa = SBPA workflow or inbox, sct-submit = Sending data to SCT, rule = Rules (mandatory dimension and similar), formgen = Creating forms, sync = Sync from SCT, ui = App screen, user = User mistake, other = Something else
-    zeros-silent (How hidden it was): s0 = No error logged at all, s1 = Error only in our logs, s2 = User saw an unclear error, s3 = User was told it worked, s4 = Wrong data and no error, none = Not hidden
-    zeros-det (Who found it first): customer = The customer, internal-alert = Our alert, internal-test = Our test
-    zeros-cause (Type of cause): code = Our code, config = Config or toggle, 3rdparty = Another team's system, data = Bad data, usage = How it was used
-    zeros-left (What we left behind): test = A test, alert = An alert, msg = A clearer error message, none = Nothing yet
+    incident-src (Where it broke): app = App screen, api = Our service, partner = Sending data to a partner system, workflow = Workflow or tasks, sync = Sync job, user = User mistake, other = Something else
+    incident-silent (How hidden it was): s0 = No error logged at all, s1 = Error only in our logs, s2 = User saw an unclear error, s3 = User was told it worked, s4 = Wrong data and no error, none = Not hidden
+    incident-det (Who found it first): customer = The customer, internal-alert = Our alert, internal-test = Our test
+    incident-cause (Type of cause): code = Our code, config = Config or toggle, 3rdparty = Another team's system, data = Bad data, usage = How it was used
+    incident-left (What we left behind): test = A test, alert = An alert, msg = A clearer error message, none = Nothing yet
     """
 
     /// Line: `name (Title): value = meaning, value = meaning` (title and meanings optional).

@@ -5,17 +5,16 @@ import Darwin
 import Glibc
 #endif
 
-/// The EKX MCP server as the user's own `claude` knows it (user scope). Claude Code signs in, keeps the token in the
+/// The wiki's MCP server as the user's own `claude` knows it (user scope). Claude Code signs in, keeps the token in the
 /// keychain and refreshes it; the app only runs `claude mcp …` and never sees the token.
-public struct EKXCLI: Sendable {
-    public static let serverName = "ekx"
-    public static let defaultServer = "https://mcp.ekx.cloud.sap/"
-
+public struct WikiCLI: Sendable {
     public enum Status: Equatable, Sendable {
         case connected
         case needsSignIn
-        /// `claude` has no server named `ekx`.
+        /// `claude` has no server with the wiki's name.
         case notSetUp
+        /// No wiki in Settings.
+        case noServer
         case failed(String)
     }
 
@@ -32,40 +31,44 @@ public struct EKXCLI: Sendable {
     }
 
     public var claudePath: String
-    /// Folder the commands run in (`~/.claudeteam/ekx`).
+    /// Folder the commands run in (`~/.claudeteam/<name>`).
     public var folder: String
+    public var server: WikiConfig
 
-    public init(claudePath: String, folder: String) {
-        self.claudePath = claudePath; self.folder = folder
+    public init(claudePath: String, folder: String, server: WikiConfig = .current) {
+        self.claudePath = claudePath; self.folder = folder; self.server = server
     }
 
     // MARK: Commands
 
-    /// `claude mcp get ekx` checks this server only (`mcp list` would also wait for all the others).
-    public func status() async -> Status {
+    /// `claude mcp get <name>` checks this server only (`mcp list` would also wait for all the others).
+    /// `url`: the address Claude Code has for it.
+    public func status() async -> (status: Status, url: String?) {
+        guard server.isSet else { return (.noServer, nil) }
         do {
-            let r = try await run(["mcp", "get", Self.serverName], timeout: 60)
-            return Self.parseStatus(r.output)
+            let r = try await run(["mcp", "get", server.name], timeout: 60)
+            return (Self.parseStatus(r.output), Self.serverURL(r.output))
         } catch {
-            return .failed(error.localizedDescription)
+            return (.failed(error.localizedDescription), nil)
         }
     }
 
     public func setUp() async throws {
-        try await check(["mcp", "add", "--scope", "user", "--transport", "http", Self.serverName, Self.defaultServer], timeout: 30)
+        guard URL(string: server.url)?.host != nil else { throw Failure.command("Enter the server address in Settings ▸ Wiki first.") }
+        try await check(["mcp", "add", "--scope", "user", "--transport", "http", server.name, server.url], timeout: 30)
     }
 
     /// Opens the company sign-in in the browser and waits until it is done. `claude mcp login` refuses to run without
     /// a terminal, so it gets a pseudo-terminal. `onPage`: the sign-in address, in case no browser opened. It holds
     /// one-time values: never log it.
     public func signIn(onPage: @escaping @Sendable (URL) -> Void) async throws {
-        try await check(["mcp", "login", Self.serverName], timeout: 600, terminal: true) { text in
+        try await check(["mcp", "login", server.name], timeout: 600, terminal: true) { text in
             if let url = Self.signInPage(text) { onPage(url) }
         }
     }
 
     public func signOut() async throws {
-        try await check(["mcp", "logout", Self.serverName], timeout: 30)
+        try await check(["mcp", "logout", server.name], timeout: 30)
     }
 
     private func check(_ args: [String], timeout: TimeInterval, terminal: Bool = false,
@@ -88,6 +91,13 @@ public struct EKXCLI: Sendable {
         if low.contains("needs authentication") || (issue ?? low).contains("401") { return .needsSignIn }
         if low.hasSuffix(" connected") && !low.contains("not connected") { return .connected }
         return .failed(message(issue ?? String(line.dropFirst(7))))
+    }
+
+    /// The `URL:` line of `claude mcp get`.
+    static func serverURL(_ output: String) -> String? {
+        let line = plain(output).components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { $0.hasPrefix("URL:") }
+        guard let url = line.map({ $0.dropFirst(4).trimmingCharacters(in: .whitespaces) }), URL(string: url)?.host != nil else { return nil }
+        return url
     }
 
     /// First complete web address in the output of `claude mcp login`.

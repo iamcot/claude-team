@@ -84,11 +84,18 @@ struct JiraPanel: View {
                 Button("Sign In Again") { store.signIn() }.buttonStyle(.borderedProminent)
             }
         default:
-            MessageScreen(icon: "checklist", title: "Jira",
-                          detail: "Sign in to see the Jira issues assigned to you and your team's sprint board. Your browser opens the company Jira sign-in; you need the company network or VPN. ClaudeTeam only reads issues, it never changes them.") {
-                Button("Sign In to Jira") { store.signIn() }
-                    .buttonStyle(.borderedProminent)
-                Text(store.serverHost).scaledFont(size: 10).foregroundStyle(.tertiary)
+            if !store.hasServer {
+                MessageScreen(icon: "checklist", title: "Jira",
+                              detail: "No Jira server is set yet. Enter your company's Jira MCP server in Settings ▸ Jira.") {
+                    SettingsLink { Text("Open Settings…") }
+                }
+            } else {
+                MessageScreen(icon: "checklist", title: "Jira",
+                              detail: "Sign in to see the Jira issues assigned to you and your team's sprint board. Your browser opens the company Jira sign-in; you need the company network or VPN. ClaudeTeam only reads issues, it never changes them.") {
+                    Button("Sign In to Jira") { store.signIn() }
+                        .buttonStyle(.borderedProminent)
+                    Text(store.serverHost).scaledFont(size: 10).foregroundStyle(.tertiary)
+                }
             }
         }
     }
@@ -330,7 +337,7 @@ struct JiraFilterManager: View {
                                 .font(.system(size: 12, design: .monospaced))
                                 .frame(minHeight: 90)
                                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
-                            Text("For example: assignee = currentUser() AND project = SDFENG AND resolution = Unresolved ORDER BY priority DESC")
+                            Text("For example: assignee = currentUser() AND project = ABC AND resolution = Unresolved ORDER BY priority DESC")
                                 .scaledFont(size: 10).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                         Button("Use This Filter") {
@@ -534,7 +541,7 @@ struct SprintBoardView: View {
     private var picker: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Choose your team's board").scaledFont(size: 13, weight: .semibold)
-            Text("Search by project key (for example SDFENG) or by board name.")
+            Text("Search by project key (for example ABC) or by board name.")
                 .scaledFont(size: 11).foregroundStyle(.secondary)
             HStack {
                 TextField("Project key or board name", text: $query)
@@ -912,7 +919,7 @@ private struct BoardCard: View {
 
 }
 
-/// JQL kept with the board and added to the sprint query, e.g. `component in (SDF_Team_VN)`.
+/// JQL kept with the board and added to the sprint query, e.g. `component in (Team_A)`.
 struct BoardFilterEditor: View {
     @ObservedObject var store: JiraStore
     @State private var text = ""
@@ -923,7 +930,7 @@ struct BoardFilterEditor: View {
             Text("Team filter").scaledFont(size: 12, weight: .semibold)
             Text("JQL added to the sprint (board, Health and Changes). Also in Settings ▸ Jira.")
                 .scaledFont(size: 10).foregroundStyle(.secondary)
-            TextField("component in (SDF_Team_VN)", text: $text)
+            TextField("component in (Team_A)", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12, design: .monospaced))
                 .onSubmit(apply)

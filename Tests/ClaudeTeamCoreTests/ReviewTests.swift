@@ -168,7 +168,7 @@ final class ReviewTests: XCTestCase {
     }
 
     func testJiraKeys() {
-        XCTAssertEqual(ReviewPlan.jiraKeys("Fix SDF-1234 and SDF-1234, see SCT-77 (UTF-8, ISO-8601)"), ["SDF-1234", "SCT-77"])
+        XCTAssertEqual(ReviewPlan.jiraKeys("Fix ABC-1234 and ABC-1234, see XYZ-77 (UTF-8, ISO-8601)"), ["ABC-1234", "XYZ-77"])
         XCTAssertEqual(ReviewPlan.jiraKeys("no ticket here"), [])
     }
 
@@ -217,10 +217,10 @@ final class ReviewTests: XCTestCase {
                                        files: ["/r/srv/sync.js"], language: nil)
         XCTAssertTrue(m.contains("/r/srv/sync.js"))
         XCTAssertTrue(m.contains("absolute path in the real project: replace your copy's folder with /r"))
-        let t1 = ReviewPrompts.ticketTests(targetTitle: "Sync", requirement: "Skip archived rows", jiraKeys: ["SDF-1"],
+        let t1 = ReviewPrompts.ticketTests(targetTitle: "Sync", requirement: "Skip archived rows", jiraKeys: ["ABC-1"],
                                            cwd: "/c", language: "Vietnamese")
         XCTAssertTrue(t1.contains("BEFORE that change"))
-        XCTAssertTrue(t1.contains("SDF-1"))
+        XCTAssertTrue(t1.contains("ABC-1"))
         XCTAssertFalse(t1.contains("review_checks,"), "phase 1 does not record yet")
         let t2 = ReviewPrompts.ticketRun(projectRoot: "/r", problems: ["git apply: conflict"], language: nil)
         XCTAssertTrue(t2.contains("conflict"))

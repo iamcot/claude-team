@@ -69,7 +69,7 @@ struct ChatView: View {
                 CommandHints(draft: $draft)
                 Composer(text: $draft, attachments: $attachments, placeholder: placeholder, busy: session.isBusy,
                          onSend: send, onStop: { session.interrupt() })
-                // An EKX conversation cannot read files.
+                // A wiki conversation cannot read files.
                 ComposerFooter(session: session, onAttach: ThreadIdentity.isWiki(session.threadId) ? nil : attach)
             }
             .padding(.horizontal, 18)
@@ -89,12 +89,12 @@ struct ChatView: View {
     private func send() {
         let t = draft
         guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return }
-        if let query = EKXSkill.query(in: t), attachments.isEmpty {
+        if let query = WikiSkill.query(in: t), attachments.isEmpty {
             draft = ""
-            if query.isEmpty { AppModel.current?.openEKX() }
-            // In an EKX conversation the question is all that is needed.
+            if query.isEmpty { AppModel.current?.openWiki() }
+            // In a wiki conversation the question is all that is needed.
             else if ThreadIdentity.isWiki(session.threadId) { session.send(query) }
-            else { session.send(EKXSkill.prompt(query), display: t.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            else { session.send(WikiSkill.prompt(query), display: t.trimmingCharacters(in: .whitespacesAndNewlines)) }
             return
         }
         let paths = Attachments.stash(attachments, store: attachmentStore)
@@ -104,19 +104,19 @@ struct ChatView: View {
     }
 }
 
-/// Commands of the app that fit what is being typed (`/ekx`, `/wiki`), above the input. A click fills it in.
+/// Commands of the app that fit what is being typed (`/wiki`), above the input. A click fills it in.
 struct CommandHints: View {
     @Binding var draft: String
 
     var body: some View {
-        let found = EKXSkill.matches(draft)
+        let found = WikiSkill.matches(draft)
         if !found.isEmpty {
             HStack(spacing: 8) {
                 ForEach(found, id: \.self) { c in
                     Button { draft = c + " " } label: { Text(c).scaledFont(size: 12, weight: .semibold) }
                         .buttonStyle(.bordered)
                 }
-                Text(EKXSkill.summary).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(1)
+                Text(WikiSkill.summary).scaledFont(size: 11).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
             }
         }

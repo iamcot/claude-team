@@ -75,7 +75,7 @@ final class JiraStore: ObservableObject {
 
     // Sprint board
     @Published private(set) var board: JiraBoard? = JiraStore.savedBoard()
-    /// Team filter: JQL added to the sprint's issues (e.g. `component in (SDF_Team_VN)`). Set in Settings ▸ Jira
+    /// Team filter: JQL added to the sprint's issues (e.g. `component in (Team_A)`). Set in Settings ▸ Jira
     /// or from the board, one value for the whole app, so each team sets its own.
     static let teamFilterKey = "claudeteam.jira.teamFilter"
     /// Custom field holding story points (`customfield_…`); empty = find it by name once.
@@ -136,12 +136,32 @@ final class JiraStore: ObservableObject {
     @Published private(set) var detail: JiraIssueDetail?
     @Published private(set) var detailError: String?
 
-    let client = JiraClient()
+    private(set) var client = JiraClient()
     private var task: Task<Void, Never>?
     private var boardTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
 
-    var serverHost: String { client.server.host ?? client.server.absoluteString }
+    var hasServer: Bool { client.isConfigured }
+    var serverHost: String { hasServer ? client.server.host ?? client.server.absoluteString : "" }
+    /// For the field in Settings; empty = none yet.
+    var serverAddress: String { hasServer ? client.server.absoluteString : "" }
+
+    /// Settings ▸ Jira ▸ Save. False when `text` is not a web address; empty text removes the server.
+    func setServer(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.isEmpty || JiraClient.parseServer(t) != nil else { return false }
+        guard t != serverAddress else { return true }
+        UserDefaults.standard.set(t, forKey: JiraClient.serverKey)
+        task?.cancel()
+        boardTask?.cancel()
+        healthTask?.cancel()
+        detailTask?.cancel()
+        client = JiraClient()
+        webSignedIn = client.webBase.map { JiraWebSession.hasSession(for: $0) } ?? false
+        clear()
+        loadIfNeeded()
+        return true
+    }
 
     /// The user's name as Jira shows it, learned from the assignee of their own issues ("Only mine" on the board).
     var myName: String? { issues.lazy.compactMap(\.assignee).first }
@@ -232,18 +252,22 @@ final class JiraStore: ObservableObject {
         boardTask?.cancel()
         Task {
             await client.signOut()
-            signedIn = false
-            issues = []
-            total = nil
-            rawText = nil
-            loadedAt = nil
-            sprintIssues = []
-            sprints = []
-            sprint = nil
-            boardLoadedAt = nil
-            phase = .idle
-            boardPhase = .idle
+            clear()
         }
+    }
+
+    private func clear() {
+        signedIn = false
+        issues = []
+        total = nil
+        rawText = nil
+        loadedAt = nil
+        sprintIssues = []
+        sprints = []
+        sprint = nil
+        boardLoadedAt = nil
+        phase = .idle
+        boardPhase = .idle
     }
 
     /// Shared handling of "not signed in" and other errors.

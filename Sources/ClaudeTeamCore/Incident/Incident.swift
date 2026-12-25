@@ -6,7 +6,7 @@ import Foundation
 public struct Incident: Equatable, Identifiable, Sendable {
     public var id: String
     public var projectId: String
-    /// Jira key (`SDF-1932`); the same key opens the same incident again.
+    /// Jira key (`ABC-19`); the same key opens the same incident again.
     public var jiraKey: String?
     public var title: String
     public var status: IncidentStatus
@@ -60,7 +60,7 @@ public struct IncidentData: Codable, Equatable, Sendable {
     public var threadIds: [String] = []
     /// Evidence the user found and added (a DB query result, logs another team sent, a note).
     public var clues: [IncidentClue] = []
-    /// Labels for KPI tracking, field → value of the team's scheme (`IncidentScheme`), e.g. "zeros-src": "sct-submit".
+    /// Labels for KPI tracking, field → value of the team's scheme (`IncidentScheme`), e.g. "incident-src": "partner".
     public var classification: [String: String] = [:]
     /// Why these labels (one or two lines, user's language).
     public var classificationNote: String?
@@ -163,7 +163,7 @@ public struct IncidentClue: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var kind: IncidentClueKind
     public var title: String?
-    /// Where it came from, e.g. "SCT team", "prod DB".
+    /// Where it came from, e.g. "Billing team", "prod DB".
     public var source: String?
     public var text: String
     public var addedAt: Date
@@ -205,7 +205,7 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     /// Position in the path (1, 2, 3…); the same order replaces the step.
     public var order: Int
     public var title: String
-    /// 1-3 words for the node of the path diagram, e.g. "SCT validate".
+    /// 1-3 words for the node of the path diagram, e.g. "Billing validate".
     public var label: String?
     public var time: String?
     public var status: IncidentStepStatus
@@ -215,7 +215,7 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
     public var attachments: [IncidentAttachment] = []
     /// The step comes from a clue the user added (usually another team's reply): the step shows its text word for word.
     public var clueId: String?
-    /// Who gave this step (e.g. "SBPA team"); set for steps that come from outside. Drawn as a dashed node with a badge.
+    /// Who gave this step (e.g. "Workflow team"); set for steps that come from outside. Drawn as a dashed node with a badge.
     public var team: String?
     /// Time of the step's first and last log line (ISO 8601), for the timeline. Without them the app reads the times
     /// of the step's log lines.
@@ -265,12 +265,12 @@ public struct IncidentStep: Codable, Equatable, Identifiable, Sendable {
 /// Found in the git history of the landscape / product config repositories and matched against the code and the bug.
 /// The time itself is the step's `started_at`.
 public struct IncidentToggle: Codable, Equatable, Sendable {
-    /// Name of the toggle / config key, e.g. "ft_bug_gcr".
+    /// Name of the toggle / config key, e.g. "new_pricing".
     public var name: String
     /// New value as written in the config: "ON", "OFF", "true", "2"…
     public var value: String?
     public var previous: String?
-    /// Where it applies: landscape, tenant, solution, e.g. "eu20 / all tenants".
+    /// Where it applies: landscape, tenant, solution, e.g. "eu1 / all tenants".
     public var scope: String?
     /// Repository and commit that changed it, with its author.
     public var repo: String?
@@ -330,7 +330,7 @@ public struct IncidentLogCompare: Codable, Equatable, Sendable {
 public struct IncidentAttachment: Codable, Equatable, Sendable {
     /// log, code, search or note.
     public var kind: String
-    /// Where it came from: "sdf-api · SctClient · 10:41:03", "CustomerMapper.java (commit a3f9c1)".
+    /// Where it came from: "orders-api · BillingClient · 10:41:03", "CustomerMapper.java (commit a3f9c1)".
     public var source: String?
     public var lines: [String] = []
     /// Code: path of the file (relative to the project folder, or absolute) and the line to open it at.

@@ -155,10 +155,10 @@ struct ProjectHeader: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Switch to the glass canvas view")
-            Button { app.openEKX() } label: { Image(systemName: "books.vertical") }
+            Button { app.openWiki() } label: { Image(systemName: "books.vertical") }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help("Search the company wiki (EKX)")
+                .help("Search the company wiki")
             Button { app.toggleTerminal() } label: { Image(systemName: "terminal") }
                 .buttonStyle(.plain)
                 .foregroundStyle(app.showTerminal ? Color.accentColor : .secondary)

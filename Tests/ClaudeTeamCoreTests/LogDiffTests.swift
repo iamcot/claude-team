@@ -7,21 +7,21 @@ final class LogDiffTests: XCTestCase {
                        LogDiff.template("Loaded form 9a9a9a9a-1111-2222-3333-444455556666 in 80 ms"))
         XCTAssertEqual(LogDiff.stripped("call id=1bfe6060-1111-2222-3333-444455556666"),
                        LogDiff.stripped("call id=00000000-1111-2222-3333-444455556666"))
-        XCTAssertNotEqual(LogDiff.stripped("SCT replied 201"), LogDiff.stripped("SCT replied 400"))
+        XCTAssertNotEqual(LogDiff.stripped("Billing replied 201"), LogDiff.stripped("Billing replied 400"))
     }
 
     func testFindsWhereTheRequestsPart() {
         let good = [
             #"{"level":"info","msg":"submit form","correlation_id":"c-1"}"#,
             "2026-12-15T08:38:42Z INFO mapping customer 1bfe6060-1111-2222-3333-444455556666",
-            "2026-12-15T08:38:43Z INFO SCT replied status=201",
+            "2026-12-15T08:38:43Z INFO Billing replied status=201",
             "2026-12-15T08:38:44Z INFO workflow task created",
         ]
         let bad = [
             #"{"level":"info","msg":"submit form","correlation_id":"c-2"}"#,
             "2026-12-15T09:10:00Z INFO mapping customer 9a9a9a9a-1111-2222-3333-444455556666",
             "2026-12-15T09:10:00Z WARN no country code, using default",
-            "2026-12-15T09:10:01Z INFO SCT replied status=400",
+            "2026-12-15T09:10:01Z INFO Billing replied status=400",
         ]
         let r = LogDiff.align(good: good, bad: bad)
         XCTAssertEqual(r.rows.map(\.kind), [.same, .same, .onlyBad, .changed, .onlyGood])
@@ -30,7 +30,7 @@ final class LogDiffTests: XCTestCase {
     }
 
     func testOnlyChangedValues() {
-        let r = LogDiff.align(good: ["INFO SCT replied status=201"], bad: ["INFO SCT replied status=400"])
+        let r = LogDiff.align(good: ["INFO Billing replied status=201"], bad: ["INFO Billing replied status=400"])
         XCTAssertEqual(r.rows.map(\.kind), [.changed])
         XCTAssertEqual(r.split, 0)
         XCTAssertNil(LogDiff.align(good: ["a b"], bad: ["a b"]).split)

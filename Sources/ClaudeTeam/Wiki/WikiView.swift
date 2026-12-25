@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 import ClaudeTeamCore
 
-/// The EKX window: ask Claude about the company knowledge graph (Ask) or search it (Search). The connection is the
-/// `ekx` MCP server of the user's own Claude Code. Read-only.
-struct EKXPanel: View {
-    @ObservedObject var store: EKXStore
-    @ObservedObject var chats: EKXChatStore
+/// The wiki window: ask Claude about the company knowledge graph (Ask) or search it (Search). The connection is the
+/// wiki's MCP server of the user's own Claude Code. Read-only.
+struct WikiPanel: View {
+    @ObservedObject var store: WikiStore
+    @ObservedObject var chats: WikiChatStore
     let openURL: (URL) -> Void
     @FocusState private var searching: Bool
 
@@ -34,14 +34,14 @@ struct EKXPanel: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Picker("", selection: $store.mode) {
-                Text("Ask").tag(EKXStore.Mode.ask)
-                Text("Search").tag(EKXStore.Mode.search)
+                Text("Ask").tag(WikiStore.Mode.ask)
+                Text("Search").tag(WikiStore.Mode.search)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
             Spacer(minLength: 0)
-            if store.checking { ProgressView().controlSize(.small).help("Checking the EKX connection") }
+            if store.checking { ProgressView().controlSize(.small).help("Checking the wiki connection") }
             if store.mode == .ask {
                 conversationList
                 Button { chats.startNew() } label: { Image(systemName: "square.and.pencil") }
@@ -61,9 +61,9 @@ struct EKXPanel: View {
     private var conversation: some View {
         if let s = chats.session {
             ChatView(session: s, placeholder: "Ask about a term, product or component…",
-                     emptyText: "Ask anything about the company wiki. Claude looks it up in EKX and answers here.",
+                     emptyText: "Ask anything about the company wiki. Claude looks it up and answers here.",
                      onDecide: { _, _ in },
-                     accessory: sources.isEmpty ? nil : AnyView(EKXSourceList(items: sources, openURL: openURL)))
+                     accessory: sources.isEmpty ? nil : AnyView(WikiSourceList(items: sources, openURL: openURL)))
                 .id(chats.currentId)
                 // Links of an answer open inside the app.
                 .environment(\.openURL, OpenURLAction { url in
@@ -71,7 +71,7 @@ struct EKXPanel: View {
                     return .handled
                 })
         } else {
-            MessageScreen(icon: "books.vertical", title: "Ask EKX",
+            MessageScreen(icon: "books.vertical", title: "Ask the Wiki",
                           detail: "Claude Code is not ready. Check the claude path in Settings, then try again.") {
                 Button("Try Again") { chats.openIfNeeded() }
             }
@@ -79,7 +79,7 @@ struct EKXPanel: View {
         }
     }
 
-    private var sources: [EKXItem] { chats.currentId.flatMap { chats.sources[$0]?.items } ?? [] }
+    private var sources: [WikiItem] { chats.currentId.flatMap { chats.sources[$0]?.items } ?? [] }
 
     private var conversationList: some View {
         Menu {
@@ -170,7 +170,7 @@ struct EKXPanel: View {
                         list.frame(width: wide && store.selected != nil ? geo.size.width * 0.55 : geo.size.width)
                     }
                     if let item = store.selected {
-                        EKXDetail(item: item, showBack: !wide, store: store, openURL: openURL)
+                        WikiDetail(item: item, showBack: !wide, store: store, openURL: openURL)
                             .frame(width: wide ? geo.size.width * 0.45 : geo.size.width)
                     }
                 }
@@ -195,7 +195,7 @@ struct EKXPanel: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(store.items) { item in
-                        EKXRow(item: item, selected: store.selected == item)
+                        WikiRow(item: item, selected: store.selected == item)
                             .onTapGesture { store.selected = item }
                             .contextMenu { actions(item) }
                         Divider()
@@ -212,7 +212,7 @@ struct EKXPanel: View {
     }
 
     @ViewBuilder
-    private func actions(_ item: EKXItem) -> some View {
+    private func actions(_ item: WikiItem) -> some View {
         Button("Copy URI") { store.copy(item.uri) }
         if let url = item.webURL { Button("Open") { openURL(url) } }
     }
@@ -220,8 +220,8 @@ struct EKXPanel: View {
     @ViewBuilder
     private var recent: some View {
         if store.history.isEmpty {
-            MessageScreen(icon: "books.vertical", title: "Search EKX",
-                          detail: "Find business terms, components and documents. In a chat you can also type /ekx or /wiki and what you look for.") { EmptyView() }
+            MessageScreen(icon: "books.vertical", title: "Search the Wiki",
+                          detail: "Find business terms, components and documents. In a chat you can also type /wiki and what you look for.") { EmptyView() }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -254,21 +254,32 @@ struct EKXPanel: View {
         } else {
             switch store.status {
             case nil, .connected:
-                ProgressView("Checking the EKX connection…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("Checking the wiki connection…").frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let msg):
-                MessageScreen(icon: "exclamationmark.triangle", title: "EKX is not connected", detail: msg) {
+                MessageScreen(icon: "exclamationmark.triangle", title: "The wiki is not connected", detail: msg) {
                     Button("Try Again") { store.start() }.buttonStyle(.borderedProminent).disabled(store.checking)
                     Button("Sign In Again") { store.signIn(again: true) }
                 }
             case .needsSignIn:
-                MessageScreen(icon: "books.vertical", title: "Company wiki (EKX)",
-                              detail: "Sign in to ask and search the SAP EKX knowledge graph. Your browser opens the company sign-in. Claude Code keeps the sign-in; ClaudeTeam only reads from EKX.") {
+                MessageScreen(icon: "books.vertical", title: "Company wiki",
+                              detail: "Sign in to ask and search the company wiki. Your browser opens the company sign-in. Claude Code keeps the sign-in; ClaudeTeam only reads from it.") {
                     Button("Sign In") { store.signIn() }.buttonStyle(.borderedProminent)
                 }
             case .notSetUp:
-                MessageScreen(icon: "books.vertical", title: "Company wiki (EKX)",
-                              detail: "Claude Code on this Mac does not know EKX yet. This adds the server \(EKXCLI.defaultServer) to your Claude Code, then opens the company sign-in in your browser.") {
-                    Button("Set Up and Sign In") { store.signIn() }.buttonStyle(.borderedProminent)
+                MessageScreen(icon: "books.vertical", title: "Company wiki",
+                              detail: "Claude Code on this Mac does not know the server “\(store.server.name)” yet. This adds \(store.server.url.isEmpty ? "it" : store.server.url) to your Claude Code, then opens the company sign-in in your browser.") {
+                    if store.server.url.isEmpty {
+                        Text("Enter the server address in Settings ▸ Wiki first.").scaledFont(size: 11).foregroundStyle(.secondary)
+                        SettingsLink { Text("Open Settings…") }
+                    } else {
+                        Button("Set Up and Sign In") { store.signIn() }.buttonStyle(.borderedProminent)
+                    }
+                }
+            case .noServer:
+                MessageScreen(icon: "books.vertical", title: "Company wiki",
+                              detail: "No wiki is set yet. Enter your company's wiki server in Settings ▸ Wiki.") {
+                    SettingsLink { Text("Open Settings…") }
+                    Button("Try Again") { store.start() }
                 }
             }
         }
@@ -276,8 +287,8 @@ struct EKXPanel: View {
 }
 
 /// The entries the latest answer rests on, above the input. Closed until the user opens it.
-private struct EKXSourceList: View {
-    let items: [EKXItem]
+private struct WikiSourceList: View {
+    let items: [WikiItem]
     let openURL: (URL) -> Void
     @State private var open = false
 
@@ -296,7 +307,7 @@ private struct EKXSourceList: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(items) { item in
-                            EKXRow(item: item, selected: false)
+                            WikiRow(item: item, selected: false)
                                 .onTapGesture { if let url = item.webURL { openURL(url) } }
                             Divider()
                         }
@@ -310,8 +321,8 @@ private struct EKXSourceList: View {
 }
 
 /// One result. Many entries share a label, so the kind, the source and the path are always shown.
-private struct EKXRow: View {
-    let item: EKXItem
+private struct WikiRow: View {
+    let item: WikiItem
     let selected: Bool
 
     var body: some View {
@@ -330,10 +341,10 @@ private struct EKXRow: View {
     }
 }
 
-private struct EKXDetail: View {
-    let item: EKXItem
+private struct WikiDetail: View {
+    let item: WikiItem
     let showBack: Bool
-    @ObservedObject var store: EKXStore
+    @ObservedObject var store: WikiStore
     let openURL: (URL) -> Void
 
     var body: some View {
@@ -353,7 +364,7 @@ private struct EKXDetail: View {
                 field("URI", item.uri)
                 ForEach(item.extra.keys.sorted(), id: \.self) { k in field(k, item.extra[k]) }
                 HStack(spacing: 8) {
-                    if let url = item.webURL { Button("Open in EKX") { openURL(url) } }
+                    if let url = item.webURL { Button("Open in Browser") { openURL(url) } }
                     Button("Copy URI") { store.copy(item.uri) }
                 }
             }
@@ -374,29 +385,52 @@ private struct EKXDetail: View {
     }
 }
 
-/// Settings ▸ EKX: the connection of Claude Code to EKX.
-struct EKXSettings: View {
-    @ObservedObject var store: EKXStore
+/// Settings ▸ Wiki: which wiki, and the connection of Claude Code to it.
+struct WikiSettings: View {
+    @ObservedObject var store: WikiStore
+    @State private var name = ""
+    @State private var url = ""
 
     var body: some View {
         Form {
+            Section("Server") {
+                TextField("Name in Claude Code", text: $name, prompt: Text("the name claude mcp list shows"))
+                TextField("Address", text: $url, prompt: Text("https://mcp.wiki.example.com/"))
+                HStack {
+                    Text("Ask your team for these. The address can stay empty when Claude Code already has the server.")
+                        .scaledFont(size: 10).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Save") { store.setServer(name: name, url: url) }
+                        .disabled(WikiConfig(name: name, url: url) == store.server)
+                }
+            }
             Section("Connection") {
                 LabeledContent("Status") { Text(status).foregroundStyle(.secondary) }
                 HStack {
-                    Button("Check Again") { store.start() }.disabled(store.checking || store.signingIn)
+                    Button("Check Again") { store.start() }.disabled(store.checking || store.signingIn || !store.server.isSet)
                     if store.signingIn {
                         Button("Cancel Sign-In") { store.cancelSignIn() }
                     } else {
                         Button(store.status == .connected ? "Sign In Again" : "Sign In") { store.signIn(again: store.status == .connected) }
+                            .disabled(!store.server.isSet)
                         if store.status == .connected { Button("Sign Out") { store.signOut() } }
                     }
                 }
-                Text("EKX uses the server “ekx” of your Claude Code. Signing out here also signs out Claude Code in the terminal.")
+                Text("The wiki uses this server of your Claude Code. Signing out here also signs out Claude Code in the terminal.")
                     .scaledFont(size: 10).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .onAppear { store.start() }
+        .onAppear {
+            show(store.server)
+            store.start()
+        }
+        .onChange(of: store.server) { _, s in show(s) }
+    }
+
+    private func show(_ s: WikiConfig) {
+        name = s.name
+        url = s.url
     }
 
     private var status: String {
@@ -406,6 +440,7 @@ struct EKXSettings: View {
         case .connected: return "Connected"
         case .needsSignIn: return "Not signed in"
         case .notSetUp: return "Not set up in Claude Code"
+        case .noServer: return "No server set"
         case .failed(let why): return why
         }
     }
